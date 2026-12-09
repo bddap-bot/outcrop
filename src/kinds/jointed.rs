@@ -1,17 +1,32 @@
 use crate::noise::{fbm, hash, perlin, ridged, unit};
-use crate::shape::{apron, dust, ground_tint, rounded_box, smax, smin, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata, TETRAHEDRON};
+use crate::shape::{apron, by_seed, dust, ground_tint, rounded_box, smax, smin, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata, TETRAHEDRON};
 use crate::{Body, Kind, Stage, Surface};
 use glam::{Mat3, Vec3};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const PALETTES: [[[f32; 3]; 3]; 4] = [
+const BEDDED: [[[f32; 3]; 3]; 5] = [
     [[0.58, 0.27, 0.14], [0.70, 0.42, 0.24], [0.48, 0.22, 0.12]],
     [[0.66, 0.52, 0.34], [0.78, 0.68, 0.50], [0.55, 0.42, 0.28]],
     [[0.52, 0.51, 0.48], [0.64, 0.62, 0.58], [0.42, 0.41, 0.40]],
     [[0.74, 0.62, 0.46], [0.62, 0.36, 0.22], [0.82, 0.76, 0.64]],
+    [[0.62, 0.46, 0.46], [0.80, 0.70, 0.66], [0.46, 0.36, 0.40]],
 ];
+const GRANITE: [[[f32; 3]; 3]; 5] = [
+    [[0.70, 0.60, 0.55], [0.78, 0.70, 0.64], [0.60, 0.50, 0.46]],
+    [[0.64, 0.64, 0.62], [0.74, 0.74, 0.72], [0.54, 0.54, 0.53]],
+    [[0.70, 0.62, 0.48], [0.78, 0.72, 0.58], [0.58, 0.48, 0.36]],
+    [[0.44, 0.44, 0.45], [0.54, 0.54, 0.55], [0.36, 0.36, 0.38]],
+    [[0.66, 0.50, 0.38], [0.76, 0.64, 0.52], [0.54, 0.40, 0.30]],
+];
+
+#[derive(Clone, Copy)]
+enum Form {
+    Plain,
+    Broad,
+    Tall,
+}
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -61,55 +76,109 @@ const CRACK_DEPTH: f32 = 0.6;
 const GRAIN: f32 = 0.05;
 
 impl Jointed {
-    pub fn new(kind: Kind, nseed: u32, r: &mut Rng) -> Self {
+    pub fn new(kind: Kind, seed: u64, nseed: u32, r: &mut Rng) -> Self {
         let turn = |r: &mut Rng| Mat3::from_rotation_y(r.range(0.0, std::f32::consts::PI));
+        let form = by_seed(seed, &[Form::Plain, Form::Broad, Form::Tall]);
         let mut blobs = Vec::new();
         let (tilt, blob_k, thickness, recess, facet_depth, facet_round, spacing);
         match kind {
             Kind::Cuesta => {
-                let half = Vec3::new(r.range(4.5, 5.5), r.range(2.6, 3.4), r.range(2.0, 2.8));
+                let (half, t) = match form {
+                    Form::Plain => (Vec3::new(r.range(4.5, 5.5), r.range(2.6, 3.4), r.range(2.0, 2.8)), r.range(0.35, 0.6)),
+                    Form::Broad => (Vec3::new(r.range(5.5, 6.5), r.range(2.0, 2.6), r.range(3.0, 3.8)), r.range(0.2, 0.32)),
+                    Form::Tall => (Vec3::new(r.range(5.5, 6.8), r.range(2.8, 3.4), r.range(1.3, 1.8)), r.range(0.85, 1.05)),
+                };
                 blobs.push(Blob { center: Vec3::new(0.0, half.y - 0.8, 0.0), half, rot: Mat3::from_rotation_y(r.range(-0.3, 0.3)), radius: 0.8 });
-                tilt = r.range(0.35, 0.6);
+                tilt = t;
                 (blob_k, thickness, recess) = (0.6, (0.25, 1.0), 0.35);
                 (facet_depth, facet_round, spacing) = (0.3, 0.12, (1.4, 2.8));
             }
             Kind::Tor => {
-                let mut y = 0.0f32;
-                let mut x = r.range(-1.0, 1.0);
-                for _ in 0..3 + r.below(4) {
-                    let hh = r.range(0.7, 1.4);
-                    let half = Vec3::new(r.range(1.0, 2.2), hh, r.range(1.0, 2.0));
-                    blobs.push(Blob { center: Vec3::new(x, y + hh - 0.25, r.range(-0.6, 0.6)), half, rot: turn(r), radius: 0.6 });
-                    y += 2.0 * hh - 0.9;
-                    x += r.range(-0.8, 0.8);
-                    if r.f() < 0.35 {
-                        let hh2 = r.range(0.8, 1.6);
-                        let side = if r.f() < 0.5 { -1.0 } else { 1.0 };
-                        blobs.push(Blob {
-                            center: Vec3::new(x + r.range(2.0, 3.2) * side, hh2 - 0.3, r.range(-1.5, 1.5)),
-                            half: Vec3::new(r.range(0.9, 1.6), hh2, r.range(0.9, 1.5)),
-                            rot: turn(r),
-                            radius: 0.6,
-                        });
+                let stack = |r: &mut Rng, blobs: &mut Vec<Blob>, x0: f32, count: u32, width: (f32, f32)| {
+                    let (mut x, mut y) = (x0, 0.0f32);
+                    for _ in 0..count {
+                        let hh = r.range(0.7, 1.4);
+                        let half = Vec3::new(r.range(width.0, width.1), hh, r.range(1.0, 2.0));
+                        blobs.push(Blob { center: Vec3::new(x, y + hh - 0.25, r.range(-0.6, 0.6)), half, rot: turn(r), radius: 0.6 });
+                        y += 2.0 * hh - 0.9;
+                        x += r.range(-0.6, 0.6);
                     }
+                };
+                match form {
+                    Form::Plain => {
+                        let (x0, count) = (r.range(-1.0, 1.0), 3 + r.below(4));
+                        stack(r, &mut blobs, x0, count, (1.0, 2.2));
+                    }
+                    Form::Tall => {
+                        for side in [-1.0, 1.0] {
+                            let (x0, count) = (side * r.range(1.6, 2.2), 3 + r.below(2));
+                            stack(r, &mut blobs, x0, count, (0.8, 1.5));
+                        }
+                    }
+                    Form::Broad => {
+                        for i in 0..6 + r.below(4) {
+                            let a = r.angle();
+                            let at = if i == 0 { Vec3::ZERO } else { Vec3::new(a.cos(), 0.0, a.sin()) * r.range(1.5, 4.0) };
+                            let hh = r.range(0.9, 1.7) * (1.0 - 0.12 * at.length());
+                            let half = Vec3::new(r.range(1.1, 1.9), hh, r.range(1.0, 1.7));
+                            blobs.push(Blob { center: at + Vec3::Y * (hh - 0.3), half, rot: turn(r), radius: 0.7 });
+                            if r.f() < 0.4 && i > 0 {
+                                let top = Vec3::new(r.range(0.6, 1.1), r.range(0.5, 0.8), r.range(0.6, 1.0));
+                                blobs.push(Blob { center: at + Vec3::Y * (2.0 * hh + top.y - 0.6), half: top, rot: turn(r), radius: 0.5 });
+                            }
+                        }
+                    }
+                }
+                if !matches!(form, Form::Broad) && r.f() < 0.35 {
+                    let hh = r.range(0.8, 1.6);
+                    let side = if r.f() < 0.5 { -1.0 } else { 1.0 };
+                    blobs.push(Blob {
+                        center: Vec3::new(r.range(2.6, 3.6) * side, hh - 0.3, r.range(-1.5, 1.5)),
+                        half: Vec3::new(r.range(0.9, 1.6), hh, r.range(0.9, 1.5)),
+                        rot: turn(r),
+                        radius: 0.6,
+                    });
                 }
                 tilt = r.range(0.0, 0.15);
                 (blob_k, thickness, recess) = (0.25, (0.6, 1.6), 0.25);
                 (facet_depth, facet_round, spacing) = (0.2, 0.45, (1.2, 2.4));
             }
             _ => {
-                for i in 0..1 + r.below(3) {
-                    let h = if i == 0 { r.range(3.0, 4.2) } else { r.range(1.8, 3.2) };
-                    let half = Vec3::new(r.range(1.8, 3.2), h, r.range(1.6, 2.8));
-                    let c = if i == 0 { Vec3::new(0.0, h - 0.6, 0.0) } else { Vec3::new(r.range(-2.5, 2.5), h - 0.6, r.range(-2.0, 2.0)) };
-                    blobs.push(Blob { center: c, half, rot: turn(r), radius: 0.5 });
+                match form {
+                    Form::Plain => {
+                        for i in 0..1 + r.below(3) {
+                            let h = if i == 0 { r.range(3.0, 4.2) } else { r.range(1.8, 3.2) };
+                            let half = Vec3::new(r.range(1.8, 3.2), h, r.range(1.6, 2.8));
+                            let c = if i == 0 { Vec3::new(0.0, h - 0.6, 0.0) } else { Vec3::new(r.range(-2.5, 2.5), h - 0.6, r.range(-2.0, 2.0)) };
+                            blobs.push(Blob { center: c, half, rot: turn(r), radius: 0.5 });
+                        }
+                    }
+                    Form::Broad => {
+                        let h = r.range(2.0, 2.6);
+                        let half = Vec3::new(r.range(5.0, 6.2), h, r.range(3.2, 4.2));
+                        blobs.push(Blob { center: Vec3::new(0.0, h - 0.6, 0.0), half, rot: turn(r), radius: 0.6 });
+                    }
+                    Form::Tall => {
+                        let h = r.range(4.6, 5.6);
+                        let half = Vec3::new(r.range(1.4, 2.0), h, r.range(1.3, 1.8));
+                        blobs.push(Blob { center: Vec3::new(0.0, h - 0.6, 0.0), half, rot: turn(r), radius: 0.45 });
+                        let a = r.angle();
+                        let low = r.range(1.0, 1.8);
+                        let at = Vec3::new(a.cos(), 0.0, a.sin()) * r.range(3.0, 3.8);
+                        blobs.push(Blob {
+                            center: at + Vec3::Y * (low - 0.6),
+                            half: Vec3::new(r.range(1.0, 1.6), low, r.range(1.0, 1.4)),
+                            rot: turn(r),
+                            radius: 0.5,
+                        });
+                    }
                 }
                 tilt = r.range(0.0, 0.1);
                 (blob_k, thickness, recess) = (0.9, (0.3, 1.3), 0.4);
                 (facet_depth, facet_round, spacing) = (0.25, 0.25, (1.4, 3.0));
             }
         }
-        let palette = r.pick(&PALETTES);
+        let palette = by_seed(seed, if kind == Kind::Tor { &GRANITE } else { &BEDDED });
         let mut strata = Strata::new(r, nseed, tilt, thickness, palette);
         if kind == Kind::Butte {
             strata.harden_above(blobs[0].center.y + blobs[0].half.y - r.range(0.6, 1.2) - 0.8);

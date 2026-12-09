@@ -399,9 +399,14 @@ const FOV: f32 = 0.61;
 
 fn uniforms(f: &Formation, shot: &Shot, az_deg: f32, w: u32, h: u32) -> Uniforms {
     let (lo, hi) = f.bounds();
-    let center = Vec3::new((lo.x + hi.x) * 0.5, hi.y * 0.42, (lo.z + hi.z) * 0.5);
+    let top = f.top();
+    let center = Vec3::new((lo.x + hi.x) * 0.5, top * 0.42, (lo.z + hi.z) * 0.5);
     let radius = ((hi - lo) * 0.5).length();
-    let dist = radius / (FOV * 0.5).sin() * 0.42 * shot.zoom;
+    let half_fov = (FOV * 0.5).tan();
+    let tall = top * 0.6 / half_fov;
+    let wide = (hi.x - lo.x).max(hi.z - lo.z) * 0.46 / (half_fov * w as f32 / h as f32);
+    // The near side of a broad rock stands well in front of the point the camera looks at.
+    let dist = (tall.max(wide) + (hi.x - lo.x).max(hi.z - lo.z) * 0.3) * shot.zoom;
     let az = az_deg.to_radians();
     let el = shot.el.to_radians();
     let look = shot.look.unwrap_or(center);

@@ -28,9 +28,31 @@ impl Rng {
     }
 }
 
+/// A kind's form and palette are chosen by the seed itself, so that seeds of one kind side by side never share either.
+/// Seeds of one kind come `Kind::ALL.len()` apart; a list whose length shares no factor with that still steps through
+/// every entry before it repeats.
+pub fn by_seed<T: Copy>(seed: u64, items: &[T]) -> T {
+    let (mut a, mut b) = (items.len(), crate::Kind::ALL.len());
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    assert_eq!(a, 1, "{} choices repeat for seeds {} apart", items.len(), crate::Kind::ALL.len());
+    items[(seed % items.len() as u64) as usize]
+}
+
 pub fn rounded_box(p: Vec3, half: Vec3, r: f32) -> f32 {
     let q = p.abs() - (half - Vec3::splat(r));
     q.max(Vec3::ZERO).length() + q.x.max(q.y.max(q.z)).min(0.0) - r
+}
+
+/// A bound on the distance to an ellipsoid centred at the origin: exact on its surface, never more than the true distance.
+pub fn ellipsoid(q: Vec3, radii: Vec3) -> f32 {
+    let (k0, k1) = ((q / radii).length(), (q / (radii * radii)).length());
+    if k1 < 1e-4 {
+        -radii.min_element()
+    } else {
+        k0 * (k0 - 1.0) / k1
+    }
 }
 
 pub fn hex_prism(p: Vec3, radius: f32, half_len: f32) -> f32 {

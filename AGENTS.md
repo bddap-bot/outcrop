@@ -22,9 +22,9 @@ deployment details.
 
 ## Layout
 
-- `src/lib.rs`: `Formation`, `Kind`, `Stage`, and the `Body` trait every kind implements. A formation owns what every kind shares: its scree, its bounds, burial in the ground.
+- `src/lib.rs`: `Formation`, `Kind`, `Stage`, and the `Body` trait every kind implements. A formation owns what every kind shares: its scree, its bounds, its proportion (how far its height is scaled), burial in the ground.
 - `src/kinds/`: one file per way of forming rock. A new kind is a new file with its `mod` line, a `Kind` variant (in `Kind::ALL` too, which the compiler does not check) and a section in the README.
-- `src/shape.rs`: what kinds share: the random stream, distance-field operators, strata, scree, the ground apron.
+- `src/shape.rs`: what kinds share: the random stream, choosing by seed (`by_seed`, for forms, palettes and proportions; a list's length must share no factor with the number of kinds, which it asserts), distance-field operators, strata, scree, the ground apron.
 - `src/noise.rs`: hashing, gradient noise, Voronoi cells.
 - `src/mesh.rs`: sampling near the surface, surface nets, dropping pieces that float, per-vertex shading. No GPU dependency.
 - `src/detail.wgsl`: the per-pixel relief, exported as `DETAIL_WGSL` so any renderer can use it. It reads `Vertex::detail`.

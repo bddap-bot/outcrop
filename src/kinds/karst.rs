@@ -1,10 +1,19 @@
 use crate::noise::{fbm, hash, perlin, ridged, unit};
-use crate::shape::{ground_tint, sink, smoothstep, xz, Rng, Scree, Strata};
+use crate::shape::{by_seed, ground_tint, sink, smoothstep, xz, Rng, Scree, Strata};
 use crate::{Body, Stage, Surface};
 use glam::{Vec2, Vec3};
 
 const RIDGED_MAX: f32 = 0.75;
+const PALETTES: [[f32; 3]; 5] = [[0.58, 0.59, 0.58], [0.72, 0.65, 0.48], [0.38, 0.39, 0.41], [0.66, 0.50, 0.38], [0.44, 0.51, 0.62]];
+
+#[derive(Clone, Copy)]
+enum Form {
+    Forest,
+    Ridge,
+    Towers,
+}
 const DOME_REACH: f32 = 2.2;
+const CLEFT: f32 = 7.0;
 
 struct Peak {
     center: Vec2,
@@ -18,29 +27,59 @@ pub struct Karst {
     grain: Vec2,
     joints: [(Vec2, f32); 2],
     stretch: f32,
+    rounded: bool,
+    // Before the blades are cut, and after.
+    scale: (f32, f32),
     pale: Vec3,
 }
 
 impl Karst {
-    pub fn new(nseed: u32, r: &mut Rng) -> Self {
+    pub fn new(seed: u64, nseed: u32, r: &mut Rng) -> Self {
         let az = r.angle();
         let grain = Vec2::new(az.cos(), az.sin());
         let mut peaks = Vec::new();
-        let spread = r.range(3.0, 4.5);
-        for _ in 0..20 + r.below(16) {
-            let a = r.angle();
-            let t = r.f().sqrt();
-            let center = Vec2::new(a.cos(), a.sin()) * t * spread;
-            peaks.push(Peak { center, height: r.range(3.0, 9.5) * (1.0 - 0.6 * t * t), radius: r.range(0.55, 1.05) });
-        }
+        let (stretch, rounded) = match by_seed(seed, &[Form::Forest, Form::Ridge, Form::Towers]) {
+            Form::Forest => {
+                let spread = r.range(3.4, 4.0);
+                for _ in 0..20 + r.below(16) {
+                    let a = r.angle();
+                    let t = r.f().sqrt();
+                    let center = Vec2::new(a.cos(), a.sin()) * t * spread;
+                    peaks.push(Peak { center, height: r.range(3.0, 9.5) * (1.0 - 0.6 * t * t), radius: r.range(0.55, 1.05) });
+                }
+                (r.range(1.4, 2.6), false)
+            }
+            Form::Ridge => {
+                let along = grain.perp().rotate(Vec2::from_angle(r.range(-0.5, 0.5)));
+                let length = r.range(6.5, 8.0);
+                for _ in 0..20 + r.below(10) {
+                    let t = r.range(-1.0, 1.0);
+                    let center = along * t * length + along.perp() * r.range(-1.0, 1.0) * (1.0 - 0.5 * t.abs());
+                    peaks.push(Peak { center, height: r.range(3.0, 5.5) * (1.0 - 0.45 * t * t), radius: r.range(0.6, 1.1) });
+                }
+                (r.range(1.2, 2.0), false)
+            }
+            Form::Towers => {
+                for _ in 0..4 + r.below(4) {
+                    let a = r.angle();
+                    let center = Vec2::new(a.cos(), a.sin()) * r.range(0.0, 4.0);
+                    let height = r.range(5.0, 9.0);
+                    peaks.push(Peak { center, height, radius: height * r.range(0.22, 0.3) });
+                }
+                (r.range(1.0, 1.3), true)
+            }
+        };
+        let scale = steepness(&peaks, rounded, stretch);
         let cross = grain.perp().rotate(Vec2::from_angle(r.range(-0.3, 0.3)));
         Karst {
             nseed,
             peaks,
             grain,
             joints: [(grain, r.range(1.4, 2.4)), (cross, r.range(2.0, 3.6))],
-            stretch: r.range(1.4, 2.6),
-            pale: Vec3::new(0.56, 0.57, 0.56) * r.range(0.8, 1.1),
+            stretch,
+            rounded,
+            scale,
+            pale: Vec3::from(by_seed(seed, &PALETTES)) * r.range(0.9, 1.1),
         }
     }
 
@@ -50,8 +89,9 @@ impl Karst {
         for p in &self.peaks {
             let rel = q - p.center;
             let (along, side) = (rel.dot(self.grain) / (p.radius * self.stretch), rel.dot(self.grain.perp()).abs() / p.radius);
-            h = h.max(p.height * (1.0 - along * along - side).max(0.0));
-            dome = dome.max(p.height * 0.75 * smoothstep(DOME_REACH, 0.0, Vec2::new(along, side).length()));
+            let fall = if self.rounded { side * side } else { side };
+            h = h.max(p.height * (1.0 - along * along - fall).max(0.0));
+            dome = dome.max(p.height * 0.65 * smoothstep(DOME_REACH, 0.0, Vec2::new(along, side).length()));
         }
         if stage < Stage::Structure {
             return (sink(dome), 1.0);
@@ -65,13 +105,23 @@ impl Karst {
                 cleft = cleft.min((s - k).abs() * spacing);
             }
         }
-        h = h.min(0.25 * h + (cleft - 0.04).max(0.0) * 7.0);
+        h = h.min(0.25 * h + (cleft - 0.04).max(0.0) * CLEFT);
         if stage >= Stage::Weathering {
             let flute = ridged(Vec3::new(q.x, 0.0, q.y) * 3.4, 2, self.nseed ^ 99);
             h *= 0.72 + 0.28 * flute / RIDGED_MAX;
         }
         (sink(h), cleft)
     }
+}
+
+/// One over the height map's steepest slope, from its peaks, the noise that scales them and its clefts, so the field
+/// grows no faster than distance. The flutes are left out: their walls are steeper but only centimetres high.
+fn steepness(peaks: &[Peak], rounded: bool, stretch: f32) -> (f32, f32) {
+    let steepest = |slope: &dyn Fn(&Peak) -> f32| 1.0 / (1.0 + peaks.iter().map(slope).fold(0.0, f32::max));
+    let dome = |p: &Peak| p.height * 0.65 * 1.5 * 1.5 / (DOME_REACH * p.radius);
+    let fall = Vec2::new(if rounded { 2.0 } else { 1.0 }, 2.0 / stretch).length();
+    let blade = |p: &Peak| p.height * (fall / p.radius * (0.7 + 0.6 * RIDGED_MAX) + 0.6) + CLEFT;
+    (steepest(&dome), steepest(&blade))
 }
 
 impl Body for Karst {
@@ -107,12 +157,11 @@ impl Body for Karst {
         (reach, self.peaks.iter().map(|p| p.height).fold(0.0, f32::max) * (0.7 + 0.6 * RIDGED_MAX))
     }
 
-    // Blade walls climb about eight metres per metre; the field must not.
     fn scale(&self, stage: Stage) -> f32 {
         if stage < Stage::Structure {
-            0.3
+            self.scale.0
         } else {
-            0.12
+            self.scale.1
         }
     }
 

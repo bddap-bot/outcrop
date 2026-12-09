@@ -113,7 +113,7 @@ fn weathered_rock_is_shaded() {
         assert!((0.2..0.98).contains(&open), "{kind:?}: {open} of the surface is unoccluded");
         assert!(v.iter().all(|v| v.detail[2] > 0.0), "{kind:?} has no grain");
         let bedded = f.bed_normal() != Vec3::Y || v.iter().any(|v| v.detail[1] > 0.0);
-        assert_eq!(bedded, !matches!(kind, Kind::Columns | Kind::Karst), "{kind:?} lamination");
+        assert_eq!(bedded, !matches!(kind, Kind::Columns | Kind::Karst | Kind::Dome), "{kind:?} lamination");
         if bedded {
             let far = v.len() / 2;
             for (a, b) in v.iter().zip(&v[far..]).step_by(53) {
@@ -166,4 +166,38 @@ fn obj_round_trips_the_mesh() {
         .map(|c| c.split("//").next().unwrap().parse::<usize>().unwrap())
         .max();
     assert_eq!(largest, Some(mesh.vertices.len()));
+}
+
+struct Look {
+    kind: Kind,
+    seed: u64,
+    aspect: f32,
+    color: Vec3,
+}
+
+fn look(seed: u64) -> Look {
+    let f = Formation::new(seed);
+    let mesh = generate(&f, VOXEL, Stage::Weathering).0;
+    let standing: Vec<_> = mesh.vertices.iter().filter(|v| v.pos[1] > 1.0).collect();
+    let height = standing.iter().map(|v| v.pos[1]).fold(0.0, f32::max);
+    let reach = standing.iter().map(|v| v.pos[0].hypot(v.pos[2])).fold(0.0, f32::max);
+    let color = standing.iter().map(|v| Vec3::new(v.color[0], v.color[1], v.color[2])).sum::<Vec3>() / standing.len() as f32;
+    Look { kind: f.kind, seed, aspect: height / reach, color }
+}
+
+#[test]
+fn seeds_of_one_kind_never_share_a_palette_and_vary_in_proportion() {
+    let looks: Vec<Look> = (0..36).map(look).collect();
+    for kind in Kind::ALL {
+        let same: Vec<&Look> = looks.iter().filter(|l| l.kind == kind).collect();
+        for (i, a) in same.iter().enumerate() {
+            for b in &same[i + 1..] {
+                let shift = a.color.distance(b.color);
+                assert!(shift > 0.06, "{kind:?} seeds {} and {} share a palette: colours {shift} apart", a.seed, b.seed);
+            }
+        }
+        let aspects = same.iter().map(|l| l.aspect);
+        let spread = aspects.clone().fold(0.0, f32::max) / aspects.fold(f32::MAX, f32::min);
+        assert!(spread > 1.4, "{kind:?}: height to width varies only x{spread} across seeds");
+    }
 }

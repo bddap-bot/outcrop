@@ -1,14 +1,26 @@
 use crate::noise::{fbm, perlin, worley};
-use crate::shape::{apron, dust, ground_tint, rounded_box, smax, smin, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata};
+use crate::shape::{apron, by_seed, dust, ground_tint, rounded_box, smax, smin, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata};
 use crate::{Body, Stage, Surface};
 use glam::{Mat3, Vec2, Vec3};
 
-const PALETTES: [[[f32; 3]; 3]; 3] = [
+const PALETTES: [[[f32; 3]; 3]; 5] = [
     [[0.68, 0.30, 0.16], [0.80, 0.46, 0.27], [0.86, 0.66, 0.48]],
-    [[0.72, 0.42, 0.24], [0.84, 0.60, 0.40], [0.60, 0.28, 0.16]],
+    [[0.86, 0.80, 0.68], [0.93, 0.89, 0.80], [0.74, 0.62, 0.48]],
     [[0.78, 0.60, 0.42], [0.88, 0.76, 0.58], [0.66, 0.40, 0.26]],
+    [[0.72, 0.50, 0.48], [0.84, 0.70, 0.64], [0.58, 0.38, 0.40]],
+    [[0.50, 0.30, 0.27], [0.64, 0.46, 0.40], [0.40, 0.24, 0.22]],
 ];
+
+#[derive(Clone, Copy)]
+enum Form {
+    Span,
+    Tall,
+    Bridge,
+}
 const WARP: f32 = 0.9;
+// An arch seen end-on reads as a wall, so it faces the viewer's default camera (azimuth 35°) to show its opening; a
+// scene turns it where it places it.
+const FACING: f32 = 0.96;
 // Thinner than this and the cavities and scoops, which each take up to a third of a metre, can cut the span through.
 const MIN_SPAN: f32 = 1.3;
 const MIN_WALL: f32 = 0.7;
@@ -35,8 +47,13 @@ pub struct Arch {
 }
 
 impl Arch {
-    pub fn new(nseed: u32, r: &mut Rng) -> Self {
-        let half = Vec3::new(r.range(4.6, 6.6), r.range(2.8, 4.2), r.range(0.9, 1.5));
+    pub fn new(seed: u64, nseed: u32, r: &mut Rng) -> Self {
+        let form = by_seed(seed, &[Form::Span, Form::Tall, Form::Bridge]);
+        let half = match form {
+            Form::Span => Vec3::new(r.range(4.6, 6.6), r.range(2.8, 4.2), r.range(0.9, 1.5)),
+            Form::Tall => Vec3::new(r.range(3.4, 4.2), r.range(4.4, 5.4), r.range(1.0, 1.4)),
+            Form::Bridge => Vec3::new(r.range(7.0, 8.5), r.range(2.3, 2.8), r.range(1.4, 2.0)),
+        };
         let height = half.y * 2.0 - 0.6;
         let mut lobes = vec![Lobe { center: Vec3::new(0.0, half.y - 0.6, 0.0), half, rot: Mat3::IDENTITY }];
         for side in [-1.0, 1.0] {
@@ -47,7 +64,11 @@ impl Arch {
             }
         }
         let center = Vec3::new(r.range(-0.9, 0.9), r.range(0.0, 0.5), 0.0);
-        let main = Opening { center, radii: Vec2::new(half.x * r.range(0.42, 0.6), height - center.y - r.range(MIN_SPAN, MIN_SPAN + 0.8)) };
+        let (width, span) = match form {
+            Form::Tall => (r.range(0.4, 0.5), r.range(MIN_SPAN + 1.0, MIN_SPAN + 1.6)),
+            _ => (r.range(0.42, 0.6), r.range(MIN_SPAN, MIN_SPAN + 0.8)),
+        };
+        let main = Opening { center, radii: Vec2::new(half.x * width, height - center.y - span) };
         let mut openings = Vec::new();
         let side = if r.f() < 0.5 { -1.0 } else { 1.0 };
         let leg = (side * main.center.x + main.radii.x, half.x - 0.5);
@@ -57,10 +78,10 @@ impl Arch {
             openings.push(Opening { center, radii: Vec2::new(window, window * r.range(1.0, 1.4)) });
         }
         openings.push(main);
-        let palette = r.pick(&PALETTES);
+        let palette = by_seed(seed, &PALETTES);
         let tilt = r.range(0.0, 0.14);
         let strata = Strata::new(r, nseed, tilt, (0.25, 0.9), palette);
-        Arch { nseed, rot: Mat3::from_rotation_y(r.angle()), half, lobes, openings, strata, cavities: r.range(0.5, 1.0) }
+        Arch { nseed, rot: Mat3::from_rotation_y(FACING + r.range(-0.3, 0.3)), half, lobes, openings, strata, cavities: r.range(0.5, 1.0) }
     }
 
     fn mass(&self, p: Vec3) -> f32 {

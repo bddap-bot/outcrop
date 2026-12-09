@@ -1,12 +1,19 @@
 use crate::noise::{fbm, hash, perlin, unit, voronoi, Cell};
-use crate::shape::{apron, ground_tint, sink, smax, smoothstep, xz, Lump, Rng, Scatter, Scree, Strata};
+use crate::shape::{apron, by_seed, ground_tint, sink, smax, smoothstep, xz, Lump, Rng, Scatter, Scree, Strata};
 use crate::{Body, Stage, Surface};
 use glam::{Vec2, Vec3};
 
-const PALETTES: [[f32; 3]; 3] = [[0.22, 0.22, 0.23], [0.27, 0.25, 0.23], [0.24, 0.25, 0.28]];
+const PALETTES: [[f32; 3]; 5] = [[0.20, 0.20, 0.21], [0.38, 0.35, 0.26], [0.46, 0.26, 0.17], [0.52, 0.53, 0.54], [0.27, 0.33, 0.42]];
 const GAP: f32 = 0.045;
 const JITTER: f32 = 0.2;
 const HULL_SWELL: f32 = 1.15;
+
+#[derive(Clone, Copy)]
+enum Form {
+    Mound,
+    Escarpment,
+    Tower,
+}
 
 struct Hill {
     center: Vec2,
@@ -17,6 +24,7 @@ struct Hill {
 pub struct Columns {
     nseed: u32,
     hills: Vec<Hill>,
+    shoulder: f32,
     width: f32,
     lean: Vec2,
     step: f32,
@@ -32,21 +40,46 @@ struct Column {
 }
 
 impl Columns {
-    pub fn new(nseed: u32, r: &mut Rng) -> Self {
-        let mut hills = vec![Hill { center: Vec2::ZERO, radius: r.range(3.0, 4.5), height: r.range(4.5, 8.0) }];
-        for _ in 0..2 + r.below(3) {
-            let a = r.angle();
-            let reach = r.range(2.0, 4.5);
-            hills.push(Hill { center: Vec2::new(a.cos(), a.sin()) * reach, radius: r.range(1.8, 3.4), height: r.range(1.2, 5.0) });
-        }
+    pub fn new(seed: u64, nseed: u32, r: &mut Rng) -> Self {
+        let mut hills = Vec::new();
+        let shoulder = match by_seed(seed, &[Form::Mound, Form::Escarpment, Form::Tower]) {
+            Form::Mound => {
+                hills.push(Hill { center: Vec2::ZERO, radius: r.range(3.0, 4.5), height: r.range(4.5, 8.0) });
+                for _ in 0..2 + r.below(3) {
+                    let a = r.angle();
+                    let reach = r.range(2.0, 4.5);
+                    hills.push(Hill { center: Vec2::new(a.cos(), a.sin()) * reach, radius: r.range(1.8, 3.4), height: r.range(1.2, 5.0) });
+                }
+                0.45
+            }
+            Form::Escarpment => {
+                let a = r.angle();
+                let along = Vec2::new(a.cos(), a.sin());
+                let count = 4 + r.below(3);
+                let height = r.range(4.0, 6.5);
+                for i in 0..count {
+                    let t = i as f32 - (count - 1) as f32 * 0.5;
+                    let center = along * t * r.range(1.6, 2.2) + along.perp() * r.range(-0.6, 0.6);
+                    hills.push(Hill { center, radius: r.range(2.0, 2.8), height: height * r.range(0.8, 1.1) * (1.0 - 0.06 * t.abs()) });
+                }
+                0.75
+            }
+            Form::Tower => {
+                hills.push(Hill { center: Vec2::ZERO, radius: r.range(2.8, 3.6), height: r.range(7.5, 10.0) });
+                let a = r.angle();
+                hills.push(Hill { center: Vec2::new(a.cos(), a.sin()) * r.range(2.5, 3.5), radius: r.range(1.6, 2.4), height: r.range(1.0, 2.5) });
+                0.82
+            }
+        };
         let lean_az = r.angle();
         Columns {
             nseed,
             hills,
-            width: r.range(0.55, 0.85),
+            shoulder,
+            width: r.range(0.5, 0.95),
             lean: Vec2::new(lean_az.cos(), lean_az.sin()) * r.range(0.0, 0.16),
             step: r.range(0.5, 1.3),
-            base: Vec3::from(r.pick(&PALETTES)),
+            base: Vec3::from(by_seed(seed, &PALETTES)),
             lichen: Vec3::new(0.62, 0.58, 0.36).lerp(Vec3::new(0.70, 0.45, 0.22), r.f()),
         }
     }
@@ -55,7 +88,7 @@ impl Columns {
         let mut h = 0.0f32;
         for hill in &self.hills {
             let t = (q - hill.center).length() / hill.radius;
-            h = h.max(hill.height * smoothstep(1.0, 0.45, t));
+            h = h.max(hill.height * smoothstep(1.0, self.shoulder, t));
         }
         h * (HULL_SWELL - 0.3 + 0.3 * perlin(Vec3::new(q.x, 0.0, q.y) * 0.3, self.nseed ^ 3).clamp(-1.0, 1.0))
     }
@@ -135,9 +168,12 @@ impl Body for Columns {
         (reach, self.hills.iter().map(|h| h.height).fold(0.0, f32::max) * HULL_SWELL + self.step + 0.2)
     }
 
+    // Before the columns exist the rock is the hull as a height map, whose steepest flank is the smoothstep's 1.5 over
+    // the width of the shoulder.
     fn scale(&self, stage: Stage) -> f32 {
         if stage < Stage::Strata {
-            0.12
+            let steepest = self.hills.iter().map(|h| 1.5 * h.height * HULL_SWELL / (h.radius * (1.0 - self.shoulder))).fold(0.0, f32::max);
+            1.0 / (1.0 + steepest)
         } else {
             1.0
         }

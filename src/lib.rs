@@ -23,10 +23,11 @@ pub enum Kind {
     Arch,
     Hoodoos,
     Karst,
+    Dome,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 7] = [Kind::Butte, Kind::Cuesta, Kind::Tor, Kind::Columns, Kind::Arch, Kind::Hoodoos, Kind::Karst];
+    pub const ALL: [Kind; 8] = [Kind::Butte, Kind::Cuesta, Kind::Tor, Kind::Columns, Kind::Arch, Kind::Hoodoos, Kind::Karst, Kind::Dome];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -37,6 +38,7 @@ impl Kind {
             Kind::Arch => "arch",
             Kind::Hoodoos => "hoodoos",
             Kind::Karst => "karst",
+            Kind::Dome => "dome",
         }
     }
 
@@ -87,9 +89,17 @@ pub struct Formation {
     pub seed: u64,
     pub kind: Kind,
     body: Box<dyn Body>,
+    /// How much taller than its kind's own proportions the rock stands. Only the height scales, so what is vertical
+    /// (joints, columns, cliff faces) stays vertical.
+    proportion: f32,
     scree: Scree,
     bounds: (Vec3, Vec3),
 }
+
+// Seeds of one kind step through this one entry at a time, so neighbouring entries are far apart.
+const PROPORTIONS: [f32; 7] = [1.0, 1.3, 0.8, 1.22, 0.72, 1.12, 0.86];
+// Room below the ground and above the rock.
+const PAD: f32 = 0.6;
 
 impl Formation {
     pub fn new(seed: u64) -> Self {
@@ -100,45 +110,87 @@ impl Formation {
         let mut r = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ 0x5eed);
         let nseed = r.next() as u32;
         let body: Box<dyn Body> = match kind {
-            Kind::Butte | Kind::Cuesta | Kind::Tor => Box::new(kinds::jointed::Jointed::new(kind, nseed, &mut r)),
-            Kind::Columns => Box::new(kinds::columns::Columns::new(nseed, &mut r)),
-            Kind::Arch => Box::new(kinds::arch::Arch::new(nseed, &mut r)),
-            Kind::Hoodoos => Box::new(kinds::hoodoos::Hoodoos::new(nseed, &mut r)),
-            Kind::Karst => Box::new(kinds::karst::Karst::new(nseed, &mut r)),
+            Kind::Butte | Kind::Cuesta | Kind::Tor => Box::new(kinds::jointed::Jointed::new(kind, seed, nseed, &mut r)),
+            Kind::Columns => Box::new(kinds::columns::Columns::new(seed, nseed, &mut r)),
+            Kind::Arch => Box::new(kinds::arch::Arch::new(seed, nseed, &mut r)),
+            Kind::Hoodoos => Box::new(kinds::hoodoos::Hoodoos::new(seed, nseed, &mut r)),
+            Kind::Karst => Box::new(kinds::karst::Karst::new(seed, nseed, &mut r)),
+            Kind::Dome => Box::new(kinds::dome::Dome::new(seed, nseed, &mut r)),
         };
+        let proportion = shape::by_seed(seed, &PROPORTIONS);
         let (reach, top) = body.extent();
         let scree = body.scree(&mut r, reach);
-        let reach = reach.max(scree.reach()) + 0.6;
-        Formation { seed, kind, body, scree, bounds: (Vec3::new(-reach, -0.6, -reach), Vec3::new(reach, top + 0.6, reach)) }
+        let reach = reach.max(scree.reach()) + PAD;
+        Formation { seed, kind, body, proportion, scree, bounds: (Vec3::new(-reach, -PAD, -reach), Vec3::new(reach, top * proportion + PAD, reach)) }
+    }
+
+    fn unstretched(&self, p: Vec3) -> Vec3 {
+        Vec3::new(p.x, p.y / self.proportion, p.z)
+    }
+
+    // Squashing makes the body's field change faster with height than distance does, so it is scaled back.
+    fn carve(&self, p: Vec3, stage: Stage) -> f32 {
+        self.body.carve(self.unstretched(p), stage) * self.proportion.min(1.0)
     }
 
     /// Negative inside the rock, positive outside, growing by between `scale` and 1 per metre away from it.
     pub fn eval(&self, p: Vec3, stage: Stage) -> f32 {
-        let d = self.body.carve(p, stage);
+        let d = self.carve(p, stage);
         bury(if stage >= Stage::Weathering { self.scree.add(d, p) } else { d }, p)
     }
 
     pub fn scale(&self, stage: Stage) -> f32 {
-        self.body.scale(stage)
+        self.body.scale(stage) * self.proportion.min(1.0 / self.proportion)
     }
 
     pub fn bounds(&self) -> (Vec3, Vec3) {
         self.bounds
     }
 
-    pub fn bed_normal(&self) -> Vec3 {
-        self.body.strata().map_or(Vec3::Y, |s| s.normal)
+    /// The highest the rock can reach.
+    pub fn top(&self) -> f32 {
+        self.bounds.1.y - PAD
     }
 
+    fn bed_gradient(&self) -> Vec3 {
+        self.body.strata().map_or(Vec3::Y, |s| self.unstretched(s.normal))
+    }
+
+    pub fn bed_normal(&self) -> Vec3 {
+        self.bed_gradient().normalize()
+    }
+
+    /// Metres across the beds, along `bed_normal`.
     fn bed(&self, p: Vec3) -> f32 {
-        self.body.strata().map_or(p.y, |s| s.coord(p))
+        self.body.strata().map_or(p.y, |s| s.coord(self.unstretched(p)) / self.bed_gradient().length())
     }
 
     fn surface(&self, p: Vec3, n: Vec3) -> Surface {
-        let mut s = self.body.surface(p, n);
-        if let Some(c) = self.scree.color_at(self.body.carve(p, Stage::Weathering), p) {
+        let mut s = self.body.surface(self.unstretched(p), Vec3::new(n.x, n.y * self.proportion, n.z).normalize());
+        if let Some(c) = self.scree.color_at(self.carve(p, Stage::Weathering), p) {
             s.color = c;
         }
         s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn neighbouring_seeds_of_a_kind_never_share_a_proportion() {
+        let n = Kind::ALL.len() as u64;
+        for first in 0..n {
+            let seeds: Vec<f32> = (0..5).map(|j| Formation::of_kind(Kind::Tor, first + n * j).proportion).collect();
+            for (i, a) in seeds.iter().enumerate() {
+                for b in &seeds[i + 1..] {
+                    assert!(a.max(*b) / a.min(*b) > 1.05, "seeds {first} + {n}k: proportions {a} and {b}");
+                }
+            }
+            for pair in seeds.windows(2) {
+                assert!(pair[0].max(pair[1]) / pair[0].min(pair[1]) > 1.12, "seeds {first} + {n}k side by side: {pair:?}");
+            }
+        }
     }
 }
