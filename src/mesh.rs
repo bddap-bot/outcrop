@@ -336,6 +336,16 @@ fn fill_sub_cell(field: &mut [f32], n: [usize; 3], nodes: &[usize], rock: bool) 
                 let thin = |j: usize, axis: usize| !side(field[j - strides[axis]]) && !side(field[j + strides[axis]]);
                 let across: Vec<usize> = (0..3).filter(|&axis| inner(axis) && thin(i, axis)).collect();
                 let keep = match across[..] {
+                    // Rock thin across both level axes with nothing in the nine nodes below is the tip of a spire hanging
+                    // from an overhang, a drip, which rock does not grow; it goes from the tip up to rock thick enough to
+                    // hold it. A spire that leans steps aside a node at a time and still rests on one of the nine.
+                    [0, 2]
+                        if inner(1)
+                            && (0..9)
+                                .all(|k| !side(field[i - strides[1] + (k % 3) * strides[0] + (k / 3) * strides[2] - strides[0] - strides[2]])) =>
+                    {
+                        false
+                    }
                     // Rock thin across two axes is a spire or the tip of a blade, which the mesh keeps.
                     [_, _] => rock,
                     [axis] => {
@@ -701,6 +711,37 @@ mod tests {
         assert!(field[at(2, 3, 3)] > 0.0, "a sheet one node thick is gone");
         assert!(field[at(6, 6, 6)] > 0.0, "a speck is gone");
         assert_eq!(solid(&field), 9, "the spire stays whole");
+    }
+
+    #[test]
+    fn a_spire_hanging_from_an_overhang_goes_and_the_overhang_stays() {
+        let n = [9, 9, 9];
+        let at = |x: usize, y: usize, z: usize| (z * n[1] + y) * n[0] + x;
+        let mut field = vec![1.0f32; 9 * 9 * 9];
+        for x in 0..9 {
+            for z in 0..9 {
+                for y in 6..9 {
+                    field[at(x, y, z)] = -1.0;
+                }
+            }
+        }
+        for y in 2..6 {
+            field[at(4, y, 4)] = -1.0;
+        }
+        let all: Vec<usize> = (0..field.len()).collect();
+        fill_sub_cell(&mut field, n, &all, true);
+        assert!((2..6).all(|y| field[at(4, y, 4)] > 0.0), "the drip is gone");
+        assert_eq!(field.iter().filter(|v| **v < 0.0).count(), 9 * 9 * 3, "the overhang stays whole");
+
+        let mut field = vec![1.0f32; 9 * 9 * 9];
+        for y in 0..4 {
+            field[at(4, y, 4)] = -1.0;
+        }
+        for y in 4..7 {
+            field[at(5, y, 4)] = -1.0;
+        }
+        fill_sub_cell(&mut field, n, &all, true);
+        assert_eq!(field.iter().filter(|v| **v < 0.0).count(), 7, "a spire that leans stays whole");
     }
 
     #[test]

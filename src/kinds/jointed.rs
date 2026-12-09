@@ -72,7 +72,8 @@ pub struct Jointed {
 
 const CRACK_DEPTH: f32 = 0.6;
 // A crack narrower than two cells of the default 6 cm grid is caught at some nodes and missed at the next, which
-// leaves teeth along its lips; so where it meets the face it is at least this wide, closing below.
+// leaves teeth along its lips; so where it meets the face it opens at least this far either side of its plane, closing
+// below.
 const MOUTH: f32 = 0.12;
 const MOUTH_DEPTH: f32 = 0.4;
 const SEAM: f32 = 0.04;

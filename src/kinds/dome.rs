@@ -1,5 +1,5 @@
 use crate::noise::{perlin, worley};
-use crate::shape::{apron, by_seed, dust, ellipsoid, grain, ground_tint, smax, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata};
+use crate::shape::{apron, by_seed, dust, ellipsoid, grain, ground_tint, smax, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata, TETRAHEDRON};
 use crate::{Body, Stage, Surface};
 use glam::{Mat3, Vec3};
 
@@ -77,8 +77,13 @@ impl Dome {
         let m = self.mass(p);
         let mut d = m + self.sheet * SHELLS as f32;
         let mut outer = SHELLS;
+        // Where a sheet broke away is decided on the surface and carried inward along its normal, so each
+        // broken edge is a wall square to its sheet. Decided in space, the wall met the sheet at any angle, often a
+        // grazing one, leaving an edge thinner than a cell that meshed as a row of teeth.
+        let g = TETRAHEDRON.iter().fold(Vec3::ZERO, |acc, o| acc + *o * self.mass(p + *o * 0.05));
+        let on_surface = p - g.normalize_or_zero() * m;
         for k in (0..SHELLS).rev() {
-            let gone = -0.15 - 0.15 * k as f32 - perlin(p * 0.16, self.nseed ^ (40 + k as u32));
+            let gone = -0.15 - 0.15 * k as f32 - perlin(on_surface * 0.16, self.nseed ^ (40 + k as u32));
             let shell = (m + self.sheet * k as f32).max(gone * 2.0);
             if shell < d {
                 outer = k;

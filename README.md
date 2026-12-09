@@ -106,11 +106,13 @@ meeting at 60°, 90° or 120°, meshed at a 30 cm cell, come out less than 0.15 
 The grid can only show what is wider than a cell. A node whose two neighbours along one axis of the grid are both on
 the other side of the surface is given to that side before meshing: a crack that narrow is closed, and rock that thin
 across one axis (a sheet) or all three (a speck) is removed, so neither comes out as holes, flakes or specks. Rock
-thin across two axes is a spire or the tip of a blade, and stays; so does rock thin across one axis with thick rock on
-one side and air on the other, the apex of an arête that runs along the grid. A crossing next to a node the cleanup
+thin across two axes is a spire or the tip of a blade, and stays, unless it hangs with air below its tip, a drip,
+which goes from the tip up. Rock thin across one axis with thick rock on one side and air on the other, the apex of
+an arête that runs along the grid, stays too. A crossing next to a node the cleanup
 changed is interpolated, not refined, or it would reopen what was closed. The smallest bumps in the field itself are
 about 16 cm across, almost three cells at the default 6 cm; anything finer is per-pixel detail. So that the grid can show it, a
-crack is at least 12 cm, two cells, wide where it meets the face, and narrows below that until it closes. A piece
+crack is at least 24 cm, four cells, wide where it meets the face (12 cm either side of its plane), and narrows below
+that until it closes. A piece
 whose lowest point is more than 0.3 m up stays only if it is at least three cells thick along every axis and lies
 within one and a half cells of rock that reaches the ground.
 
@@ -123,9 +125,11 @@ worn back under a hard one, a tor's blocks (corestones, rounded underground befo
 half dome's sheer face, and the blends between masses, which only fill the corners between them. A column's top rises
 or sinks from its rim in flat facets. A cuesta's beds are at least 50 cm thick, so the cracks on both sides of one
 leave it about four 6 cm cells thick, and its faces carry no flutes, which would notch the lip of every bed they cross.
+Where a dome's sheet broke away is decided on its surface and carried inward along the normal, so each broken edge is a wall
+square to its sheet rather than a wedge thinner than a cell.
 
-Butte seed 4 from two places, cuesta seed 2, tor seed 0, columns seed 6 and dome seed 1 at `--voxel 0.06`: left at
-commit `637d536`, right at the commit that added this picture. The fields of butte, cuesta, tor and columns changed
+Butte seed 4 from two places, cuesta seed 2, tor seed 0, columns seed 6 and dome seed 2 at `--voxel 0.06`: left at
+commit `637d536`, right at the commit that added this picture. The fields of the jointed kinds, columns and dome changed
 since, so their blocks and cracks are laid out differently:
 
 ![the same close-ups before and after](docs/edges.jpg)
