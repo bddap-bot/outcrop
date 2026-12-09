@@ -29,7 +29,7 @@ deployment details.
 - `src/mesh.rs`: sampling near the surface, closing what is thinner than a cell, dual contouring, dropping pieces that float, per-vertex shading, splitting vertices on arêtes. No GPU dependency.
 - `src/detail.wgsl`: the per-pixel relief, exported as `DETAIL_WGSL` so any renderer can use it. It reads `Vertex::detail`.
 - `src/main.rs`, `src/shader.wgsl`: the viewer (`render`, `turntable`, `bench`, `gen`), behind the `viewer` feature.
-- `docs/`: the pictures the README shows. `docs/render.sh` regenerates all of them but `edges.jpg`, which compares commit `6171354` with the one that added it (the README caption names its rocks; the cameras are `--eye -2.5,4.4,2.5 --look 0,3.4,0.5`, `2.2,4.4,2.6`/`0,3.4,0`, `-5,4,5`/`0,2.5,0` and `3.5,5.5,4`/`0,4.5,0` at 1200×800); run it when the look changes and look at every picture before landing.
+- `docs/`: the pictures the README shows. `docs/render.sh` regenerates all of them but `edges.jpg`, which compares commit `637d536` with the one that added it (the README caption names its rocks; the cameras are `--eye -2.5,4.4,2.5 --look 0,3.4,0.5`, `2.2,4.4,2.6`/`0,3.4,0`, `-5,4,5`/`0,2.5,0`, `3.5,5.5,4`/`0,4.5,0`, and `--zoom 0.45` and `--zoom 0.5` from the default camera, at 1200×800); run it when the look changes and look at every picture before landing.
 
 A field must not change faster than distance does: the mesher skips blocks whose corners are far from the surface, so a steeper field loses rock. A kind built on a height map scales its field down to stay inside that bound. Slower than distance is safe; the mesher's occlusion pass rescales by the local slope.
 

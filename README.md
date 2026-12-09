@@ -93,23 +93,38 @@ Pieces that end up touching nothing are removed: rock does not float.
 Broken rock has flat faces that meet in sharp edges (arêtes). A mesh with one vertex per grid cell rounds those off if
 it puts the vertex at the average of where the surface crosses the cell's edges. Instead, each crossing also takes the
 field's gradient there, which gives the plane of the face it lies on, and the vertex goes to the point nearest all of
-those planes: on the edge or the corner where they meet, or, in a cell with one face, in the middle of it. The faces
-around a vertex are grouped by direction, a face joining the first group whose first face is within 37° of its own,
-and each group gets a vertex of its own, so the edge shades hard instead of being smoothed across.
+those planes: on the edge or the corner where they meet, or, in a cell with one face, in the middle of it. That point
+is only as good as the crossings. Where an arête passes between the two ends of a cell's edge the field is not linear
+along it, so each crossing is found by a few steps of false position instead of by interpolating, and its gradient is
+taken within a hundredth of a cell of it, where it sees only its own face. A cell can hold both faces of an arête whose
+apex lies just past it; its vertex goes to the apex anyway, up to half a cell out, if the field is zero there. The
+faces around a vertex are grouped by direction, a face joining the first group whose first face is within 37° of its
+own, and each group gets a vertex of its own, so the edge shades hard instead of being smoothed across. Two planes
+meeting at 60°, 90° or 120°, meshed at a 30 cm cell, come out less than 0.15 cells below their crease (0.05 at
+90°).
 
 The grid can only show what is wider than a cell. A node whose two neighbours along one axis of the grid are both on
 the other side of the surface is given to that side before meshing: a crack that narrow is closed, and rock that thin
 across one axis (a sheet) or all three (a speck) is removed, so neither comes out as holes, flakes or specks. Rock
-thin across two axes is a spire or the tip of a blade, and stays. The smallest bumps in the field itself are about
-16 cm across, almost three cells at the default 6 cm; anything finer is per-pixel detail. In butte, cuesta and tor,
-each block's face is cut only inside the block's own cell, so the step between two blocks lies on the joint instead
-of wherever the grid happened to sample it; and joints and partings crack open
-only from a face they run into, never along beneath one, so no block is cut loose to hover over the gap. A piece whose lowest point is more than 0.3 m up stays only if it is at least three cells across
-and lies within one and a half cells of rock that reaches the ground.
+thin across two axes is a spire or the tip of a blade, and stays; so does rock thin across one axis with thick rock on
+one side and air on the other, the apex of an arête that runs along the grid. A crossing next to a node the cleanup
+changed is interpolated, not refined, or it would reopen what was closed. The smallest bumps in the field itself are
+about 16 cm across, almost three cells at the default 6 cm; anything finer is per-pixel detail. So that the grid can show it, a
+crack is at least 12 cm, two cells, wide where it meets the face, and narrows below that until it closes. A piece
+whose lowest point is more than 0.3 m up stays only if it is at least three cells thick along every axis and lies
+within one and a half cells of rock that reaches the ground.
 
-Butte seed 4 from two places, cuesta seed 2 and tor seed 0 at `--voxel 0.06`, close up: left at commit `6171354`,
-right at the commit that added this picture. The cracks and faces of the jointed kinds changed in the same commit, so
-their blocks are laid out differently:
+In butte, cuesta and tor, each block's face is cut only inside the block's own cell between its joints, so the step between two blocks
+lies on the joint instead of wherever the grid happened to sample it; and joints and partings crack open only from a
+face they run into, never along beneath one, so no block is cut loose to hover over the gap. Where rock broke, the
+field rounds nothing: block faces, crack walls, a cuesta's dip slope, the rims of columns and the edges of a dome's
+sheets meet in true creases, and the masses of bedded rock are cut square. What stays round is weathering: a soft bed
+worn back under a hard one, a tor's blocks (corestones, rounded underground before they were bared), the rim of a
+half dome's sheer face, and the blends between masses, which only fill the corners between them.
+
+Butte seed 4 from two places, cuesta seed 2, tor seed 0, columns seed 6 and dome seed 1 at `--voxel 0.06`: left at
+commit `637d536`, right at the commit that added this picture. The jointed kinds' fields changed in the same commit, so
+their blocks and cracks are laid out differently:
 
 ![the same close-ups before and after](docs/edges.jpg)
 
@@ -150,33 +165,33 @@ outcrop = { git = "https://github.com/bddap-bot/outcrop", default-features = fal
 
 ## Speed
 
-Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15`, the best of three runs on 16 threads of
-a 12-core desktop CPU while other work kept it beyond fully loaded (a load average near 40), so an idle
+Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the best of three runs on 16 threads of
+a 12-core desktop CPU while other work kept it beyond fully loaded (a load average near 30), so an idle
 machine is faster than this:
 
 | kind | triangles | field | meshing | shading | total |
 |---|---|---|---|---|---|
-| butte | 27k | 0.37 s | 0.13 s | 0.15 s | 0.65 s |
-| cuesta | 35k | 0.55 s | 0.25 s | 0.22 s | 1.02 s |
-| tor | 15k | 0.25 s | 0.12 s | 0.08 s | 0.45 s |
-| columns | 47k | 0.74 s | 0.21 s | 0.16 s | 1.12 s |
-| arch | 28k | 0.40 s | 0.24 s | 0.11 s | 0.75 s |
-| hoodoos | 28k | 0.87 s | 0.30 s | 0.16 s | 1.33 s |
-| karst | 46k | 1.08 s | 0.81 s | 0.26 s | 2.16 s |
-| dome | 47k | 0.69 s | 0.55 s | 0.35 s | 1.60 s |
+| butte | 29k | 0.32 s | 0.16 s | 0.16 s | 0.64 s |
+| cuesta | 40k | 0.53 s | 0.37 s | 0.21 s | 1.12 s |
+| tor | 15k | 0.21 s | 0.12 s | 0.09 s | 0.43 s |
+| columns | 49k | 0.54 s | 0.16 s | 0.11 s | 0.82 s |
+| arch | 29k | 0.25 s | 0.19 s | 0.09 s | 0.53 s |
+| hoodoos | 29k | 0.53 s | 0.17 s | 0.14 s | 0.83 s |
+| karst | 49k | 0.81 s | 0.37 s | 0.14 s | 1.32 s |
+| dome | 47k | 0.63 s | 0.34 s | 0.15 s | 1.12 s |
 
 At `--voxel 0.08` the same seeds take:
 
 | kind | triangles | total |
 |---|---|---|
-| butte | 108k | 3.2 s |
-| cuesta | 148k | 2.9 s |
-| tor | 56k | 1.0 s |
-| columns | 179k | 5.8 s |
-| arch | 104k | 3.1 s |
-| hoodoos | 106k | 3.7 s |
-| karst | 184k | 7.4 s |
-| dome | 171k | 3.9 s |
+| butte | 112k | 2.33 s |
+| cuesta | 167k | 3.43 s |
+| tor | 61k | 0.96 s |
+| columns | 183k | 4.09 s |
+| arch | 105k | 1.89 s |
+| hoodoos | 108k | 2.93 s |
+| karst | 203k | 4.02 s |
+| dome | 172k | 2.92 s |
 
 Evaluating the field is the slow part: sampling it, then again for the normal at every edge crossing and for shading
 each vertex, a few million evaluations of layered noise per formation.

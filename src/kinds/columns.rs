@@ -1,5 +1,5 @@
 use crate::noise::{hash, perlin, unit, voronoi, Cell};
-use crate::shape::{apron, by_seed, grain, ground_tint, sink, smax, smoothstep, xz, Lump, Rng, Scatter, Scree, Strata};
+use crate::shape::{apron, by_seed, grain, ground_tint, sink, smoothstep, xz, Lump, Rng, Scatter, Scree, Strata};
 use crate::{Body, Stage, Surface};
 use glam::{Vec2, Vec3};
 
@@ -127,7 +127,7 @@ impl Columns {
         if c.top < 0.0 {
             return (e + GAP, c);
         }
-        let shaft = smax(GAP + c.inset - e, p.y - c.top - crown, 0.02);
+        let shaft = (GAP + c.inset - e).max(p.y - c.top - crown);
         let fill = p.y - (c.top.min(c.neighbour_top).max(0.0) - 0.14);
         (shaft.min(fill), c)
     }

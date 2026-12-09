@@ -1,7 +1,5 @@
 use crate::noise::{hash, perlin, ridged, unit};
-use crate::shape::{
-    apron, by_seed, dust, grain, ground_tint, rounded_box, smax, smin, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata, TETRAHEDRON,
-};
+use crate::shape::{apron, by_seed, dust, grain, ground_tint, rounded_box, smin, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata, TETRAHEDRON};
 use crate::{Body, Kind, Stage, Surface};
 use glam::{Mat3, Vec3};
 use std::cell::RefCell;
@@ -65,7 +63,6 @@ pub struct Jointed {
     recess: f32,
     joints: [JointSet; 2],
     facet_depth: f32,
-    facet_round: f32,
     crack_gap: f32,
     crack_persistence: f32,
     flute_amp: f32,
@@ -74,6 +71,10 @@ pub struct Jointed {
 }
 
 const CRACK_DEPTH: f32 = 0.6;
+// A crack narrower than two cells of the default 6 cm grid is caught at some nodes and missed at the next, which
+// leaves teeth along its lips; so where it meets the face it is at least this wide, closing below.
+const MOUTH: f32 = 0.12;
+const MOUTH_DEPTH: f32 = 0.4;
 const SEAM: f32 = 0.04;
 const GRAIN: f32 = 0.015;
 
@@ -82,7 +83,7 @@ impl Jointed {
         let turn = |r: &mut Rng| Mat3::from_rotation_y(r.range(0.0, std::f32::consts::PI));
         let form = by_seed(seed, &[Form::Plain, Form::Broad, Form::Tall]);
         let mut blobs = Vec::new();
-        let (tilt, blob_k, thickness, recess, facet_depth, facet_round, spacing);
+        let (tilt, blob_k, thickness, recess, facet_depth, spacing);
         match kind {
             Kind::Cuesta => {
                 let (half, t) = match form {
@@ -90,11 +91,13 @@ impl Jointed {
                     Form::Broad => (Vec3::new(r.range(5.5, 6.5), r.range(2.0, 2.6), r.range(3.0, 3.8)), r.range(0.2, 0.32)),
                     Form::Tall => (Vec3::new(r.range(5.5, 6.8), r.range(2.8, 3.4), r.range(1.3, 1.8)), r.range(0.85, 1.05)),
                 };
-                blobs.push(Blob { center: Vec3::new(0.0, half.y - 0.8, 0.0), half, rot: Mat3::from_rotation_y(r.range(-0.3, 0.3)), radius: 0.8 });
+                blobs.push(Blob { center: Vec3::new(0.0, half.y - 0.8, 0.0), half, rot: Mat3::from_rotation_y(r.range(-0.3, 0.3)), radius: 0.0 });
                 tilt = t;
                 (blob_k, thickness, recess) = (0.6, (0.25, 1.0), 0.35);
-                (facet_depth, facet_round, spacing) = (0.3, 0.03, (1.4, 2.8));
+                (facet_depth, spacing) = (0.3, (1.4, 2.8));
             }
+            // A tor's blocks are corestones, rounded by weathering underground before they were bared; the blocks of
+            // bedded rock are bounded by its joints and partings, so their mass is cut square.
             Kind::Tor => {
                 let stack = |r: &mut Rng, blobs: &mut Vec<Blob>, x0: f32, count: u32, width: (f32, f32)| {
                     let (mut x, mut y) = (x0, 0.0f32);
@@ -143,7 +146,7 @@ impl Jointed {
                 }
                 tilt = r.range(0.0, 0.15);
                 (blob_k, thickness, recess) = (0.25, (0.6, 1.6), 0.25);
-                (facet_depth, facet_round, spacing) = (0.2, 0.2, (1.2, 2.4));
+                (facet_depth, spacing) = (0.2, (1.2, 2.4));
             }
             _ => {
                 match form {
@@ -152,18 +155,18 @@ impl Jointed {
                             let h = if i == 0 { r.range(3.0, 4.2) } else { r.range(1.8, 3.2) };
                             let half = Vec3::new(r.range(1.8, 3.2), h, r.range(1.6, 2.8));
                             let c = if i == 0 { Vec3::new(0.0, h - 0.6, 0.0) } else { Vec3::new(r.range(-2.5, 2.5), h - 0.6, r.range(-2.0, 2.0)) };
-                            blobs.push(Blob { center: c, half, rot: turn(r), radius: 0.5 });
+                            blobs.push(Blob { center: c, half, rot: turn(r), radius: 0.0 });
                         }
                     }
                     Form::Broad => {
                         let h = r.range(2.0, 2.6);
                         let half = Vec3::new(r.range(5.0, 6.2), h, r.range(3.2, 4.2));
-                        blobs.push(Blob { center: Vec3::new(0.0, h - 0.6, 0.0), half, rot: turn(r), radius: 0.6 });
+                        blobs.push(Blob { center: Vec3::new(0.0, h - 0.6, 0.0), half, rot: turn(r), radius: 0.0 });
                     }
                     Form::Tall => {
                         let h = r.range(4.6, 5.6);
                         let half = Vec3::new(r.range(1.4, 2.0), h, r.range(1.3, 1.8));
-                        blobs.push(Blob { center: Vec3::new(0.0, h - 0.6, 0.0), half, rot: turn(r), radius: 0.45 });
+                        blobs.push(Blob { center: Vec3::new(0.0, h - 0.6, 0.0), half, rot: turn(r), radius: 0.0 });
                         let a = r.angle();
                         let low = r.range(1.0, 1.8);
                         let at = Vec3::new(a.cos(), 0.0, a.sin()) * r.range(3.0, 3.8);
@@ -171,13 +174,13 @@ impl Jointed {
                             center: at + Vec3::Y * (low - 0.6),
                             half: Vec3::new(r.range(1.0, 1.6), low, r.range(1.0, 1.4)),
                             rot: turn(r),
-                            radius: 0.5,
+                            radius: 0.0,
                         });
                     }
                 }
                 tilt = r.range(0.0, 0.1);
                 (blob_k, thickness, recess) = (0.9, (0.3, 1.3), 0.4);
-                (facet_depth, facet_round, spacing) = (0.25, 0.04, (1.4, 3.0));
+                (facet_depth, spacing) = (0.25, (1.4, 3.0));
             }
         }
         let palette = by_seed(seed, if kind == Kind::Tor { &GRANITE } else { &BEDDED });
@@ -202,7 +205,6 @@ impl Jointed {
             recess,
             joints,
             facet_depth,
-            facet_round,
             crack_gap: r.range(0.05, 0.09),
             crack_persistence: r.range(0.45, 0.8),
             flute_amp: if kind == Kind::Butte { 0.22 } else { 0.1 },
@@ -218,7 +220,7 @@ impl Jointed {
             d = smin(d, rounded_box(b.rot.transpose() * (pw - b.center), b.half, b.radius), self.blob_k);
         }
         if let Some(off) = self.dip_cut {
-            d = smax(d, pw.dot(self.strata.normal) - off, 0.3);
+            d = d.max(pw.dot(self.strata.normal) - off);
         }
         d
     }
@@ -228,6 +230,7 @@ impl Jointed {
         if stage < Stage::Strata {
             return m;
         }
+        // A soft bed weathers back under a hard one; the weathering rounds the step between them.
         let recess = self.strata.blended(self.strata.coord(p), |_| 0.12, |i| self.recess * self.strata.softness(i).powf(1.5));
         m + recess
     }
@@ -283,8 +286,9 @@ impl Jointed {
             let offsets = [0, 1].map(|j| 0.35 * perlin(p * 0.22 + Vec3::splat(j as f32 * 9.1), self.nseed ^ 77));
             let joint = |layer: usize, j: usize| p.dot(self.joints[j].normal) / self.joints[j].spacing + offsets[j] + self.stagger(layer, j);
             // A block's face is a plane cut into it. It cuts on through what is left of the bed above, as a fracture
-            // does: stopped at the parting, it would leave that remnant standing as a plate over the cut.
-            let base = d;
+            // does: stopped at the parting, it would leave that remnant standing as a plate over the cut. It is not
+            // stopped at a depth either: a depth follows the surface, which the plane meets at a grazing angle, and the
+            // wedge of air between them is thinner than a cell.
             // Each block is cut by its own plane, inside its own cell only: what is removed is the union, over this
             // block and the eight around it, of the cell beyond the plane, the cells overlapping by a little more than
             // the grain so two cut blocks leave no seam between them. A cut that jumped at a block's edge would leave
@@ -301,7 +305,7 @@ impl Jointed {
                     let h = hash(ids[0], ids[1], ids[2], self.nseed ^ 0xb10c);
                     let (c, dc, g) = self.block_plane(ids, stage);
                     let inset = depth * (0.2 + 0.8 * unit(h));
-                    let beyond = (dc + (p - c).dot(g) + inset).min(base + depth * 1.5);
+                    let beyond = dc + (p - c).dot(g) + inset;
                     let outside = [0, 1]
                         .map(|j| {
                             let m = cell[j] as f32;
@@ -311,7 +315,7 @@ impl Jointed {
                         .fold(f32::MIN, f32::max);
                     removed = removed.min((outside - SEAM).max(-beyond));
                 }
-                d = smax(d, -removed, self.facet_round);
+                d = d.max(-removed);
                 let ids = [l as i32, own[0], own[1]];
                 (hash(ids[0], ids[1], ids[2], self.nseed ^ 0xb10c), self.block_plane(ids, stage).2)
             };
@@ -341,8 +345,9 @@ impl Jointed {
                 }
             }
             upright = smoothstep(0.85, 0.5, g.y.abs());
-            let gap = self.crack_gap.min((below + above) / 12.0) * (0.5 + unit(h >> 3)) * (1.0 + d / CRACK_DEPTH).clamp(0.2, 1.0);
-            d = smax(d, (gap - dj).min(d + CRACK_DEPTH), 0.02);
+            let taper = self.crack_gap.min((below + above) / 12.0) * (0.5 + unit(h >> 3)) * (1.0 + d / CRACK_DEPTH).clamp(0.2, 1.0);
+            let gap = taper.max(MOUTH * (1.0 + d / MOUTH_DEPTH).clamp(0.0, 1.0));
+            d = d.max((gap - dj).min(d + CRACK_DEPTH));
             crack = (dj / (self.crack_gap * 3.0)).min(1.0);
         }
         if stage >= Stage::Weathering {

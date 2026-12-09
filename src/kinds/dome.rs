@@ -66,6 +66,7 @@ impl Dome {
         let q = self.local(p);
         let mut d = ellipsoid(q, self.radii);
         if let Some(off) = self.cut {
+            // The rim where the sheer face meets the curved back is worn round at the dome's own scale.
             d = smax(d, q.x - off, 0.6);
         }
         d
@@ -78,7 +79,7 @@ impl Dome {
         let mut outer = SHELLS;
         for k in (0..SHELLS).rev() {
             let gone = -0.15 - 0.15 * k as f32 - perlin(p * 0.16, self.nseed ^ (40 + k as u32));
-            let shell = smax(m + self.sheet * k as f32, gone * 2.0, 0.04);
+            let shell = (m + self.sheet * k as f32).max(gone * 2.0);
             if shell < d {
                 outer = k;
             }

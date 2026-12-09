@@ -134,7 +134,7 @@ fn pieces(mesh: &Mesh) -> Vec<(f32, f32)> {
             *piece = (piece.0.min(p), piece.1.max(p));
         }
     }
-    bounds.into_values().map(|(lo, hi)| ((hi - lo).max_element(), lo.y)).collect()
+    bounds.into_values().map(|(lo, hi)| ((hi - lo).min_element(), lo.y)).collect()
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn fractured_rock_leaves_no_flakes_or_specks_off_the_ground() {
         for (seed, voxel) in [(0, VOXEL), (1, VOXEL), (2, VOXEL), (3, VOXEL), (0, 0.06)] {
             let mesh = generate(&Formation::of_kind(kind, seed), voxel, Stage::Weathering).0;
             let specks: Vec<_> = pieces(&mesh).into_iter().filter(|&(across, low)| across < 3.0 * voxel && low > 0.3).collect();
-            assert!(specks.is_empty(), "{kind:?} seed {seed} at {voxel} m: pieces of (size, lowest point) {specks:?}");
+            assert!(specks.is_empty(), "{kind:?} seed {seed} at {voxel} m: pieces of (thinnest extent, lowest point) {specks:?}");
         }
     }
 }
