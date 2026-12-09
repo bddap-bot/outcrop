@@ -1,0 +1,22 @@
+[package]
+name = "outcrop"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Procedural rock formations from a seed"
+
+[features]
+default = ["viewer"]
+viewer = ["dep:wgpu", "dep:pollster", "dep:png"]
+
+[[bin]]
+name = "outcrop"
+required-features = ["viewer"]
+
+[dependencies]
+glam = "0.30"
+rayon = "1.10"
+wgpu = { version = "25", optional = true }
+pollster = { version = "0.4", optional = true }
+bytemuck = { version = "1", features = ["derive"] }
+png = { version = "0.17", optional = true }

@@ -1,0 +1,25 @@
+{
+  "about": "Touched-path to test-suite map. First matching rule wins. `tests: []` means consciously untested and carries its why. Commands run from the repo root.",
+  "rules": [
+    {
+      "paths": ["**/*.md", "docs/**", ".gitignore", "LICENSE", "test-map.json"],
+      "tests": [],
+      "why": "prose, pictures and the licence: nothing executes them"
+    },
+    {
+      "paths": ["shell.nix"],
+      "tests": ["nix-instantiate --parse shell.nix", "nix-shell --run 'cargo build --tests'"],
+      "why": "the pinned dev environment: a build inside it catches a missing package"
+    },
+    {
+      "paths": ["**/*.rs", "**/*.wgsl", "Cargo.toml", "Cargo.lock"],
+      "tests": [
+        "nix-shell --run 'cargo fmt --check'",
+        "nix-shell --run 'cargo clippy --all-targets -- --deny warnings'",
+        "nix-shell --run 'cargo clippy --no-default-features --lib -- --deny warnings'",
+        "nix-shell --run 'cargo test'"
+      ],
+      "why": "one crate, one suite; the second clippy run keeps the library building without the viewer"
+    }
+  ]
+}
