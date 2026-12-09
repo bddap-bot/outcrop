@@ -122,8 +122,9 @@ impl Columns {
     fn solid(&self, p: Vec3, stage: Stage) -> (f32, Column) {
         let c = self.column(p, stage);
         let e = c.cell.edge * self.width;
-        // The top bulges or dishes inside a hard rim.
-        let crown = 0.07 * (unit(hash(c.cell.id[0], c.cell.id[1], 2, self.nseed)) - 0.4) * (e / 0.08).min(1.0);
+        // The top rises or sinks from its rim in flat facets that meet in ridges or valleys, a pyramid on the cell, so
+        // the rim is the only crease around it. A cell's centre is about half a cell from its nearest edge.
+        let crown = 0.07 * (unit(hash(c.cell.id[0], c.cell.id[1], 2, self.nseed)) - 0.4) * c.cell.edge / 0.5;
         if c.top < 0.0 {
             return (e + GAP, c);
         }

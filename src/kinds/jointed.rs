@@ -93,7 +93,7 @@ impl Jointed {
                 };
                 blobs.push(Blob { center: Vec3::new(0.0, half.y - 0.8, 0.0), half, rot: Mat3::from_rotation_y(r.range(-0.3, 0.3)), radius: 0.0 });
                 tilt = t;
-                (blob_k, thickness, recess) = (0.6, (0.25, 1.0), 0.35);
+                (blob_k, thickness, recess) = (0.6, (0.5, 1.2), 0.35);
                 (facet_depth, spacing) = (0.3, (1.4, 2.8));
             }
             // A tor's blocks are corestones, rounded by weathering underground before they were bared; the blocks of
@@ -207,7 +207,13 @@ impl Jointed {
             facet_depth,
             crack_gap: r.range(0.05, 0.09),
             crack_persistence: r.range(0.45, 0.8),
-            flute_amp: if kind == Kind::Butte { 0.22 } else { 0.1 },
+            // A cuesta's beds crop out across its faces, and flutes cut down across them notch every bed's lip, so its
+            // arêtes read as torn.
+            flute_amp: match kind {
+                Kind::Butte => 0.22,
+                Kind::Cuesta => 0.0,
+                _ => 0.1,
+            },
             apron_k: if kind == Kind::Tor { 0.6 } else { 1.4 },
             scree_count: if kind == Kind::Tor { (10, 10) } else { (25, 25) },
         }

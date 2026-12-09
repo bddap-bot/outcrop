@@ -120,11 +120,13 @@ face they run into, never along beneath one, so no block is cut loose to hover o
 field rounds nothing: block faces, crack walls, a cuesta's dip slope, the rims of columns and the edges of a dome's
 sheets meet in true creases, and the masses of bedded rock are cut square. What stays round is weathering: a soft bed
 worn back under a hard one, a tor's blocks (corestones, rounded underground before they were bared), the rim of a
-half dome's sheer face, and the blends between masses, which only fill the corners between them.
+half dome's sheer face, and the blends between masses, which only fill the corners between them. A column's top rises
+or sinks from its rim in flat facets. A cuesta's beds are at least 50 cm thick, so the cracks on both sides of one
+leave it about four 6 cm cells thick, and its faces carry no flutes, which would notch the lip of every bed they cross.
 
 Butte seed 4 from two places, cuesta seed 2, tor seed 0, columns seed 6 and dome seed 1 at `--voxel 0.06`: left at
-commit `637d536`, right at the commit that added this picture. The jointed kinds' fields changed in the same commit, so
-their blocks and cracks are laid out differently:
+commit `637d536`, right at the commit that added this picture. The fields of butte, cuesta, tor and columns changed
+since, so their blocks and cracks are laid out differently:
 
 ![the same close-ups before and after](docs/edges.jpg)
 
@@ -167,12 +169,13 @@ outcrop = { git = "https://github.com/bddap-bot/outcrop", default-features = fal
 
 Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the best of three runs on 16 threads of
 a 12-core desktop CPU while other work kept it beyond fully loaded (a load average near 30), so an idle
-machine is faster than this:
+machine is faster than this. The cuesta rows were measured again after its beds changed, under a load average near
+40:
 
 | kind | triangles | field | meshing | shading | total |
 |---|---|---|---|---|---|
 | butte | 29k | 0.32 s | 0.16 s | 0.16 s | 0.64 s |
-| cuesta | 40k | 0.53 s | 0.37 s | 0.21 s | 1.12 s |
+| cuesta | 42k | 0.97 s | 0.58 s | 0.52 s | 2.08 s |
 | tor | 15k | 0.21 s | 0.12 s | 0.09 s | 0.43 s |
 | columns | 49k | 0.54 s | 0.16 s | 0.11 s | 0.82 s |
 | arch | 29k | 0.25 s | 0.19 s | 0.09 s | 0.53 s |
@@ -185,7 +188,7 @@ At `--voxel 0.08` the same seeds take:
 | kind | triangles | total |
 |---|---|---|
 | butte | 112k | 2.33 s |
-| cuesta | 167k | 3.43 s |
+| cuesta | 173k | 3.96 s |
 | tor | 61k | 0.96 s |
 | columns | 183k | 4.09 s |
 | arch | 105k | 1.89 s |
