@@ -16,14 +16,21 @@ deployment details.
 
 ## Landing
 
-`test-map.json` maps touched paths to the suites they owe. Everything Rust owes
-`cargo fmt --check`, `cargo clippy --all-targets -- --deny warnings` and `cargo test`, run inside
-`nix-shell`. The tests need no GPU.
+`test-map.json` maps touched paths to the suites they owe. Everything Rust owes `cargo fmt --check`,
+`cargo clippy -- --deny warnings` with all targets and again for the library without the viewer, and
+`cargo test`, run inside `nix-shell`. The tests need no GPU.
 
 ## Layout
 
-- `src/lib.rs`: the field, the mesher and the vertex shading. No GPU dependency.
-- `src/main.rs`: the viewer (`render`, `turntable`, `bench`, `gen`), behind the `viewer` feature.
-- `docs/`: the pictures the README shows. Regenerate them when the look changes.
+- `src/lib.rs`: `Formation`, `Kind`, `Stage`, and the `Body` trait every kind implements. A formation owns what every kind shares: its scree, its bounds, burial in the ground.
+- `src/kinds/`: one file per way of forming rock. A new kind is a new file with its `mod` line, a `Kind` variant (in `Kind::ALL` too, which the compiler does not check) and a section in the README.
+- `src/shape.rs`: what kinds share: the random stream, distance-field operators, strata, scree, the ground apron.
+- `src/noise.rs`: hashing, gradient noise, Voronoi cells.
+- `src/mesh.rs`: sampling near the surface, surface nets, dropping pieces that float, per-vertex shading. No GPU dependency.
+- `src/detail.wgsl`: the per-pixel relief, exported as `DETAIL_WGSL` so any renderer can use it. It reads `Vertex::detail`.
+- `src/main.rs`, `src/shader.wgsl`: the viewer (`render`, `turntable`, `bench`, `gen`), behind the `viewer` feature.
+- `docs/`: the pictures the README shows. `docs/render.sh` regenerates all of them; run it when the look changes and look at every picture before landing.
+
+A field must not change faster than distance does: the mesher skips blocks whose corners are far from the surface, so a steeper field loses rock. A kind built on a height map scales its field down to stay inside that bound. Slower than distance is safe; the mesher's occlusion pass rescales by the local slope.
 
 Same seed, same mesh: a change that alters what a seed produces says so in its commit message.

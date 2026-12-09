@@ -2,9 +2,14 @@
   "about": "Touched-path to test-suite map. First matching rule wins. `tests: []` means consciously untested and carries its why. Commands run from the repo root.",
   "rules": [
     {
-      "paths": ["**/*.md", "docs/**", ".gitignore", "LICENSE", "test-map.json"],
+      "paths": ["**/*.md", "docs/*.jpg", ".gitignore", "LICENSE", "test-map.json", "rustfmt.toml"],
       "tests": [],
       "why": "prose, pictures and the licence: nothing executes them"
+    },
+    {
+      "paths": ["docs/render.sh"],
+      "tests": ["bash -n docs/render.sh"],
+      "why": "it needs a GPU to run; the syntax check is what a landing can afford, and its output is looked at by whoever regenerates the pictures"
     },
     {
       "paths": ["shell.nix"],

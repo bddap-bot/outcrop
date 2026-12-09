@@ -1,0 +1,143 @@
+use glam::{Vec2, Vec3};
+
+#[inline]
+pub fn hash(x: i32, y: i32, z: i32, seed: u32) -> u32 {
+    let mut h = seed ^ (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841) ^ (z as u32).wrapping_mul(0xcb1a_b31f);
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x7feb_352d);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x846c_a68b);
+    h ^= h >> 16;
+    h
+}
+
+#[inline]
+pub fn unit(h: u32) -> f32 {
+    (h >> 8) as f32 / (1u32 << 24) as f32
+}
+
+#[inline]
+fn grad(h: u32, x: f32, y: f32, z: f32) -> f32 {
+    match h % 12 {
+        0 => x + y,
+        1 => -x + y,
+        2 => x - y,
+        3 => -x - y,
+        4 => x + z,
+        5 => -x + z,
+        6 => x - z,
+        7 => -x - z,
+        8 => y + z,
+        9 => -y + z,
+        10 => y - z,
+        _ => -y - z,
+    }
+}
+
+#[inline]
+fn fade(t: f32) -> f32 {
+    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+}
+
+pub fn perlin(p: Vec3, seed: u32) -> f32 {
+    let f = p.floor();
+    let (ix, iy, iz) = (f.x as i32, f.y as i32, f.z as i32);
+    let d = p - f;
+    let (u, v, w) = (fade(d.x), fade(d.y), fade(d.z));
+    let c = |i: i32, j: i32, k: i32| grad(hash(ix + i, iy + j, iz + k, seed), d.x - i as f32, d.y - j as f32, d.z - k as f32);
+    let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    let x00 = lerp(c(0, 0, 0), c(1, 0, 0), u);
+    let x10 = lerp(c(0, 1, 0), c(1, 1, 0), u);
+    let x01 = lerp(c(0, 0, 1), c(1, 0, 1), u);
+    let x11 = lerp(c(0, 1, 1), c(1, 1, 1), u);
+    lerp(lerp(x00, x10, v), lerp(x01, x11, v), w)
+}
+
+pub fn fbm(p: Vec3, octaves: u32, seed: u32) -> f32 {
+    let (mut sum, mut amp, mut q) = (0.0, 0.5, p);
+    for o in 0..octaves {
+        sum += amp * perlin(q, seed.wrapping_add(o * 7919));
+        amp *= 0.5;
+        q *= 2.03;
+    }
+    sum
+}
+
+pub fn ridged(p: Vec3, octaves: u32, seed: u32) -> f32 {
+    let (mut sum, mut amp, mut q) = (0.0, 0.5, p);
+    for o in 0..octaves {
+        let n = 1.0 - perlin(q, seed.wrapping_add(o * 104_729)).abs();
+        sum += amp * n * n;
+        amp *= 0.5;
+        q *= 2.1;
+    }
+    sum
+}
+
+pub struct Cell {
+    pub id: [i32; 2],
+    pub site: Vec2,
+    pub edge: f32,
+    pub neighbour: [i32; 2],
+    pub neighbour_site: Vec2,
+}
+
+const ROW: f32 = 0.866;
+
+fn site(i: i32, j: i32, jitter: f32, seed: u32) -> Vec2 {
+    let h = hash(i, j, 0, seed);
+    let jx = (unit(h) - 0.5) * 2.0 * jitter;
+    let jy = (unit(h.wrapping_mul(0x9e37_79b9)) - 0.5) * 2.0 * jitter;
+    Vec2::new(i as f32 + 0.5 * j.rem_euclid(2) as f32 + jx, (j as f32 + jy) * ROW)
+}
+
+pub fn voronoi(p: Vec2, jitter: f32, seed: u32) -> Cell {
+    let (i0, j0) = (p.x.floor() as i32, (p.y / ROW).floor() as i32);
+    let mut best = ([0, 0], Vec2::ZERO, f32::MAX);
+    for j in j0 - 2..=j0 + 2 {
+        for i in i0 - 2..=i0 + 2 {
+            let s = site(i, j, jitter, seed);
+            let d = s.distance_squared(p);
+            if d < best.2 {
+                best = ([i, j], s, d);
+            }
+        }
+    }
+    let (id, a, _) = best;
+    let mut edge = f32::MAX;
+    let mut neighbour = (id, a);
+    for j in id[1] - 2..=id[1] + 2 {
+        for i in id[0] - 2..=id[0] + 2 {
+            if [i, j] == id {
+                continue;
+            }
+            let b = site(i, j, jitter, seed);
+            let e = ((a + b) * 0.5 - p).dot((b - a).normalize());
+            if e < edge {
+                edge = e;
+                neighbour = ([i, j], b);
+            }
+        }
+    }
+    Cell { id, site: a, edge, neighbour: neighbour.0, neighbour_site: neighbour.1 }
+}
+
+pub fn worley(p: Vec3, seed: u32) -> f32 {
+    let f = p.floor();
+    let (ix, iy, iz) = (f.x as i32, f.y as i32, f.z as i32);
+    let mut best = f32::MAX;
+    for k in -1..=1 {
+        for j in -1..=1 {
+            for i in -1..=1 {
+                let h = hash(ix + i, iy + j, iz + k, seed);
+                let s = Vec3::new(
+                    (ix + i) as f32 + unit(h),
+                    (iy + j) as f32 + unit(h.wrapping_mul(0x9e37_79b9)),
+                    (iz + k) as f32 + unit(h.wrapping_mul(0x85eb_ca6b)),
+                );
+                best = best.min(s.distance_squared(p));
+            }
+        }
+    }
+    best.sqrt()
+}

@@ -20,3 +20,7 @@ wgpu = { version = "25", optional = true }
 pollster = { version = "0.4", optional = true }
 bytemuck = { version = "1", features = ["derive"] }
 png = { version = "0.17", optional = true }
+
+# The tests mesh every kind; unoptimised noise makes that minutes instead of seconds.
+[profile.dev]
+opt-level = 2

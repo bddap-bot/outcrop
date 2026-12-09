@@ -1,0 +1,296 @@
+use crate::noise::{fbm, hash, perlin, ridged, unit};
+use crate::shape::{apron, dust, ground_tint, rounded_box, smax, smin, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata, TETRAHEDRON};
+use crate::{Body, Kind, Stage, Surface};
+use glam::{Mat3, Vec3};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const PALETTES: [[[f32; 3]; 3]; 4] = [
+    [[0.58, 0.27, 0.14], [0.70, 0.42, 0.24], [0.48, 0.22, 0.12]],
+    [[0.66, 0.52, 0.34], [0.78, 0.68, 0.50], [0.55, 0.42, 0.28]],
+    [[0.52, 0.51, 0.48], [0.64, 0.62, 0.58], [0.42, 0.41, 0.40]],
+    [[0.74, 0.62, 0.46], [0.62, 0.36, 0.22], [0.82, 0.76, 0.64]],
+];
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+type Plane = (Vec3, f32, Vec3);
+type Planes = HashMap<[i32; 3], Plane>;
+
+struct Blob {
+    center: Vec3,
+    half: Vec3,
+    rot: Mat3,
+    radius: f32,
+}
+
+struct JointSet {
+    normal: Vec3,
+    spacing: f32,
+}
+
+struct Cut {
+    d: f32,
+    layer: usize,
+    crack: f32,
+}
+
+pub struct Jointed {
+    id: u64,
+    nseed: u32,
+    blobs: Vec<Blob>,
+    blob_k: f32,
+    dip_cut: Option<f32>,
+    warp_amp: f32,
+    warp_freq: f32,
+    strata: Strata,
+    recess: f32,
+    joints: [JointSet; 2],
+    facet_depth: f32,
+    facet_round: f32,
+    crack_gap: f32,
+    crack_persistence: f32,
+    flute_amp: f32,
+    apron_k: f32,
+    scree_count: (u32, u32),
+}
+
+const NOTCH: f32 = 0.06;
+const CRACK_DEPTH: f32 = 0.6;
+const GRAIN: f32 = 0.05;
+
+impl Jointed {
+    pub fn new(kind: Kind, nseed: u32, r: &mut Rng) -> Self {
+        let turn = |r: &mut Rng| Mat3::from_rotation_y(r.range(0.0, std::f32::consts::PI));
+        let mut blobs = Vec::new();
+        let (tilt, blob_k, thickness, recess, facet_depth, facet_round, spacing);
+        match kind {
+            Kind::Cuesta => {
+                let half = Vec3::new(r.range(4.5, 5.5), r.range(2.6, 3.4), r.range(2.0, 2.8));
+                blobs.push(Blob { center: Vec3::new(0.0, half.y - 0.8, 0.0), half, rot: Mat3::from_rotation_y(r.range(-0.3, 0.3)), radius: 0.8 });
+                tilt = r.range(0.35, 0.6);
+                (blob_k, thickness, recess) = (0.6, (0.25, 1.0), 0.35);
+                (facet_depth, facet_round, spacing) = (0.3, 0.12, (1.4, 2.8));
+            }
+            Kind::Tor => {
+                let mut y = 0.0f32;
+                let mut x = r.range(-1.0, 1.0);
+                for _ in 0..3 + r.below(4) {
+                    let hh = r.range(0.7, 1.4);
+                    let half = Vec3::new(r.range(1.0, 2.2), hh, r.range(1.0, 2.0));
+                    blobs.push(Blob { center: Vec3::new(x, y + hh - 0.25, r.range(-0.6, 0.6)), half, rot: turn(r), radius: 0.6 });
+                    y += 2.0 * hh - 0.9;
+                    x += r.range(-0.8, 0.8);
+                    if r.f() < 0.35 {
+                        let hh2 = r.range(0.8, 1.6);
+                        let side = if r.f() < 0.5 { -1.0 } else { 1.0 };
+                        blobs.push(Blob {
+                            center: Vec3::new(x + r.range(2.0, 3.2) * side, hh2 - 0.3, r.range(-1.5, 1.5)),
+                            half: Vec3::new(r.range(0.9, 1.6), hh2, r.range(0.9, 1.5)),
+                            rot: turn(r),
+                            radius: 0.6,
+                        });
+                    }
+                }
+                tilt = r.range(0.0, 0.15);
+                (blob_k, thickness, recess) = (0.25, (0.6, 1.6), 0.25);
+                (facet_depth, facet_round, spacing) = (0.2, 0.45, (1.2, 2.4));
+            }
+            _ => {
+                for i in 0..1 + r.below(3) {
+                    let h = if i == 0 { r.range(3.0, 4.2) } else { r.range(1.8, 3.2) };
+                    let half = Vec3::new(r.range(1.8, 3.2), h, r.range(1.6, 2.8));
+                    let c = if i == 0 { Vec3::new(0.0, h - 0.6, 0.0) } else { Vec3::new(r.range(-2.5, 2.5), h - 0.6, r.range(-2.0, 2.0)) };
+                    blobs.push(Blob { center: c, half, rot: turn(r), radius: 0.5 });
+                }
+                tilt = r.range(0.0, 0.1);
+                (blob_k, thickness, recess) = (0.9, (0.3, 1.3), 0.4);
+                (facet_depth, facet_round, spacing) = (0.25, 0.25, (1.4, 3.0));
+            }
+        }
+        let palette = r.pick(&PALETTES);
+        let mut strata = Strata::new(r, nseed, tilt, thickness, palette);
+        if kind == Kind::Butte {
+            strata.harden_above(blobs[0].center.y + blobs[0].half.y - r.range(0.6, 1.2) - 0.8);
+        }
+        let dip_cut = (kind == Kind::Cuesta).then(|| blobs[0].center.y + blobs[0].half.y * 0.6);
+        let a0 = r.range(0.0, std::f32::consts::PI);
+        let a1 = a0 + std::f32::consts::FRAC_PI_2 + r.range(-0.3, 0.3);
+        let joints = [a0, a1]
+            .map(|a| JointSet { normal: Vec3::new(a.cos(), r.range(-0.1, 0.1), a.sin()).normalize(), spacing: r.range(spacing.0, spacing.1) });
+        Jointed {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            nseed,
+            blobs,
+            blob_k,
+            dip_cut,
+            warp_amp: r.range(0.25, 0.5),
+            warp_freq: r.range(0.18, 0.3),
+            strata,
+            recess,
+            joints,
+            facet_depth,
+            facet_round,
+            crack_gap: r.range(0.05, 0.09),
+            crack_persistence: r.range(0.45, 0.8),
+            flute_amp: if kind == Kind::Butte { 0.22 } else { 0.1 },
+            apron_k: if kind == Kind::Tor { 0.6 } else { 1.4 },
+            scree_count: if kind == Kind::Tor { (10, 10) } else { (25, 25) },
+        }
+    }
+
+    fn mass(&self, p: Vec3) -> f32 {
+        let pw = p + warp(p, self.warp_freq, self.nseed) * self.warp_amp * 2.0;
+        let mut d = f32::MAX;
+        for b in &self.blobs {
+            d = smin(d, rounded_box(b.rot.transpose() * (pw - b.center), b.half, b.radius), self.blob_k);
+        }
+        if let Some(off) = self.dip_cut {
+            d = smax(d, pw.dot(self.strata.normal) - off, 0.3);
+        }
+        d
+    }
+
+    fn stratified(&self, p: Vec3, stage: Stage) -> f32 {
+        let m = self.mass(p);
+        if stage < Stage::Strata {
+            return m;
+        }
+        let b = self.strata.coord(p);
+        let (_, below, above) = self.strata.layer_at(b);
+        let recess = self.strata.blended(b, |_| 0.12, |i| self.recess * self.strata.softness(i).powf(1.5));
+        m + recess + NOTCH * (1.0 - smoothstep(0.0, 0.05, below.min(above)))
+    }
+
+    fn stagger(&self, layer: usize, set: usize) -> f32 {
+        unit(hash(layer as i32, set as i32, 7, self.nseed))
+    }
+
+    // A block's face depends only on the block, and a block is sampled thousands of times, so each thread remembers
+    // it. The id tells a thread when the formation changed; a cache inside the formation would need a lock per sample.
+    fn block_plane(&self, ids: [i32; 3], stage: Stage) -> Plane {
+        thread_local! {
+            static CACHE: RefCell<((u64, u32), Planes)> = RefCell::new(((u64::MAX, 0), HashMap::new()));
+        }
+        CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            let key = (self.id, stage as u32);
+            if cache.0 != key {
+                *cache = (key, HashMap::new());
+            }
+            if let Some(v) = cache.1.get(&ids) {
+                return *v;
+            }
+            let li = ids[0] as usize;
+            let (bottom, top) = self.strata.span(li);
+            let rhs = Vec3::new(
+                (bottom + top) * 0.5,
+                (ids[1] as f32 + 0.5 - self.stagger(li, 0)) * self.joints[0].spacing,
+                (ids[2] as f32 + 0.5 - self.stagger(li, 1)) * self.joints[1].spacing,
+            );
+            let m = Mat3::from_cols(self.strata.normal, self.joints[0].normal, self.joints[1].normal).transpose();
+            let c = m.inverse() * rhs;
+            let probe = TETRAHEDRON.map(|o| self.stratified(c + o * 0.15, stage));
+            let dc = probe.iter().sum::<f32>() * 0.25;
+            let mut g = TETRAHEDRON.iter().zip(probe).fold(Vec3::ZERO, |acc, (o, v)| acc + *o * v);
+            if g.length_squared() < 1e-8 {
+                g = Vec3::Y;
+            }
+            let jitter =
+                Vec3::new(unit(hash(ids[0], ids[1], ids[2], 1)), unit(hash(ids[0], ids[1], ids[2], 2)), unit(hash(ids[0], ids[1], ids[2], 3))) - 0.5;
+            let v = (c, dc, (g.normalize() + jitter * 0.5).normalize());
+            cache.1.insert(ids, v);
+            v
+        })
+    }
+
+    fn cut(&self, p: Vec3, stage: Stage) -> Cut {
+        let mut d = self.stratified(p, stage);
+        let (layer, below, above) = self.strata.layer_at(self.strata.coord(p));
+        let mut crack = 1.0;
+        if stage >= Stage::Structure {
+            let parting = |a: usize, b: usize| (self.strata.softness(a) - self.strata.softness(b)).abs() > 0.35;
+            let mut dj = 10.0f32;
+            if layer > 0 && parting(layer, layer - 1) {
+                dj = below;
+            }
+            if parting(layer, layer + 1) {
+                dj = dj.min(above);
+            }
+            let mut ids = [layer as i32, 0, 0];
+            for (j, set) in self.joints.iter().enumerate() {
+                let s =
+                    p.dot(set.normal) / set.spacing + 0.35 * perlin(p * 0.22 + Vec3::splat(j as f32 * 9.1), self.nseed ^ 77) + self.stagger(layer, j);
+                let k = s.floor();
+                let fr = s - k;
+                let plane_id = if fr < 0.5 { k as i32 } else { k as i32 + 1 };
+                if unit(hash(layer as i32, plane_id, j as i32, self.nseed ^ 0x0be4)) < self.crack_persistence {
+                    dj = dj.min(fr.min(1.0 - fr) * set.spacing);
+                }
+                ids[j + 1] = k as i32;
+            }
+            let h = hash(ids[0], ids[1], ids[2], self.nseed ^ 0xb10c);
+            let (c, dc, g) = self.block_plane(ids, stage);
+            let inset = self.facet_depth * (0.2 + 0.8 * unit(h));
+            let plane = (dc + (p - c).dot(g) + inset).min(d + self.facet_depth * 1.5);
+            d = smax(d, plane, self.facet_round);
+            let gap = self.crack_gap * (0.5 + unit(h >> 3)) * (1.0 + d / CRACK_DEPTH).clamp(0.2, 1.0);
+            d = smax(d, (gap - dj).min(d + CRACK_DEPTH), 0.02);
+            crack = (dj / (self.crack_gap * 3.0)).min(1.0);
+        }
+        if stage >= Stage::Weathering {
+            let soft = self.strata.softness(layer);
+            let flute = ridged(Vec3::new(p.x * 1.1, p.y * 0.12, p.z * 1.1), 3, self.nseed ^ 99);
+            d += self.flute_amp * flute * smoothstep(0.3, 1.5, p.y);
+            d += GRAIN * (0.6 + 0.8 * soft) * fbm(p * 3.0, 4, self.nseed ^ 5);
+            d += 0.12 * soft * smoothstep(0.35, 0.7, perlin(p * 1.7, self.nseed ^ 1234));
+            d = apron(d, p, self.apron_k);
+        }
+        Cut { d, layer, crack }
+    }
+}
+
+impl Body for Jointed {
+    fn carve(&self, p: Vec3, stage: Stage) -> f32 {
+        self.cut(p, stage).d
+    }
+
+    fn surface(&self, p: Vec3, n: Vec3) -> Surface {
+        let cut = self.cut(p, Stage::Weathering);
+        let soft = self.strata.softness(cut.layer);
+        let mut c = self.strata.banded(p, cut.layer);
+        let streak = perlin(Vec3::new(p.x * 2.5, p.y * 0.25, p.z * 2.5), self.nseed ^ 31);
+        c *= 1.0 - 0.22 * smoothstep(0.15, 0.6, streak) * smoothstep(0.2, 2.0, p.y);
+        c *= 0.65 + 0.35 * cut.crack;
+        c = dust(c, self.strata.base_color() * 0.5 + Vec3::splat(0.35), p, n, 0.55);
+        Surface { color: ground_tint(c, p), lamination: 0.35 + 0.5 * soft, grain: 0.5 + 0.4 * soft, cracks: 0.6 - 0.3 * soft }
+    }
+
+    fn strata(&self) -> Option<&Strata> {
+        Some(&self.strata)
+    }
+
+    fn extent(&self) -> (f32, f32) {
+        let pad = self.apron_k * 1.6 + 0.5;
+        let reach = self.blobs.iter().map(|b| (b.center * Vec3::new(1.0, 0.0, 1.0)).length() + b.half.length()).fold(0.0, f32::max);
+        (reach + pad, self.blobs.iter().map(|b| b.center.y + b.half.length()).fold(0.0, f32::max))
+    }
+
+    fn scree(&self, r: &mut Rng, reach: f32) -> Scree {
+        let count = self.scree_count.0 + r.below(self.scree_count.1);
+        Scree::scatter(
+            r,
+            self.nseed,
+            Scatter {
+                lump: Lump::Block,
+                count,
+                size: (0.12, 0.55),
+                spread: 1.8 + self.apron_k * 0.5,
+                reach,
+                inside: &|p| self.mass(p) < 0.0,
+                color: &|r| self.strata.random_color(r),
+            },
+        )
+    }
+}
