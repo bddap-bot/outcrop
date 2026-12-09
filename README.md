@@ -129,6 +129,11 @@ plate of a bed thinner than a cell; and its faces carry no flutes, which would n
 Where a dome's sheet broke away is decided on its surface and carried inward along the normal, so each broken edge is a wall
 square to its sheet rather than a wedge thinner than a cell.
 
+Sharp breaks leave some rock thinner than a cell: wedges sharper than about 45° and plates. `outcrop thin` counts
+them per kind, as patches of at least four cells² where the inward normal comes out of the mesh again within a cell,
+for seeds 0 to 4 at the default cell (`--kind`, `--seed` and `--voxel` narrow it). The test
+`fractured_rock_gains_no_rock_thinner_than_a_cell` holds each kind at its count when the test was written.
+
 Butte seed 4 from two places, cuesta seed 2, tor seed 0, columns seed 6 and dome seed 0 at `--voxel 0.06`: left at
 commit `637d536`, right at the commit that added this picture. The fields of the jointed kinds, columns and dome changed
 since, so their blocks and cracks are laid out differently:

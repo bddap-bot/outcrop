@@ -87,7 +87,7 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Timings) {
 }
 
 /// The surface where `eval` crosses zero inside `lo..hi`, as vertices and triangles.
-fn contour(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32, t: &mut Timings) -> (Vec<Vec3>, Vec<u32>) {
+pub(crate) fn contour(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32, t: &mut Timings) -> (Vec<Vec3>, Vec<u32>) {
     let t0 = std::time::Instant::now();
     let size = hi - lo;
     let cells = (size / voxel).ceil().as_uvec3();

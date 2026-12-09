@@ -1,5 +1,5 @@
 use glam::{Mat4, Vec3};
-use outcrop::{generate, write_obj, Formation, Kind, Mesh, Stage, Vertex, GROUND_COLOR};
+use outcrop::{generate, thin_patches, write_obj, Formation, Kind, Mesh, Stage, Vertex, GROUND_COLOR};
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 
@@ -476,7 +476,7 @@ fn build(args: &[String]) -> (Formation, Mesh) {
 
 fn usage() -> String {
     format!(
-        "usage: outcrop <gen|render|turntable|bench> [--seed N] [--kind {}]
+        "usage: outcrop <gen|render|turntable|bench|thin> [--seed N] [--kind {}]
   [--voxel metres] [--stage 1-4] [--obj path] [--reps n]
   [--w px --h px --ss n] [--az deg --el deg --zoom x] [--eye x,y,z --look x,y,z] [--sun-az deg --sun-el deg]
   [--detail 0|1] [--out png] [--dir d --frames n]",
@@ -512,6 +512,31 @@ fn main() {
                 if !obj.is_empty() {
                     write_obj(&mesh, std::path::Path::new(&obj)).unwrap();
                 }
+            }
+        }
+        "thin" => {
+            let voxel: f32 = arg(&args, "--voxel", 0.06);
+            let kind: String = arg(&args, "--kind", String::new());
+            let kinds = match Kind::named(&kind) {
+                Some(k) => vec![k],
+                None if kind.is_empty() => Kind::FRACTURED.to_vec(),
+                None => panic!("unknown kind {kind}; one of {:?}", Kind::ALL.map(Kind::name)),
+            };
+            let seeds: Vec<u64> = if args.iter().any(|a| a == "--seed") { vec![arg(&args, "--seed", 0)] } else { (0..5).collect() };
+            for kind in kinds {
+                let mut count = 0;
+                for &seed in &seeds {
+                    let mesh = generate(&Formation::of_kind(kind, seed), voxel, Stage::Weathering).0;
+                    let patches = thin_patches(&mesh, voxel);
+                    println!(
+                        "{} seed {seed}: {} patches thinner than a cell, {:.3} m²",
+                        kind.name(),
+                        patches.len(),
+                        patches.iter().sum::<f32>().max(0.0)
+                    );
+                    count += patches.len();
+                }
+                println!("{}: {count} patches over seeds {seeds:?}", kind.name());
             }
         }
         "render" => {

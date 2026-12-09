@@ -1,5 +1,5 @@
 use glam::Vec3;
-use outcrop::{generate, write_obj, Formation, Kind, Mesh, Stage};
+use outcrop::{generate, thin_patches, write_obj, Formation, Kind, Mesh, Stage};
 use std::collections::HashSet;
 
 const VOXEL: f32 = 0.3;
@@ -247,5 +247,16 @@ fn seeds_of_one_kind_never_share_a_palette_and_vary_in_proportion() {
         let aspects = same.iter().map(|l| l.aspect);
         let spread = aspects.clone().fold(0.0, f32::max) / aspects.fold(f32::MAX, f32::min);
         assert!(spread > 1.4, "{kind:?}: height to width varies only x{spread} across seeds");
+    }
+}
+
+// Patches of wedge or plate thinner than a cell, seeds 0 to 4 at the default cell, as counted when this test was
+// written: sharp breaks left these behind, and a change that adds to them fails here.
+#[test]
+fn fractured_rock_gains_no_rock_thinner_than_a_cell() {
+    let cell = 0.06;
+    for (kind, most) in [(Kind::Butte, 29), (Kind::Cuesta, 41), (Kind::Tor, 15), (Kind::Columns, 6), (Kind::Dome, 0)] {
+        let count: usize = (0..5).map(|seed| thin_patches(&generate(&Formation::of_kind(kind, seed), cell, Stage::Weathering).0, cell).len()).sum();
+        assert!(count <= most, "{kind:?}: {count} patches thinner than a cell over seeds 0 to 4, at most {most}");
     }
 }

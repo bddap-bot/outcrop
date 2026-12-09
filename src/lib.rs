@@ -2,10 +2,12 @@ mod kinds;
 mod mesh;
 mod noise;
 mod shape;
+mod thin;
 
 use glam::Vec3;
 pub use mesh::{generate, write_obj, Mesh, Timings, Vertex};
 use shape::{bury, Rng, Scree, Strata};
+pub use thin::thin_patches;
 
 /// WGSL for the relief below the mesh cell. `detail(position, normal, vertex_detail, bed_normal, footprint)` takes a
 /// fragment's world position, geometric normal and interpolated `Vertex::detail`, `Formation::bed_normal`, and the
@@ -28,6 +30,8 @@ pub enum Kind {
 
 impl Kind {
     pub const ALL: [Kind; 8] = [Kind::Butte, Kind::Cuesta, Kind::Tor, Kind::Columns, Kind::Arch, Kind::Hoodoos, Kind::Karst, Kind::Dome];
+    /// The kinds whose faces are breaks: joint blocks, cooling columns and exfoliation sheets.
+    pub const FRACTURED: [Kind; 5] = [Kind::Butte, Kind::Cuesta, Kind::Tor, Kind::Columns, Kind::Dome];
 
     pub fn name(self) -> &'static str {
         match self {
