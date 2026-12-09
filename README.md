@@ -124,11 +124,12 @@ sheets meet in true creases, and the masses of bedded rock are cut square. What 
 worn back under a hard one, a tor's blocks (corestones, rounded underground before they were bared), the rim of a
 half dome's sheer face, and the blends between masses, which only fill the corners between them. A column's top rises
 or sinks from its rim in flat facets. A cuesta's beds are at least 50 cm thick, so the cracks on both sides of one
-leave it about four 6 cm cells thick, and its faces carry no flutes, which would notch the lip of every bed they cross.
+leave it about four 6 cm cells thick; its dip slope runs along the beds through the middle of one, so it leaves no
+plate of a bed thinner than a cell; and its faces carry no flutes, which would notch the lip of every bed they cross.
 Where a dome's sheet broke away is decided on its surface and carried inward along the normal, so each broken edge is a wall
 square to its sheet rather than a wedge thinner than a cell.
 
-Butte seed 4 from two places, cuesta seed 2, tor seed 0, columns seed 6 and dome seed 2 at `--voxel 0.06`: left at
+Butte seed 4 from two places, cuesta seed 2, tor seed 0, columns seed 6 and dome seed 0 at `--voxel 0.06`: left at
 commit `637d536`, right at the commit that added this picture. The fields of the jointed kinds, columns and dome changed
 since, so their blocks and cracks are laid out differently:
 

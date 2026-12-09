@@ -189,7 +189,12 @@ impl Jointed {
         if kind == Kind::Butte {
             strata.harden_above(blobs[0].center.y + blobs[0].half.y - r.range(0.6, 1.2) - 0.8);
         }
-        let dip_cut = (kind == Kind::Cuesta).then(|| blobs[0].center.y + blobs[0].half.y * 0.6);
+        // A cuesta's dip slope runs along its beds, through the middle of one: cut across the beds, or near a parting,
+        // it would leave a plate of the bed thinner than a cell, or a parting's crack along the slope.
+        let dip_cut = (kind == Kind::Cuesta).then(|| {
+            let (bottom, top) = strata.span(strata.layer_at(blobs[0].center.y + blobs[0].half.y * 0.6).0);
+            (bottom + top) * 0.5
+        });
         let a0 = r.range(0.0, std::f32::consts::PI);
         let a1 = a0 + std::f32::consts::FRAC_PI_2 + r.range(-0.3, 0.3);
         let joints = [a0, a1]
@@ -226,8 +231,8 @@ impl Jointed {
         for b in &self.blobs {
             d = smin(d, rounded_box(b.rot.transpose() * (pw - b.center), b.half, b.radius), self.blob_k);
         }
-        if let Some(off) = self.dip_cut {
-            d = d.max(pw.dot(self.strata.normal) - off);
+        if let Some(cut) = self.dip_cut {
+            d = d.max((self.strata.coord(p) - cut) / self.strata.coord_slope(p));
         }
         d
     }

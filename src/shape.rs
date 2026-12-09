@@ -87,6 +87,11 @@ pub fn xz(p: Vec3) -> Vec2 {
     Vec2::new(p.x, p.z)
 }
 
+const COORD_NOISE: f32 = 0.12;
+const COORD_NOISE_FREQ: f32 = 0.35;
+// The steepest `perlin` gets: twice the fade's slope at a cell's middle, 1.875.
+const PERLIN_SLOPE: f32 = 3.75;
+
 struct Layer {
     bottom: f32,
     hardness: f32,
@@ -131,7 +136,15 @@ impl Strata {
     }
 
     pub fn coord(&self, p: Vec3) -> f32 {
-        p.dot(self.normal) + self.fold_amp * (p.dot(self.fold_dir) * self.fold_freq).sin() + 0.12 * perlin(p * 0.35, self.nseed ^ 51)
+        p.dot(self.normal)
+            + self.fold_amp * (p.dot(self.fold_dir) * self.fold_freq).sin()
+            + COORD_NOISE * perlin(p * COORD_NOISE_FREQ, self.nseed ^ 51)
+    }
+
+    /// The most `coord` can grow per metre near `p`: its plane and folds exactly, its noise at the noise's steepest.
+    pub fn coord_slope(&self, p: Vec3) -> f32 {
+        let fold = self.fold_amp * self.fold_freq * (p.dot(self.fold_dir) * self.fold_freq).cos();
+        (self.normal + self.fold_dir * fold).length() + COORD_NOISE * COORD_NOISE_FREQ * PERLIN_SLOPE
     }
 
     pub fn layer_at(&self, b: f32) -> (usize, f32, f32) {
