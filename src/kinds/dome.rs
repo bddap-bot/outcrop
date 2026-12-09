@@ -1,5 +1,5 @@
-use crate::noise::{fbm, perlin, worley};
-use crate::shape::{apron, by_seed, dust, ellipsoid, ground_tint, smax, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata};
+use crate::noise::{perlin, worley};
+use crate::shape::{apron, by_seed, dust, ellipsoid, grain, ground_tint, smax, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata};
 use crate::{Body, Stage, Surface};
 use glam::{Mat3, Vec3};
 
@@ -101,7 +101,7 @@ impl Dome {
         if stage >= Stage::Weathering {
             let top = self.center.y + self.radii.y;
             let pits = smoothstep(0.55, 0.9, p.y / top) * smoothstep(0.45, 0.05, worley(p * 0.7, self.nseed ^ 71));
-            d += 0.16 * pits + 0.012 * fbm(p * 3.0, 4, self.nseed ^ 5);
+            d += 0.16 * pits + 0.012 * grain(p, self.nseed);
             d = apron(d, p, 1.0);
         }
         (d * SLOPE, outer)

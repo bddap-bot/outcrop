@@ -83,10 +83,35 @@ formed. What a stage does depends on the kind:
 4. Weathering. Grain, and for most kinds a talus apron (the fan of debris at the foot) and fallen
    pieces; pits where water stands on a dome. Then colour.
 
-The field is sampled on a coarse grid, then at full resolution only near the surface. Surface
-nets, a meshing method, turn the samples into triangles. Normals come from the field's gradient, ambient occlusion from the
-field itself, and colour from what the rock is made of at each vertex. Pieces that end up
-touching nothing are removed: rock does not float.
+The field is sampled on a coarse grid, then at full resolution only near the surface. Dual
+contouring, a meshing method, turns the samples into triangles (see [Crisp edges](#crisp-edges)). Normals come from the
+field's gradient, ambient occlusion from the field itself, and colour from what the rock is made of at each vertex.
+Pieces that end up touching nothing are removed: rock does not float.
+
+## Crisp edges
+
+Broken rock has flat faces that meet in sharp edges (arêtes). A mesh with one vertex per grid cell rounds those off if
+it puts the vertex at the average of where the surface crosses the cell's edges. Instead, each crossing also takes the
+field's gradient there, which gives the plane of the face it lies on, and the vertex goes to the point nearest all of
+those planes: on the edge or the corner where they meet, or, in a cell with one face, in the middle of it. The faces
+around a vertex are grouped by direction, a face joining the first group whose first face is within 37° of its own,
+and each group gets a vertex of its own, so the edge shades hard instead of being smoothed across.
+
+The grid can only show what is wider than a cell. A node whose two neighbours along one axis of the grid are both on
+the other side of the surface is given to that side before meshing: a crack that narrow is closed, and rock that thin
+across one axis (a sheet) or all three (a speck) is removed, so neither comes out as holes, flakes or specks. Rock
+thin across two axes is a spire or the tip of a blade, and stays. The smallest bumps in the field itself are about
+16 cm across, almost three cells at the default 6 cm; anything finer is per-pixel detail. In butte, cuesta and tor,
+each block's face is cut only inside the block's own cell, so the step between two blocks lies on the joint instead
+of wherever the grid happened to sample it; and joints and partings crack open
+only from a face they run into, never along beneath one, so no block is cut loose to hover over the gap. A piece whose lowest point is more than 0.3 m up stays only if it is at least three cells across
+and lies within one and a half cells of rock that reaches the ground.
+
+Butte seed 4 from two places, cuesta seed 2 and tor seed 0 at `--voxel 0.06`, close up: left at commit `6171354`,
+right at the commit that added this picture. The cracks and faces of the jointed kinds changed in the same commit, so
+their blocks are laid out differently:
+
+![the same close-ups before and after](docs/edges.jpg)
 
 ## Fine detail
 
@@ -126,39 +151,40 @@ outcrop = { git = "https://github.com/bddap-bot/outcrop", default-features = fal
 ## Speed
 
 Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15`, the best of three runs on 16 threads of
-a 12-core desktop CPU while other work kept it far beyond fully loaded (a load average near 85), so an idle machine
-is faster than this:
+a 12-core desktop CPU while other work kept it beyond fully loaded (a load average near 40), so an idle
+machine is faster than this:
 
 | kind | triangles | field | meshing | shading | total |
 |---|---|---|---|---|---|
-| butte | 35k | 0.41 s | 0.05 s | 0.10 s | 0.56 s |
-| cuesta | 54k | 0.60 s | 0.12 s | 0.26 s | 0.98 s |
-| tor | 20k | 0.28 s | 0.02 s | 0.19 s | 0.49 s |
-| columns | 55k | 0.96 s | 0.08 s | 0.18 s | 1.22 s |
-| arch | 40k | 0.56 s | 0.10 s | 0.17 s | 0.83 s |
-| hoodoos | 34k | 0.57 s | 0.05 s | 0.22 s | 0.85 s |
-| karst | 81k | 1.04 s | 0.05 s | 0.20 s | 1.30 s |
-| dome | 61k | 1.22 s | 0.08 s | 0.29 s | 1.59 s |
+| butte | 27k | 0.37 s | 0.13 s | 0.15 s | 0.65 s |
+| cuesta | 35k | 0.55 s | 0.25 s | 0.22 s | 1.02 s |
+| tor | 15k | 0.25 s | 0.12 s | 0.08 s | 0.45 s |
+| columns | 47k | 0.74 s | 0.21 s | 0.16 s | 1.12 s |
+| arch | 28k | 0.40 s | 0.24 s | 0.11 s | 0.75 s |
+| hoodoos | 28k | 0.87 s | 0.30 s | 0.16 s | 1.33 s |
+| karst | 46k | 1.08 s | 0.81 s | 0.26 s | 2.16 s |
+| dome | 47k | 0.69 s | 0.55 s | 0.35 s | 1.60 s |
 
 At `--voxel 0.08` the same seeds take:
 
 | kind | triangles | total |
 |---|---|---|
-| butte | 130k | 2.0 s |
-| cuesta | 202k | 3.2 s |
-| tor | 76k | 1.3 s |
-| columns | 200k | 4.9 s |
-| arch | 142k | 3.6 s |
-| hoodoos | 118k | 5.2 s |
-| karst | 291k | 7.4 s |
-| dome | 214k | 6.7 s |
+| butte | 108k | 3.2 s |
+| cuesta | 148k | 2.9 s |
+| tor | 56k | 1.0 s |
+| columns | 179k | 5.8 s |
+| arch | 104k | 3.1 s |
+| hoodoos | 106k | 3.7 s |
+| karst | 184k | 7.4 s |
+| dome | 171k | 3.9 s |
 
-Sampling the field is the slow part: a few million evaluations of layered noise per formation.
+Evaluating the field is the slow part: sampling it, then again for the normal at every edge crossing and for shading
+each vertex, a few million evaluations of layered noise per formation.
 It is a pure function of position, which is what a GPU compute pass is good at; moving it there
 is the next step for speed.
 
-Drawing the mesh is cheap: hoodoos `--seed 2 --voxel 0.08`, 208 thousand triangles, takes 0.7 ms
-with its shadow pass at 1920×1080 on an RTX 2080. The per-pixel detail is not: it adds about 5 ms at that size, measured
+Drawing the mesh is cheap: hoodoos `--seed 2 --voxel 0.08`, 203 thousand triangles, takes 0.7 ms
+with its shadow pass at 1920×1080 on an RTX 2080. The per-pixel detail is not: it adds about 6 ms at that size, measured
 while the GPU was shared, because every pixel evaluates the relief four times. That is fine on a
 desktop and too much for a mobile headset, where the detail belongs in a baked normal map.
 

@@ -307,6 +307,12 @@ pub fn dust(c: Vec3, tint: Vec3, p: Vec3, n: Vec3, amount: f32) -> Vec3 {
     c.lerp(tint, w * amount)
 }
 
+/// Roughness the mesh carries. Its finest octave spans a few cells at the default cell size; anything finer cannot be
+/// meshed, only aliased into lumps and flakes, and is drawn per pixel instead (`DETAIL_WGSL`).
+pub fn grain(p: Vec3, seed: u32) -> f32 {
+    fbm(p * 3.0, 2, seed ^ 5)
+}
+
 pub fn bury(d: f32, p: Vec3) -> f32 {
     d.max(-(p.y + 0.5))
 }

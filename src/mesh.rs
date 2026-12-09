@@ -111,14 +111,56 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Timings) {
     t.field_ms = t0.elapsed().as_secs_f64() * 1e3;
 
     let t1 = std::time::Instant::now();
+    let mut surface_nodes: Vec<usize> = near
+        .iter()
+        .flat_map(|&[bx, by, bz]| {
+            (0..(BLOCK + 1).pow(3)).map(move |k| {
+                let (x, y, z) = (k % (BLOCK + 1), (k / (BLOCK + 1)) % (BLOCK + 1), k / (BLOCK + 1).pow(2));
+                ((bz * BLOCK + z) * n[1] + by * BLOCK + y) * n[0] + bx * BLOCK + x
+            })
+        })
+        .collect();
+    surface_nodes.par_sort_unstable();
+    surface_nodes.dedup();
+    fill_sub_cell(&mut field, n, &surface_nodes, false);
+    fill_sub_cell(&mut field, n, &surface_nodes, true);
     let c = [n[0] - 1, n[1] - 1, n[2] - 1];
     let cell = |x: usize, y: usize, z: usize| (z * c[1] + y) * c[0] + x;
     let corner_off: [[usize; 3]; 8] = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
-    let edges: [[usize; 2]; 12] = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
-    let slabs: Vec<Vec<(usize, Vec3)>> = (0..c[2])
+    let edges: [(usize, usize); 12] = [(0, 0), (2, 0), (4, 0), (6, 0), (0, 1), (1, 1), (4, 1), (5, 1), (0, 2), (1, 2), (2, 2), (3, 2)];
+    // Each edge the surface crosses is shared by four cells, so its crossing and the field's normal there are found
+    // once. The list comes out in node order, sorted by key.
+    let crossings: Vec<(usize, Vec3, Vec3)> = (0..n[2])
+        .into_par_iter()
+        .flat_map_iter(|z| {
+            let mut out = Vec::new();
+            for y in 0..n[1] {
+                for x in 0..n[0] {
+                    let a = field[idx(x, y, z)];
+                    for axis in 0..3 {
+                        let mut q = [x, y, z];
+                        q[axis] += 1;
+                        if q[axis] >= n[axis] {
+                            continue;
+                        }
+                        let b = field[idx(q[0], q[1], q[2])];
+                        if (a < 0.0) != (b < 0.0) {
+                            let mut at = node(x, y, z);
+                            at[axis] += voxel * a / (a - b);
+                            out.push((idx(x, y, z) * 3 + axis, at, gradient(f, at, voxel * GRADIENT_STEP, stage).normalize_or_zero()));
+                        }
+                    }
+                }
+            }
+            out
+        })
+        .collect();
+    let crossing = |key: usize| crossings.binary_search_by_key(&key, |c| c.0).ok().map(|i| &crossings[i]);
+    let slabs: Vec<Vec<(usize, Vec3, f32)>> = (0..c[2])
         .into_par_iter()
         .map(|z| {
             let mut out = Vec::new();
+            let mut planes = Vec::with_capacity(12);
             for y in 0..c[1] {
                 for x in 0..c[0] {
                     let v: [f32; 8] = corner_off.map(|o| field[idx(x + o[0], y + o[1], z + o[2])]);
@@ -126,20 +168,16 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Timings) {
                     if neg == 0 || neg == 8 {
                         continue;
                     }
-                    let mut sum = Vec3::ZERO;
-                    let mut cnt = 0.0;
-                    for e in edges {
-                        let (a, b) = (v[e[0]], v[e[1]]);
-                        if (a < 0.0) != (b < 0.0) {
-                            let tt = a / (a - b);
-                            let pa = Vec3::from(corner_off[e[0]].map(|q| q as f32));
-                            let pb = Vec3::from(corner_off[e[1]].map(|q| q as f32));
-                            sum += pa + (pb - pa) * tt;
-                            cnt += 1.0;
+                    let origin = node(x, y, z);
+                    planes.clear();
+                    for (corner, axis) in edges {
+                        let o = corner_off[corner];
+                        if let Some(&(_, at, normal)) = crossing(idx(x + o[0], y + o[1], z + o[2]) * 3 + axis) {
+                            planes.push(((at - origin) / voxel, normal));
                         }
                     }
-                    let local = sum / cnt;
-                    out.push((cell(x, y, z), node(x, y, z) + local * voxel));
+                    let (local, sharp) = feature_point(&planes);
+                    out.push((cell(x, y, z), origin + local * voxel, sharp));
                 }
             }
             out
@@ -147,10 +185,12 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Timings) {
         .collect();
     let mut cell_vert = vec![u32::MAX; c[0] * c[1] * c[2]];
     let mut positions = Vec::new();
+    let mut sharpness = Vec::new();
     for slab in &slabs {
-        for &(ci, p) in slab {
+        for &(ci, p, sharp) in slab {
             cell_vert[ci] = positions.len() as u32;
             positions.push(p);
+            sharpness.push(sharp);
         }
     }
     let quads: Vec<Vec<u32>> = (0..n[2])
@@ -198,24 +238,31 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Timings) {
                         if a >= 0.0 {
                             ring.reverse();
                         }
-                        out.extend_from_slice(&[ring[0], ring[1], ring[2], ring[0], ring[2], ring[3]]);
+                        // An arête crosses a quad between two of its corners; cut along them, or the edge zigzags.
+                        let along = |a: usize, b: usize| sharpness[ring[a] as usize] + sharpness[ring[b] as usize];
+                        if along(1, 3) > along(0, 2) {
+                            out.extend_from_slice(&[ring[0], ring[1], ring[3], ring[1], ring[2], ring[3]]);
+                        } else {
+                            out.extend_from_slice(&[ring[0], ring[1], ring[2], ring[0], ring[2], ring[3]]);
+                        }
                     }
                 }
             }
             out
         })
         .collect();
-    let (positions, indices, dropped) = drop_floating(positions, quads.concat(), 0.15 + voxel);
+    // Vertices sit up to a cell apart, so pieces within one and a half cells touch as far as the mesh can tell.
+    let (positions, indices, dropped) = drop_floating(positions, quads.concat(), 1.5 * voxel);
     t.floating_dropped = dropped;
     t.mesh_ms = t1.elapsed().as_secs_f64() * 1e3;
 
     let t2 = std::time::Instant::now();
     let h = voxel * 0.5;
     let scale = f.scale(stage);
-    let vertices: Vec<Vertex> = positions
+    let shaded: Vec<Vertex> = positions
         .par_iter()
         .map(|&p| {
-            let g = TETRAHEDRON.iter().fold(Vec3::ZERO, |acc, &o| acc + o * f.eval(p + o * h, stage));
+            let g = gradient(f, p, h, stage);
             let nrm = g.try_normalize().unwrap_or(Vec3::Y);
             // Occlusion reads the field as distance. A scaled-down field is rescaled by its slope here, never below the
             // kind's own factor: in a sharp crease the probes straddle two faces and report a slope that is too small.
@@ -241,12 +288,184 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Timings) {
             }
         })
         .collect();
+    let (split, indices) = split_creases(&positions, &indices);
+    let vertices = split
+        .into_iter()
+        .map(|(v, normal)| {
+            let mut out = shaded[v as usize];
+            if let Some(n) = normal {
+                out.normal = n.to_array();
+            }
+            out
+        })
+        .collect();
     t.shade_ms = t2.elapsed().as_secs_f64() * 1e3;
     (Mesh { vertices, indices }, t)
 }
 
+/// Air, then rock, thinner than a cell is a sign the grid catches at one node and misses at the next: meshed, a crack
+/// that narrow becomes a row of holes and rock that thin a flake standing off the rock or a speck in the air. Such a
+/// node takes its neighbours' side, until none is left; each pass only ever turns one way, so it ends.
+fn fill_sub_cell(field: &mut [f32], n: [usize; 3], nodes: &[usize], rock: bool) {
+    let strides = [1, n[0], n[0] * n[1]];
+    let mut candidates = nodes.to_vec();
+    while !candidates.is_empty() {
+        let flips: Vec<(usize, f32)> = candidates
+            .par_iter()
+            .filter(|&&i| (field[i] < 0.0) == rock)
+            .filter_map(|&i| {
+                let at = [i % n[0], (i / n[0]) % n[1], i / (n[0] * n[1])];
+                let across: Vec<f32> = (0..3)
+                    .filter(|&axis| at[axis] > 0 && at[axis] + 1 < n[axis])
+                    .map(|axis| (field[i - strides[axis]], field[i + strides[axis]]))
+                    .filter(|&(a, b)| (a < 0.0) != rock && (b < 0.0) != rock)
+                    .map(|(a, b)| (a + b) * 0.5)
+                    .collect();
+                // Rock thin across two axes is a spire or the tip of a blade, which the mesh keeps.
+                let keep = rock && across.len() == 2;
+                across.first().filter(|_| !keep).map(|&v| (i, v))
+            })
+            .collect();
+        candidates.clear();
+        for (i, v) in flips {
+            field[i] = v;
+            for stride in strides {
+                candidates.extend([i.wrapping_sub(stride), i + stride].into_iter().filter(|&j| j < field.len()));
+            }
+        }
+        candidates.sort_unstable();
+        candidates.dedup();
+    }
+}
+
+const GRADIENT_STEP: f32 = 0.2;
+// A direction the crossings' planes barely constrain is left at their centroid, so a flat cell keeps its vertex central.
+const FLAT: f32 = 0.1;
+// A face turned further than this from the first face of a vertex's group starts a group of its own.
+const CREASE_COS: f32 = 0.8;
+
+/// Four times the step times the gradient, from four samples.
+fn gradient(f: &Formation, p: Vec3, h: f32, stage: Stage) -> Vec3 {
+    TETRAHEDRON.iter().fold(Vec3::ZERO, |acc, &o| acc + o * f.eval(p + o * h, stage))
+}
+
+/// Dual contouring: the vertex goes to the point nearest every tangent plane through the edge crossings, so in a cell
+/// that a ridge or corner passes through it sits on it rather than on the crossings' average, which rounds it off.
+/// The second number, 0 on a flat face and towards 1 on an arête or a corner, picks how quads are cut.
+fn feature_point(planes: &[(Vec3, Vec3)]) -> (Vec3, f32) {
+    let centroid = planes.iter().map(|p| p.0).sum::<Vec3>() / planes.len() as f32;
+    let mut ata = glam::Mat3::ZERO;
+    let mut atb = Vec3::ZERO;
+    for &(q, n) in planes {
+        ata += glam::Mat3::from_cols(n * n.x, n * n.y, n * n.z);
+        atb += n * n.dot(q - centroid);
+    }
+    let (values, vectors) = symmetric_eigen(ata);
+    let largest = values.max_element();
+    let mut x = Vec3::ZERO;
+    for k in 0..3 {
+        if values[k] > FLAT * largest {
+            let e = vectors.col(k);
+            x += e * (e.dot(atb) / values[k]);
+        }
+    }
+    let middle = values.x + values.y + values.z - largest - values.min_element();
+    let sharp = if largest > 0.0 { middle / largest } else { 0.0 };
+    let point = centroid + x;
+    // Planes that meet outside the cell meet at a feature of a neighbouring cell, and pulling it in makes a spike.
+    if point.cmplt(Vec3::ZERO).any() || point.cmpgt(Vec3::ONE).any() {
+        (centroid, 0.0)
+    } else {
+        (point, sharp)
+    }
+}
+
+/// Eigenvectors as columns. glam has no eigensolver; cyclic Jacobi rotations converge in a few sweeps at 3×3.
+fn symmetric_eigen(m: glam::Mat3) -> (Vec3, glam::Mat3) {
+    let mut a = m.to_cols_array_2d();
+    let mut v = [[1.0f32, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    for _ in 0..8 {
+        for (p, q) in [(0, 1), (0, 2), (1, 2)] {
+            if a[p][q].abs() < 1e-9 {
+                continue;
+            }
+            let theta = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
+            let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
+            let c = 1.0 / (t * t + 1.0).sqrt();
+            let s = t * c;
+            for row in &mut a {
+                let (akp, akq) = (row[p], row[q]);
+                row[p] = c * akp - s * akq;
+                row[q] = s * akp + c * akq;
+            }
+            let (ap, aq) = (a[p], a[q]);
+            a[p] = [0, 1, 2].map(|k| c * ap[k] - s * aq[k]);
+            a[q] = [0, 1, 2].map(|k| s * ap[k] + c * aq[k]);
+            for row in &mut v {
+                let (vp, vq) = (row[p], row[q]);
+                row[p] = c * vp - s * vq;
+                row[q] = s * vp + c * vq;
+            }
+        }
+    }
+    let cols = [0, 1, 2].map(|k| Vec3::new(v[0][k], v[1][k], v[2][k]));
+    (Vec3::new(a[0][0], a[1][1], a[2][2]), glam::Mat3::from_cols(cols[0], cols[1], cols[2]))
+}
+
+/// A vertex on an arête becomes one vertex per face group, each with its faces' normal, so the edge shades hard instead
+/// of being smoothed across.
+fn split_creases(positions: &[Vec3], indices: &[u32]) -> (Vec<(u32, Option<Vec3>)>, Vec<u32>) {
+    let faces: Vec<Vec3> = indices
+        .chunks(3)
+        .map(|t| {
+            let [a, b, c] = [0, 1, 2].map(|k| positions[t[k] as usize]);
+            (b - a).cross(c - a)
+        })
+        .collect();
+    let mut incident = vec![Vec::new(); positions.len()];
+    for (i, &v) in indices.iter().enumerate() {
+        incident[v as usize].push(i);
+    }
+    let mut corner_vertex = vec![0u32; indices.len()];
+    let mut out = Vec::with_capacity(positions.len());
+    for (v, corners) in incident.iter().enumerate() {
+        let mut groups: Vec<(Vec3, Vec3, Vec<usize>)> = Vec::new();
+        let mut degenerate = Vec::new();
+        for &corner in corners {
+            let n = faces[corner / 3];
+            let Some(dir) = n.try_normalize() else {
+                degenerate.push(corner);
+                continue;
+            };
+            match groups.iter_mut().find(|g| g.0.dot(dir) > CREASE_COS) {
+                Some(g) => {
+                    g.1 += n;
+                    g.2.push(corner);
+                }
+                None => groups.push((dir, n, vec![corner])),
+            }
+        }
+        if groups.len() <= 1 {
+            for &corner in corners {
+                corner_vertex[corner] = out.len() as u32;
+            }
+            out.push((v as u32, None));
+            continue;
+        }
+        groups[0].2.extend(degenerate);
+        for (_, sum, members) in groups {
+            for corner in members {
+                corner_vertex[corner] = out.len() as u32;
+            }
+            out.push((v as u32, Some(sum.normalize())));
+        }
+    }
+    (out, corner_vertex)
+}
+
 // Warping and thin necks pinch off pieces that touch nothing. Rock does not float, so whatever neither reaches the ground
-// nor rests on rock that does is dropped. Resting means a vertex within `rest` of it: a block sitting on another across a crack.
+// nor rests on rock that does is dropped. Resting means a vertex within `rest` of it: a block sitting on another across a
+// crack. A chip less than two rests across is no block: it rests on nothing.
 fn drop_floating(positions: Vec<Vec3>, indices: Vec<u32>, rest: f32) -> (Vec<Vec3>, Vec<u32>, usize) {
     const GROUNDED: f32 = 0.3;
     let mut parent: Vec<u32> = (0..positions.len() as u32).collect();
@@ -274,6 +493,17 @@ fn drop_floating(positions: Vec<Vec3>, indices: Vec<u32>, rest: f32) -> (Vec<Vec
         join(&mut parent, t[0], t[2]);
     }
     let mut lowest = lowest_of(&mut parent, &positions);
+    let mut span = vec![(Vec3::MAX, Vec3::MIN); positions.len()];
+    for (i, p) in positions.iter().enumerate() {
+        let s = &mut span[find(&mut parent, i as u32) as usize];
+        *s = (s.0.min(*p), s.1.max(*p));
+    }
+    let chip: Vec<bool> = (0..positions.len() as u32)
+        .map(|i| {
+            let (lo, hi) = span[find(&mut parent, i) as usize];
+            (hi - lo).max_element() < 2.0 * rest
+        })
+        .collect();
     let hanging: Vec<u32> = (0..positions.len() as u32).filter(|&i| lowest[find(&mut parent, i) as usize] > GROUNDED).collect();
     if !hanging.is_empty() {
         let cell = |p: Vec3| (p / rest).floor().as_ivec3();
@@ -287,7 +517,7 @@ fn drop_floating(positions: Vec<Vec3>, indices: Vec<u32>, rest: f32) -> (Vec<Vec
             for offset in 0..27 {
                 let near = at + glam::IVec3::new(offset % 3 - 1, offset / 3 % 3 - 1, offset / 9 - 1);
                 for &j in grid.get(&near).map_or(&[][..], Vec::as_slice) {
-                    if positions[j as usize].distance_squared(p) <= rest * rest {
+                    if !chip[i as usize] && !chip[j as usize] && positions[j as usize].distance_squared(p) <= rest * rest {
                         join(&mut parent, j, i);
                     }
                 }
@@ -348,6 +578,58 @@ mod tests {
         assert_eq!(left, heights[..3]);
         assert_eq!(indices, (0..9).collect::<Vec<u32>>());
         assert_eq!(dropped, 2);
+    }
+
+    #[test]
+    fn a_cell_holding_a_corner_puts_its_vertex_on_the_corner_and_a_flat_cell_keeps_it_central() {
+        let corner = Vec3::new(0.3, 0.6, 0.45);
+        let planes: Vec<(Vec3, Vec3)> =
+            [Vec3::X, Vec3::Y, Vec3::Z].iter().flat_map(|&axis| [0.1, 0.9].map(|t| (corner + (Vec3::ONE - axis) * (t - 0.5) * 0.4, axis))).collect();
+        let (at, sharp) = feature_point(&planes);
+        assert!(at.distance(corner) < 1e-4, "{at:?}");
+        assert!(sharp > 0.5);
+        let turn = glam::Mat3::from_euler(glam::EulerRot::XYZ, 0.4, 0.7, -0.3);
+        let oblique: Vec<(Vec3, Vec3)> = planes.iter().map(|&(q, n)| (corner + turn * (q - corner) * 0.5, turn * n)).collect();
+        let (at, _) = feature_point(&oblique);
+        assert!(at.distance(corner) < 1e-3, "an oblique corner lands at {at:?}");
+        let ridge: Vec<(Vec3, Vec3)> = planes.iter().copied().filter(|p| p.1 != Vec3::Z).collect();
+        let (at, sharp) = feature_point(&ridge);
+        assert!(at.truncate().distance(corner.truncate()) < 1e-4, "{at:?}");
+        assert!((0.5..1.5).contains(&sharp) && (at.z - 0.45).abs() < 0.25, "an arête: {at:?} sharpness {sharp}");
+        let flat: Vec<(Vec3, Vec3)> =
+            [Vec3::new(0.0, 0.4, 0.0), Vec3::new(1.0, 0.4, 0.0), Vec3::new(0.0, 0.4, 1.0), Vec3::new(1.0, 0.4, 1.0)].map(|q| (q, Vec3::Y)).to_vec();
+        let (at, sharp) = feature_point(&flat);
+        assert!(at.distance(Vec3::new(0.5, 0.4, 0.5)) < 1e-4, "{at:?}");
+        assert!(sharp < 1e-4);
+    }
+
+    #[test]
+    fn sheets_cracks_and_specks_thinner_than_a_cell_go_and_spires_stay() {
+        let n = [9, 9, 9];
+        let at = |x: usize, y: usize, z: usize| (z * n[1] + y) * n[0] + x;
+        let mut field = vec![1.0f32; 9 * 9 * 9];
+        for y in 0..9 {
+            for z in 0..9 {
+                field[at(2, y, z)] = -1.0;
+            }
+        }
+        field[at(6, 6, 6)] = -1.0;
+        for y in 0..9 {
+            field[at(6, y, 2)] = -1.0;
+        }
+        for x in 0..3 {
+            for z in 0..9 {
+                field[at(x, 4, z)] = if x == 2 { 1.0 } else { field[at(x, 4, z)] };
+            }
+        }
+        let all: Vec<usize> = (0..field.len()).collect();
+        let solid = |f: &[f32]| f.iter().filter(|v| **v < 0.0).count();
+        fill_sub_cell(&mut field, n, &all, false);
+        assert!(field[at(2, 4, 4)] < 0.0, "a crack one node wide is closed");
+        fill_sub_cell(&mut field, n, &all, true);
+        assert!(field[at(2, 3, 3)] > 0.0, "a sheet one node thick is gone");
+        assert!(field[at(6, 6, 6)] > 0.0, "a speck is gone");
+        assert_eq!(solid(&field), 9, "the spire stays whole");
     }
 
     #[test]

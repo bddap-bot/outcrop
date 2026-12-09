@@ -1,5 +1,5 @@
-use crate::noise::{fbm, hash, perlin, ridged, unit};
-use crate::shape::{by_seed, ground_tint, sink, smoothstep, xz, Rng, Scree, Strata};
+use crate::noise::{hash, perlin, ridged, unit};
+use crate::shape::{by_seed, grain, ground_tint, sink, smoothstep, xz, Rng, Scree, Strata};
 use crate::{Body, Stage, Surface};
 use glam::{Vec2, Vec3};
 
@@ -132,7 +132,7 @@ impl Body for Karst {
             d += 0.02 * (1.0 - smoothstep(0.0, 0.08, (p.y * 1.3 + 0.2 * perlin(p * 0.4, self.nseed ^ 3)).rem_euclid(1.0)));
         }
         if stage >= Stage::Weathering {
-            d += 0.012 * fbm(p * 3.0, 3, self.nseed ^ 5);
+            d += 0.012 * grain(p, self.nseed);
         }
         d
     }

@@ -1,5 +1,5 @@
-use crate::noise::{fbm, perlin, ridged};
-use crate::shape::{apron, by_seed, dust, ellipsoid, ground_tint, smax, smin, smoothstep, xz, Lump, Rng, Scatter, Scree, Strata};
+use crate::noise::{perlin, ridged};
+use crate::shape::{apron, by_seed, dust, ellipsoid, grain, ground_tint, smax, smin, smoothstep, xz, Lump, Rng, Scatter, Scree, Strata};
 use crate::{Body, Stage, Surface};
 use glam::{Vec2, Vec3};
 
@@ -167,7 +167,7 @@ impl Body for Hoodoos {
     fn carve(&self, p: Vec3, stage: Stage) -> f32 {
         let mut d = self.mass(p, stage);
         if stage >= Stage::Weathering {
-            d += 0.035 * fbm(p * 3.0, 4, self.nseed ^ 5);
+            d += 0.035 * grain(p, self.nseed);
             d = apron(d, p, 1.5);
         }
         d

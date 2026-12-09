@@ -1,5 +1,5 @@
-use crate::noise::{fbm, perlin, worley};
-use crate::shape::{apron, by_seed, dust, ground_tint, rounded_box, smax, smin, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata};
+use crate::noise::{perlin, worley};
+use crate::shape::{apron, by_seed, dust, grain, ground_tint, rounded_box, smax, smin, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata};
 use crate::{Body, Stage, Surface};
 use glam::{Mat3, Vec2, Vec3};
 
@@ -117,7 +117,7 @@ impl Body for Arch {
             d += 0.28 * smoothstep(0.5, 0.1, scoop) * smoothstep(0.1, 0.4, perlin(p * 0.2, self.nseed ^ 73));
         }
         if stage >= Stage::Weathering {
-            d += 0.02 * fbm(p * 3.0, 4, self.nseed ^ 5);
+            d += 0.02 * grain(p, self.nseed);
             d = apron(d, p, 1.1);
         }
         d

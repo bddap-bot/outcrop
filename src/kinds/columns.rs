@@ -1,5 +1,5 @@
-use crate::noise::{fbm, hash, perlin, unit, voronoi, Cell};
-use crate::shape::{apron, by_seed, ground_tint, sink, smax, smoothstep, xz, Lump, Rng, Scatter, Scree, Strata};
+use crate::noise::{hash, perlin, unit, voronoi, Cell};
+use crate::shape::{apron, by_seed, grain, ground_tint, sink, smax, smoothstep, xz, Lump, Rng, Scatter, Scree, Strata};
 use crate::{Body, Stage, Surface};
 use glam::{Vec2, Vec3};
 
@@ -122,7 +122,8 @@ impl Columns {
     fn solid(&self, p: Vec3, stage: Stage) -> (f32, Column) {
         let c = self.column(p, stage);
         let e = c.cell.edge * self.width;
-        let crown = 0.07 * (unit(hash(c.cell.id[0], c.cell.id[1], 2, self.nseed)) - 0.4) * (e / (0.4 * self.width)).min(1.0);
+        // The top bulges or dishes inside a hard rim.
+        let crown = 0.07 * (unit(hash(c.cell.id[0], c.cell.id[1], 2, self.nseed)) - 0.4) * (e / 0.08).min(1.0);
         if c.top < 0.0 {
             return (e + GAP, c);
         }
@@ -141,7 +142,7 @@ impl Body for Columns {
         // Where neither this cell nor the one across its nearest edge holds a column there is no rock to bank talus
         // against, and an apron there would spread a slab under the whole plain.
         if stage >= Stage::Weathering && (c.top >= 0.0 || c.neighbour_top >= 0.0) {
-            d += 0.025 * fbm(p * 3.5, 3, self.nseed ^ 5);
+            d += 0.01 * grain(p, self.nseed);
             d = apron(d, p, 0.5);
         }
         d

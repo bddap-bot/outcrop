@@ -58,7 +58,7 @@ fn rock_stands_on_the_ground_inside_its_bounds() {
                 let f = Formation::of_kind(kind, seed);
                 let (lo, hi) = f.bounds();
                 let mesh = generate(&f, VOXEL, stage).0;
-                assert!(mesh.triangles() > 2000, "{kind:?} seed {seed}: {} triangles", mesh.triangles());
+                assert!(mesh.triangles() > 1500, "{kind:?} seed {seed}: {} triangles", mesh.triangles());
                 let mut top = f32::MIN;
                 for v in &mesh.vertices {
                     let above_ground = v.pos[1] > 0.2;
@@ -97,6 +97,54 @@ fn triangles_and_normals_face_out_of_the_rock() {
         let normals = mesh.vertices.iter().filter(|v| rises(Vec3::from(v.pos), Vec3::from(v.normal)));
         assert!(normals.count() as f32 > FACING * mesh.vertices.len() as f32, "{kind:?} normals");
         assert!(mesh.vertices.iter().all(|v| (Vec3::from(v.normal).length() - 1.0).abs() < 1e-3), "{kind:?} normals are not unit length");
+    }
+}
+
+// The vertices of a piece, welded by position: an arête's vertex is split in two, one for each face.
+fn pieces(mesh: &Mesh) -> Vec<(f32, f32)> {
+    let mut parent: Vec<usize> = (0..mesh.vertices.len()).collect();
+    fn find(p: &mut [usize], mut x: usize) -> usize {
+        while p[x] != x {
+            p[x] = p[p[x]];
+            x = p[x];
+        }
+        x
+    }
+    let mut first = std::collections::HashMap::new();
+    let join = |p: &mut [usize], a: usize, b: usize| {
+        let (a, b) = (find(p, a), find(p, b));
+        p[a] = b;
+    };
+    for (i, v) in mesh.vertices.iter().enumerate() {
+        if let Some(&j) = first.get(&v.pos.map(f32::to_bits)) {
+            join(&mut parent, i, j);
+        } else {
+            first.insert(v.pos.map(f32::to_bits), i);
+        }
+    }
+    for t in mesh.indices.chunks(3) {
+        join(&mut parent, t[0] as usize, t[1] as usize);
+        join(&mut parent, t[0] as usize, t[2] as usize);
+    }
+    let mut bounds = std::collections::HashMap::<usize, (Vec3, Vec3)>::new();
+    for t in mesh.indices.chunks(3) {
+        let piece = bounds.entry(find(&mut parent, t[0] as usize)).or_insert((Vec3::MAX, Vec3::MIN));
+        for &v in t {
+            let p = Vec3::from(mesh.vertices[v as usize].pos);
+            *piece = (piece.0.min(p), piece.1.max(p));
+        }
+    }
+    bounds.into_values().map(|(lo, hi)| ((hi - lo).max_element(), lo.y)).collect()
+}
+
+#[test]
+fn fractured_rock_leaves_no_flakes_or_specks_off_the_ground() {
+    for kind in [Kind::Butte, Kind::Cuesta, Kind::Tor, Kind::Columns] {
+        for (seed, voxel) in [(0, VOXEL), (1, VOXEL), (2, VOXEL), (3, VOXEL), (0, 0.06)] {
+            let mesh = generate(&Formation::of_kind(kind, seed), voxel, Stage::Weathering).0;
+            let specks: Vec<_> = pieces(&mesh).into_iter().filter(|&(across, low)| across < 3.0 * voxel && low > 0.3).collect();
+            assert!(specks.is_empty(), "{kind:?} seed {seed} at {voxel} m: pieces of (size, lowest point) {specks:?}");
+        }
     }
 }
 
