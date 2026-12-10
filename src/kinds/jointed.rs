@@ -5,6 +5,7 @@ use glam::{Mat3, Vec3};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 const BEDDED: [[[f32; 3]; 3]; 5] = [
     [[0.58, 0.27, 0.14], [0.70, 0.42, 0.24], [0.48, 0.22, 0.12]],
@@ -30,8 +31,13 @@ enum Form {
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
-type Plane = (Vec3, f32, Vec3);
-type Planes = HashMap<[i32; 3], Plane>;
+#[derive(Clone, Copy)]
+struct Face {
+    normal: Vec3,
+    touch: Option<Vec3>,
+}
+
+type Faces = HashMap<[i32; 3], Face>;
 
 struct Blob {
     center: Vec3,
@@ -53,6 +59,7 @@ struct Cut {
 
 pub struct Jointed {
     id: u64,
+    faces: Mutex<HashMap<(u32, [i32; 3]), Face>>,
     nseed: u32,
     blobs: Vec<Blob>,
     blob_k: f32,
@@ -201,6 +208,7 @@ impl Jointed {
             .map(|a| JointSet { normal: Vec3::new(a.cos(), r.range(-0.1, 0.1), a.sin()).normalize(), spacing: r.range(spacing.0, spacing.1) });
         Jointed {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            faces: Mutex::default(),
             nseed,
             blobs,
             blob_k,
@@ -251,11 +259,17 @@ impl Jointed {
         unit(hash(layer as i32, set as i32, 7, self.nseed))
     }
 
+    fn joint(&self, p: Vec3, layer: usize, j: usize) -> f32 {
+        let offset = 0.35 * perlin(p * 0.22 + Vec3::splat(j as f32 * 9.1), self.nseed ^ 77);
+        p.dot(self.joints[j].normal) / self.joints[j].spacing + offset + self.stagger(layer, j)
+    }
+
     // A block's face depends only on the block, and a block is sampled thousands of times, so each thread remembers
-    // it. The id tells a thread when the formation changed; a cache inside the formation would need a lock per sample.
-    fn block_plane(&self, ids: [i32; 3], stage: Stage) -> Plane {
+    // it, and the formation remembers it for every thread behind a lock that only a thread's first sample of a block
+    // takes. The id tells a thread when the formation changed.
+    fn block_face(&self, ids: [i32; 3], stage: Stage) -> Face {
         thread_local! {
-            static CACHE: RefCell<((u64, u32), Planes)> = RefCell::new(((u64::MAX, 0), HashMap::new()));
+            static CACHE: RefCell<((u64, u32), Faces)> = RefCell::new(((u64::MAX, 0), HashMap::new()));
         }
         CACHE.with(|cell| {
             let mut cache = cell.borrow_mut();
@@ -266,27 +280,71 @@ impl Jointed {
             if let Some(v) = cache.1.get(&ids) {
                 return *v;
             }
-            let li = ids[0] as usize;
-            let (bottom, top) = self.strata.span(li);
-            let rhs = Vec3::new(
-                (bottom + top) * 0.5,
-                (ids[1] as f32 + 0.5 - self.stagger(li, 0)) * self.joints[0].spacing,
-                (ids[2] as f32 + 0.5 - self.stagger(li, 1)) * self.joints[1].spacing,
-            );
-            let m = Mat3::from_cols(self.strata.normal, self.joints[0].normal, self.joints[1].normal).transpose();
-            let c = m.inverse() * rhs;
-            let probe = TETRAHEDRON.map(|o| self.stratified(c + o * 0.15, stage));
-            let dc = probe.iter().sum::<f32>() * 0.25;
-            let mut g = TETRAHEDRON.iter().zip(probe).fold(Vec3::ZERO, |acc, (o, v)| acc + *o * v);
-            if g.length_squared() < 1e-8 {
-                g = Vec3::Y;
-            }
-            let jitter =
-                Vec3::new(unit(hash(ids[0], ids[1], ids[2], 1)), unit(hash(ids[0], ids[1], ids[2], 2)), unit(hash(ids[0], ids[1], ids[2], 3))) - 0.5;
-            let v = (c, dc, (g.normalize() + jitter * 0.15).normalize());
+            let shared = self.faces.lock().unwrap().get(&(stage as u32, ids)).copied();
+            let v = shared.unwrap_or_else(|| {
+                let v = self.face(ids, stage);
+                self.faces.lock().unwrap().insert((stage as u32, ids), v);
+                v
+            });
             cache.1.insert(ids, v);
             v
         })
+    }
+
+    // A block's face is the plane square to its outward direction that touches the rock of its own cell, so its inset
+    // is the deepest it cuts, whatever other rock shares the cell.
+    fn face(&self, ids: [i32; 3], stage: Stage) -> Face {
+        let li = ids[0] as usize;
+        let (bottom, top) = self.strata.span(li);
+        let spacing = Vec3::new(1.0, self.joints[0].spacing, self.joints[1].spacing);
+        let coords = |p: Vec3| Vec3::new(self.strata.coord(p), self.joint(p, li, 0), self.joint(p, li, 1)) * spacing;
+        let centre = Vec3::new((bottom + top) * 0.5, ids[1] as f32 + 0.5, ids[2] as f32 + 0.5) * spacing;
+        let m = Mat3::from_cols(self.strata.normal, self.joints[0].normal, self.joints[1].normal).transpose().inverse();
+        // Folds and noise bend the cell away from the plain grid, slowly enough that a few steps find its centre.
+        let mut c = Vec3::ZERO;
+        for _ in 0..4 {
+            c += m * (centre - coords(c));
+        }
+        let probe = TETRAHEDRON.map(|o| self.stratified(c + o * 0.15, stage));
+        let mut g = TETRAHEDRON.iter().zip(probe).fold(Vec3::ZERO, |acc, (o, v)| acc + *o * v);
+        if g.length_squared() < 1e-8 {
+            g = Vec3::Y;
+        }
+        let jitter =
+            Vec3::new(unit(hash(ids[0], ids[1], ids[2], 1)), unit(hash(ids[0], ids[1], ids[2], 2)), unit(hash(ids[0], ids[1], ids[2], 3))) - 0.5;
+        let g = (g.normalize() + jitter * 0.15).normalize();
+        let mine = |p: Vec3| self.strata.layer_at(self.strata.coord(p)).0 == li && (0..2).all(|j| self.joint(p, li, j).floor() as i32 == ids[j + 1]);
+        let rock = |p: Vec3| mine(p) && self.stratified(p, stage) < 0.0;
+        // Folds tilt a bed, and the joints' noise shifts them, by up to about half a metre and a third of a spacing
+        // across a cell, so the search reaches that far past the cell around its centre.
+        const N: [usize; 3] = [12, 9, 9];
+        let span = Vec3::new(top - bottom + 1.0, self.joints[0].spacing * 1.7, self.joints[1].spacing * 1.7);
+        let mut samples: Vec<(f32, Vec3)> = (0..N[0] * N[1] * N[2])
+            .map(|i| {
+                let at = [i % N[0], i / N[0] % N[1], i / (N[0] * N[1])];
+                let p = c + m * (Vec3::from_array(std::array::from_fn(|k| at[k] as f32 / (N[k] - 1) as f32 - 0.5)) * span);
+                ((p - c).dot(g), p)
+            })
+            .collect();
+        samples.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let best = samples.into_iter().find(|&(_, p)| rock(p));
+        let touch = best.map(|(_, inside)| {
+            let (mut a, mut b) = (0.0, 0.0);
+            while self.stratified(inside + g * b, stage) < 0.0 {
+                a = b;
+                b += 0.1;
+            }
+            for _ in 0..12 {
+                let mid = (a + b) * 0.5;
+                if self.stratified(inside + g * mid, stage) < 0.0 {
+                    a = mid;
+                } else {
+                    b = mid;
+                }
+            }
+            inside + g * b
+        });
+        Face { normal: g, touch }
     }
 
     fn cut(&self, p: Vec3, stage: Stage) -> Cut {
@@ -295,8 +353,7 @@ impl Jointed {
         let mut crack = 1.0;
         let mut upright = 1.0;
         if stage >= Stage::Structure {
-            let offsets = [0, 1].map(|j| 0.35 * perlin(p * 0.22 + Vec3::splat(j as f32 * 9.1), self.nseed ^ 77));
-            let joint = |layer: usize, j: usize| p.dot(self.joints[j].normal) / self.joints[j].spacing + offsets[j] + self.stagger(layer, j);
+            let joint = |layer: usize, j: usize| self.joint(p, layer, j);
             // A block's face is a plane cut into it. It cuts on through what is left of the bed above, as a fracture
             // does: stopped at the parting, it would leave that remnant standing as a plate over the cut. It is not
             // stopped at a depth either: a depth follows the surface, which the plane meets at a grazing angle, and the
@@ -315,9 +372,11 @@ impl Jointed {
                     let cell = [own[0] + n % 3 - 1, own[1] + n / 3 - 1];
                     let ids = [l as i32, cell[0], cell[1]];
                     let h = hash(ids[0], ids[1], ids[2], self.nseed ^ 0xb10c);
-                    let (c, dc, g) = self.block_plane(ids, stage);
+                    let Face { normal, touch: Some(at) } = self.block_face(ids, stage) else {
+                        continue;
+                    };
                     let inset = depth * (0.2 + 0.8 * unit(h));
-                    let beyond = dc + (p - c).dot(g) + inset;
+                    let beyond = (p - at).dot(normal) + inset;
                     let outside = [0, 1]
                         .map(|j| {
                             let m = cell[j] as f32;
@@ -329,7 +388,7 @@ impl Jointed {
                 }
                 d = d.max(-removed);
                 let ids = [l as i32, own[0], own[1]];
-                (hash(ids[0], ids[1], ids[2], self.nseed ^ 0xb10c), self.block_plane(ids, stage).2)
+                (hash(ids[0], ids[1], ids[2], self.nseed ^ 0xb10c), self.block_face(ids, stage).normal)
             };
             let (h, g) = face(layer);
             if let Some(l) = layer.checked_sub(1) {
