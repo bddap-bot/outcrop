@@ -125,9 +125,9 @@ mod tests {
 
     const CELL: f32 = 0.06;
 
+    // Standing on the ground, or the mesher drops it as floating.
     fn meshed(field: impl Fn(Vec3) -> f32 + Sync) -> Mesh {
-        let at = Vec3::Y * 2.0;
-        let (positions, indices) = contour(&|p| field(p - at), at - Vec3::splat(1.2), at + Vec3::splat(1.2), CELL, &mut Timings::default());
+        let (positions, indices) = contour(&field, Vec3::new(-1.2, -0.1, -1.2), Vec3::new(1.2, 2.3, 1.2), CELL, &mut Timings::default());
         Mesh { vertices: positions.iter().map(|p| Vertex { pos: p.to_array(), ..bytemuck::Zeroable::zeroed() }).collect(), indices }
     }
 
@@ -173,6 +173,43 @@ mod tests {
         assert!(!thin_patches(&wedge(30.0), CELL).is_empty(), "a 30° wedge");
         assert!(thin_patches(&wedge(60.0), CELL).is_empty(), "a 60° wedge");
         assert!(thin_patches(&wedge(90.0), CELL).is_empty(), "a right-angled edge");
-        assert!(thin_patches(&meshed(|p| (p.abs() - Vec3::splat(0.5)).max_element()), CELL).is_empty(), "a metre block from the mesher");
+        assert!(
+            thin_patches(&meshed(|p| ((p - Vec3::Y * 0.5).abs() - Vec3::splat(0.5)).max_element()), CELL).is_empty(),
+            "a metre block from the mesher"
+        );
+    }
+
+    // Off-grid wedges, upright, leaning about their edge, with the edge tilted, and both, away from their ends. Below 55°
+    // each ends in a plane where it is two cells wide, every vertex within a third of a cell of that, and nothing thin is
+    // left; above, the apex stays.
+    #[test]
+    fn wedges_sharper_than_55_degrees_break_flat_where_two_cells_thick_and_others_keep_their_edge() {
+        let apex = Vec3::new(0.013, 1.8, 0.007);
+        for (lean, tilt) in [(0.0f32, 0.0f32), (0.5, 0.0), (0.0, 0.5), (0.4, 0.6)] {
+            let frame = glam::Mat3::from_euler(glam::EulerRot::XYZ, tilt, 0.0, lean);
+            for inside in [20.0f32, 30.0, 40.0, 50.0, 54.0, 56.0, 60.0, 90.0] {
+                let at = format!("a {inside}° wedge leaning {lean} and tilted {tilt}");
+                let half = (inside * 0.5).to_radians();
+                let (a, b) = (Vec3::new(half.cos(), half.sin(), 0.0), Vec3::new(-half.cos(), half.sin(), 0.0));
+                let local = |p: Vec3| frame.transpose() * (p - apex);
+                let mesh = meshed(|p| local(p).dot(a).max(local(p).dot(b)).max(local(p).z.abs() - 0.6).max(-p.y));
+                let near: Vec<Vec3> =
+                    mesh.vertices.iter().map(|v| local(Vec3::from(v.pos))).filter(|q| q.y > -3.0 * CELL / half.tan() && q.z.abs() < 0.4).collect();
+                let top = near.iter().map(|q| q.y).fold(f32::MIN, f32::max);
+                if inside > 55.0 {
+                    assert!(top > -0.5 * CELL, "{at}: the apex is cut to {top} m below it");
+                    continue;
+                }
+                let brk = -CELL / half.tan();
+                let off = near.iter().map(|q| q.dot(a).max(q.dot(b)).max(q.y - brk).abs()).fold(0.0, f32::max);
+                assert!(off < 0.35 * CELL, "{at}: a vertex lies {off} m off the wedge broken {brk} m from its apex");
+                let on_break = near.iter().filter(|q| (q.y - brk).abs() < 0.02 * CELL).count();
+                assert!(
+                    (top - brk).abs() < 0.3 * CELL && on_break > 10,
+                    "{at}: it ends {top} m from its apex, {on_break} vertices on the break at {brk} m"
+                );
+                assert!(thin_patches(&mesh, CELL).is_empty(), "{at} leaves rock thinner than a cell");
+            }
+        }
     }
 }

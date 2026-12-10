@@ -116,6 +116,17 @@ that until it closes. A piece
 whose lowest point is more than 0.3 m up stays only if it is at least three cells thick along every axis and lies
 within one and a half cells of rock that reaches the ground.
 
+Rock that tapers to an edge sharper than 55°, or stands as a plate, is thinner than the grid can hold near its end, so
+it ends where it is two cells thick, in a flat break square to the wedge's bisector. Each surface node looks for short
+chords through the rock along the 13 grid directions (a chord runs both ways, so 13 of the 26 neighbours cover them all),
+takes the faces' normals where each chord leaves, and measures the rock's width square to their bisector. Where faces
+closing sharper than 55° are less than two cells apart, the node turns to air, and the crossings on the break lie on its
+plane, so it meshes with crisp edges. A spire, thin in two directions square to each other about an upright axis,
+stays, and a break that would cut a block loose from the ground (a block on a thin stem) is undone. A cell whose faces
+close sharper than 55° would otherwise mesh as a spike narrower than a cell; its vertex goes to the middle of its
+crossings instead. At a 15 cm cell the break makes meshing up to three times slower (cuesta, the worst kind), and the
+timings under Speed predate it.
+
 In butte, cuesta and tor, each block's face is cut only inside the block's own cell between its joints, so the step between two blocks
 lies on the joint instead of wherever the grid happened to sample it; and joints and partings crack open only from a
 face they run into, never along beneath one, so no block is cut loose to hover over the gap. Where rock broke, the
@@ -128,9 +139,11 @@ leave it about four 6 cm cells thick; its dip slope runs along the beds through 
 plate of a bed thinner than a cell; and its faces carry no flutes, which would notch the lip of every bed they cross.
 Where a dome's sheet broke away is decided on its surface and carried inward along the normal, so each broken edge is a wall
 square to its sheet rather than a wedge thinner than a cell.
+A straight-flanked karst blade stands at its full height for 0.1 m either side of its line, and its flanks fall more
+steeply to keep its footprint, so its crest is not a knife edge the break above would take off.
 
-Sharp breaks leave some rock thinner than a cell: wedges sharper than about 45° and plates. `outcrop thin` counts
-them per kind, as patches of at least four cells² where the inward normal comes out of the mesh again within a cell,
+What is still thinner than a cell is counted by `outcrop thin`
+per kind, as patches of at least four cells² where the inward normal comes out of the mesh again within a cell,
 for seeds 0 to 4 at the default cell (`--kind`, `--seed` and `--voxel` narrow it). The test
 `fractured_rock_gains_no_rock_thinner_than_a_cell` holds each kind at its count when the test was written.
 
