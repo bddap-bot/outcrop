@@ -423,8 +423,9 @@ const SPIRE_UPRIGHT: f32 = 0.7;
 
 /// Rock that tapers to an edge sharper than the grid can hold, or stands as a plate thinner than it, ends in a flat break
 /// square to the wedge's bisector where it is `BREAK_CELLS` thick, as rock that thin breaks in nature. Each surface rock
-/// node takes its shortest chord through the rock over 13 grid directions, with the faces' normals where the chord leaves;
-/// a chord thinner than the break between faces closing sharp enough turns the node to air. A spire, thin in two
+/// node probes the 13 grid directions for chords through the rock and, for each short one, takes the faces' normals where
+/// it leaves and the rock's width square to their bisector; rock narrower than the break between faces closing sharp
+/// enough turns the node to air. A spire, thin in two
 /// directions square to each other about an upright axis, stays. Returns, per node examined, sorted by node, its
 /// value in cells (positive: broken off) and the break's outward normal, so crossings on the break lie on one plane.
 fn break_wedges(

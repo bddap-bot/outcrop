@@ -124,7 +124,7 @@ closing sharper than 55° are less than two cells apart, the node turns to air, 
 plane, so it meshes with crisp edges. A spire, thin in two directions square to each other about an upright axis,
 stays, and a break that would cut a block loose from the ground (a block on a thin stem) is undone. A cell whose faces
 close sharper than 55° would otherwise mesh as a spike narrower than a cell; its vertex goes to the middle of its
-crossings instead. At a 15 cm cell the break makes meshing up to three times slower (cuesta, the worst kind), and the
+crossings instead. At a 15 cm cell the break makes meshing at most 3.05 times slower (cuesta, the worst kind), and the
 timings under Speed predate it.
 
 In butte, cuesta and tor, each block's face is cut only inside the block's own cell between its joints, so the step between two blocks
