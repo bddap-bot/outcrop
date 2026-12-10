@@ -14,6 +14,9 @@ enum Form {
 }
 const DOME_REACH: f32 = 2.2;
 const CLEFT: f32 = 7.0;
+// Metres either side of a straight-flanked blade's line that stand at its full height, so its top is no knife edge; its
+// flanks fall more steeply to keep its footprint. Rounded towers are blunt already.
+const CREST: f32 = 0.1;
 
 struct Peak {
     center: Vec2,
@@ -88,8 +91,9 @@ impl Karst {
         let mut dome = 0.0f32;
         for p in &self.peaks {
             let rel = q - p.center;
-            let (along, side) = (rel.dot(self.grain) / (p.radius * self.stretch), rel.dot(self.grain.perp()).abs() / p.radius);
-            let fall = if self.rounded { side * side } else { side };
+            let (along, across) = (rel.dot(self.grain) / (p.radius * self.stretch), rel.dot(self.grain.perp()).abs());
+            let side = across / p.radius;
+            let fall = if self.rounded { side * side } else { (across - CREST).max(0.0) / (p.radius - CREST) };
             h = h.max(p.height * (1.0 - along * along - fall).max(0.0));
             dome = dome.max(p.height * 0.65 * smoothstep(DOME_REACH, 0.0, Vec2::new(along, side).length()));
         }
@@ -119,8 +123,8 @@ impl Karst {
 fn steepness(peaks: &[Peak], rounded: bool, stretch: f32) -> (f32, f32) {
     let steepest = |slope: &dyn Fn(&Peak) -> f32| 1.0 / (1.0 + peaks.iter().map(slope).fold(0.0, f32::max));
     let dome = |p: &Peak| p.height * 0.65 * 1.5 * 1.5 / (DOME_REACH * p.radius);
-    let fall = Vec2::new(if rounded { 2.0 } else { 1.0 }, 2.0 / stretch).length();
-    let blade = |p: &Peak| p.height * (fall / p.radius * (0.7 + 0.6 * RIDGED_MAX) + 0.6) + CLEFT;
+    let fall = |p: &Peak| Vec2::new(if rounded { 2.0 / p.radius } else { 1.0 / (p.radius - CREST) }, 2.0 / (stretch * p.radius)).length();
+    let blade = |p: &Peak| p.height * (fall(p) * (0.7 + 0.6 * RIDGED_MAX) + 0.6) + CLEFT;
     (steepest(&dome), steepest(&blade))
 }
 
