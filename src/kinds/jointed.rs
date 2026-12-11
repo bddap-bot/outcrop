@@ -562,8 +562,8 @@ mod tests {
     use rayon::prelude::*;
 
     // The field asks for beds, blocks and crack walls only out to the depth it is held at. Asking out to four metres
-    // instead gives the same field, to the bit, at the structure and finished stages, at points through the rock and up
-    // to half a metre outside it: a part left out that could still matter would step the field there.
+    // instead gives the same field, to the bit, at the structure and finished stages, at points through the rock and just
+    // outside it, where the field is at most 0.5: a part left out that could still matter would step the field there.
     #[test]
     fn jointed_fields_ignore_what_lies_past_their_hold() {
         const DRAWS: u64 = 12_000;
