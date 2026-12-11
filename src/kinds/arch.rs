@@ -1,5 +1,6 @@
+use crate::cover::{Coats, VARNISH};
 use crate::noise::{perlin, worley};
-use crate::shape::{apron, by_seed, dust, grain, ground_tint, rounded_box, smax, smin, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata};
+use crate::shape::{apron, by_seed, grain, rounded_box, smax, smin, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata};
 use crate::{Body, Stage, Surface};
 use glam::{Mat3, Vec2, Vec3};
 
@@ -123,13 +124,13 @@ impl Body for Arch {
         d
     }
 
-    fn surface(&self, p: Vec3, n: Vec3) -> Surface {
+    fn surface(&self, p: Vec3) -> Surface {
         let (layer, _, _) = self.strata.layer_at(self.strata.coord(p));
-        let mut c = self.strata.banded(p, layer);
-        let streak = perlin(Vec3::new(p.x * 2.2, p.y * 0.18, p.z * 2.2), self.nseed ^ 31);
-        c *= 1.0 - 0.45 * smoothstep(0.1, 0.55, streak) * smoothstep(0.35, -0.2, n.y) * smoothstep(0.3, 2.0, p.y);
-        c = dust(c, self.strata.base_color() * 0.4 + Vec3::splat(0.42), p, n, 0.6);
-        Surface { color: ground_tint(c, p), lamination: 0.9, grain: 0.35, cracks: 0.12 }
+        Surface { color: self.strata.banded(p, layer), lamination: 0.9, grain: 0.35, cracks: 0.12, fresh: 0.0 }
+    }
+
+    fn coats(&self) -> Coats {
+        Coats { dust: 1.0, lichen: 0.35, moss: 0.15, streaks: 1.0, stain: VARNISH, veins: 0.3, vein_width: (0.006, 0.02) }
     }
 
     fn strata(&self) -> Option<&Strata> {

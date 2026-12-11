@@ -76,3 +76,57 @@ fn detail(p: vec3<f32>, geo: vec3<f32>, m: vec4<f32>, bed_normal: vec3<f32>, foo
     out.albedo *= 1.0 + keep(60.0, footprint) * 0.18 * (vnoise(p * 60.0) - 0.5);
     return out;
 }
+
+fn linear(c: vec3<f32>) -> vec3<f32> {
+    return pow(c, vec3<f32>(2.2));
+}
+
+// How much of a pixel lies where v is above 0.
+fn above(v: f32) -> f32 {
+    return clamp(0.5 + v / max(fwidth(v), 1e-5), 0.0, 1.0);
+}
+
+// How much of a pixel lies where v is within ±1: the overlap of the pixel's span of v with the vein.
+fn within(v: f32) -> f32 {
+    let w = max(fwidth(v), 1e-5);
+    return max(0.0, min(v + 0.5 * w, 1.0) - max(v - 0.5 * w, -1.0)) / w;
+}
+
+struct Coat {
+    albedo: vec3<f32>,
+    // How far loose grains smooth the relief, 0 to 1.
+    soften: f32,
+};
+
+// c is Vertex::cover. Edges are lacy below the mesh cell, and fade to their mean where a pixel covers the lace.
+fn coat(p: vec3<f32>, rock: vec3<f32>, c: vec4<f32>, fp: f32) -> Coat {
+    let lace = 0.22 * keep(14.0, fp) * (vnoise(p * 14.0 + 3.0) - 0.5) + 0.14 * keep(37.0, fp) * (vnoise(p * 37.0 + 7.0) - 0.5);
+    let speck = vnoise(p * 90.0 + 11.0) - 0.5;
+    var a = rock;
+
+    let quartz = mix(rock, linear(vec3<f32>(0.84, 0.82, 0.77)), 0.75) * (1.0 + 0.3 * keep(25.0, fp) * (vnoise(p * 25.0) - 0.5));
+    // A vein's walls are stained darker where water ran along them.
+    a *= 1.0 - 0.25 * (within(c.w * 0.6) - within(c.w));
+    a = mix(a, quartz, 0.8 * within(c.w));
+
+    let dust = smoothstep(-0.12, 0.2, c.x + lace);
+    let sand = mix(rock, linear(vec3<f32>(0.80, 0.70, 0.54)), 0.85) * (1.0 + 0.25 * keep(90.0, fp) * speck);
+    a = mix(a, sand, 0.9 * dust);
+
+    let hue = vnoise(p * 0.8 + 5.0);
+    var lichen = mix(linear(vec3<f32>(0.42, 0.45, 0.38)), linear(vec3<f32>(0.60, 0.60, 0.55)), smoothstep(0.35, 0.65, vnoise(p * 2.1 + 19.0)));
+    lichen = mix(lichen, linear(vec3<f32>(0.72, 0.46, 0.20)), smoothstep(0.8, 0.86, hue));
+    lichen = mix(lichen, linear(vec3<f32>(0.60, 0.63, 0.36)), smoothstep(0.75, 0.82, 1.0 - hue));
+    // A crust's rim, where it is still growing, is paler than its centre.
+    lichen *= mix(1.1, 0.85, smoothstep(0.0, 0.2, c.y + lace)) * (1.0 + 0.45 * keep(90.0, fp) * speck);
+    a = mix(a, lichen, 0.75 * above(c.y + lace));
+
+    var moss = mix(linear(vec3<f32>(0.16, 0.19, 0.09)), linear(vec3<f32>(0.25, 0.27, 0.12)), vnoise(p * 3.0 + 29.0));
+    moss *= 1.0 + 0.8 * keep(120.0, fp) * (vnoise(p * 120.0 + 13.0) - 0.5);
+    a = mix(a, moss, 0.85 * above(c.z + lace));
+
+    var out: Coat;
+    out.albedo = a;
+    out.soften = 0.8 * dust;
+    return out;
+}

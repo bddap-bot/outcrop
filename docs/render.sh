@@ -33,6 +33,15 @@ shot detail-off "${close[@]}" --detail 0
 shot detail-on "${close[@]}" --detail 1
 magick "$tmp/detail-off.png" "$tmp/detail-on.png" +append -resize 2400x -quality 90 detail.jpg
 
+layers=none
+for add in "" dust lichen moss streaks veins; do
+  if [ -n "$add" ]; then
+    if [ "$layers" = none ]; then layers=$add; else layers=$layers,$add; fi
+  fi
+  shot "layers-${add:-bare}" --kind dome --seed 0 --el 24 --zoom 0.62 --w 1200 --h 800 --layers "$layers"
+done
+magick \( "$tmp"/layers-{bare,dust,lichen}.png +append \) \( "$tmp"/layers-{moss,streaks,veins}.png +append \) -append -resize 2400x -quality 88 materials.jpg
+
 for s in 1 2 3 4; do
   shot "stage$s" --kind hoodoos --seed 3 --stage "$s"
 done

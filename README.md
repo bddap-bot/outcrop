@@ -2,7 +2,7 @@
 
 Rock formations generated from a seed, at run time. One number in, one formation out: a mesh with
 normals, colour and ambient occlusion, plus the parameters a shader needs to draw grain, laminae
-(the thin layers within a bed) and hairline cracks finer than the mesh.
+(the thin layers within a bed), hairline cracks, lichen and veins finer than the mesh.
 
 ![columns, an arch, hoodoos and karst](docs/modes.jpg)
 
@@ -81,7 +81,7 @@ formed. What a stage does depends on the kind:
    columns, fluting and gullies for hoodoos, blades and clefts for karst, cavities for an arch, joints
    cutting down through a dome.
 4. Weathering. Grain, and for most kinds a talus apron (the fan of debris at the foot) and fallen
-   pieces; pits where water stands on a dome. Then colour.
+   pieces; pits where water stands on a dome. Then colour, and what lies on the rock (see [Materials](#materials)).
 
 The field is sampled on a coarse grid, then at full resolution only near the surface. Dual
 contouring, a meshing method, turns the samples into triangles (see [Crisp edges](#crisp-edges)). Normals come from the
@@ -188,6 +188,33 @@ same view with the detail on, from about three metres:
 
 ![the same close-up without and with per-pixel detail](docs/detail.jpg)
 
+## Materials
+
+Bare rock is only the start. Five layers lie on it, each placed by what the field says about every vertex: which way
+it faces, how open it is to the sky (its ambient occlusion), whether rock overhangs it and keeps the rain off, how far
+below the lip that sheds water down it, and how high it stands. Under them, rock long exposed is darker than a face
+broken or bared lately: a block cut back by its joints, a dome's sheet bared when the one above it fell, a fallen
+block. A fresh face carries no lichen or streaks and less moss.
+
+- Dust and sand lie on ledges, thickest in hollows and low down.
+- Lichen crusts open rock that faces the sky, less where an overhang keeps the rain off, in colonies of grey,
+  pale green, yellow-green and orange.
+- Moss grows in damp shade: low on the rock, in hollows and cracks, where the rain reaches.
+- Streaks start at the lip above a steep face and run straight down it with sharp sides, each fading out at a length
+  of its own: desert varnish on dry rock, grey water stains on wet.
+- Veins of quartz or calcite are warped sheets through the rock that pinch out, so a vein runs on from one face of
+  the rock to the next. Fallen blocks carry none.
+
+How much of each a formation carries depends on its kind: sandstone in a desert carries sand and varnish, granite
+carries lichen, moss and veins, limestone moss and dark water streaks. A tor is granite, so it shows no beds. Streaks are in the vertex colour. The other
+four are drawn per pixel by `coat` in `DETAIL_WGSL`, from values each vertex carries (`Vertex::cover`), so a lichen's
+lacy edge or a vein a centimetre wide is sharp below the mesh cell; an OBJ export carries the vertex colour only.
+`--layers` names the layers to draw (`all`, `none`, or a list such as `dust,veins`), and `Formation::with_layers`
+does the same in the library. A whaleback dome, bare and then with each layer added in turn, left to right and top to
+bottom:
+
+![a dome bare, then with dust, lichen, moss, streaks and veins added](docs/materials.jpg)
+
 ## Run it
 
 Needs Rust; `nix-shell` provides the toolchain. `render`, `turntable` and `bench` draw with
@@ -210,45 +237,47 @@ As a library, without the viewer:
 outcrop = { git = "https://github.com/bddap-bot/outcrop", default-features = false }
 ```
 
-`outcrop::DETAIL_WGSL` is the fine-detail shader code, for your own renderer to include.
+`outcrop::DETAIL_WGSL` is the shader code for the fine detail and the layers drawn per pixel, for your own renderer
+to include.
 
 ## Speed
 
 Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the best of three runs on 16 threads of
-a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 47 to 65 through the run), so an
+a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 62 to 69 through the run), so an
 idle machine is faster than this. Every row here was measured in the same run:
 
 | kind | triangles | field | meshing | shading | total |
 |---|---|---|---|---|---|
-| butte | 23k | 1.00 s | 1.05 s | 0.34 s | 2.39 s |
-| cuesta | 41k | 2.35 s | 2.23 s | 1.14 s | 5.73 s |
-| tor | 15k | 0.59 s | 0.65 s | 0.42 s | 1.66 s |
-| columns | 49k | 0.56 s | 0.56 s | 0.19 s | 1.32 s |
-| arch | 29k | 0.31 s | 0.26 s | 0.12 s | 0.69 s |
-| hoodoos | 28k | 0.68 s | 0.31 s | 0.20 s | 1.20 s |
-| karst | 49k | 0.85 s | 0.48 s | 0.14 s | 1.48 s |
-| dome | 48k | 0.81 s | 0.54 s | 0.26 s | 1.62 s |
+| butte | 23k | 1.46 s | 2.09 s | 0.81 s | 4.36 s |
+| cuesta | 41k | 3.64 s | 3.10 s | 1.72 s | 8.47 s |
+| tor | 15k | 1.37 s | 1.13 s | 0.48 s | 2.97 s |
+| columns | 49k | 0.97 s | 0.67 s | 0.31 s | 1.95 s |
+| arch | 29k | 0.25 s | 0.48 s | 0.19 s | 0.92 s |
+| hoodoos | 28k | 0.91 s | 0.42 s | 0.40 s | 1.73 s |
+| karst | 49k | 1.46 s | 0.62 s | 0.36 s | 2.44 s |
+| dome | 48k | 1.89 s | 0.34 s | 0.34 s | 2.57 s |
 
 At `--voxel 0.08` the same seeds take:
 
 | kind | triangles | total |
 |---|---|---|
-| butte | 87k | 7.19 s |
-| cuesta | 162k | 14.13 s |
-| tor | 55k | 4.74 s |
-| columns | 184k | 7.59 s |
-| arch | 105k | 3.03 s |
-| hoodoos | 108k | 4.89 s |
-| karst | 208k | 7.19 s |
-| dome | 175k | 5.14 s |
+| butte | 87k | 10.29 s |
+| cuesta | 162k | 17.85 s |
+| tor | 55k | 5.49 s |
+| columns | 184k | 7.81 s |
+| arch | 105k | 2.40 s |
+| hoodoos | 108k | 4.53 s |
+| karst | 208k | 8.12 s |
+| dome | 175k | 7.12 s |
 
 Evaluating the field is the slow part: sampling it, then again for the normal at every edge crossing and for shading
-each vertex, a few million evaluations of layered noise per formation.
+each vertex (its normal, its occlusion and the rock above it), a few million evaluations of layered noise per formation.
 It is a pure function of position, which is what a GPU compute pass is good at; moving it there
 is the next step for speed.
 
-Drawing the mesh is cheap: hoodoos `--seed 2 --voxel 0.08`, 203 thousand triangles, takes 0.7 ms
-with its shadow pass at 1920×1080 on an RTX 2080. The per-pixel detail is not: it adds about 6 ms at that size, measured
+Drawing the mesh is cheap: hoodoos `--seed 2 --voxel 0.08`, 203 thousand triangles, takes 1.2 ms
+with its shadow pass and the layers drawn per pixel at 1920×1080 on an RTX 2080. The per-pixel detail is not: it adds
+about 5 ms at that size, measured
 while the GPU was shared, because every pixel evaluates the relief four times. That is fine on a
 desktop and too much for a mobile headset, where the detail belongs in a baked normal map.
 

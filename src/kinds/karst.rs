@@ -1,5 +1,6 @@
+use crate::cover::{Coats, WATER};
 use crate::noise::{hash, perlin, ridged, unit};
-use crate::shape::{by_seed, grain, ground_tint, sink, smoothstep, xz, Rng, Scree, Strata};
+use crate::shape::{by_seed, grain, sink, smoothstep, xz, Rng, Scree, Strata};
 use crate::{Body, Stage, Surface};
 use glam::{Vec2, Vec3};
 
@@ -141,15 +142,16 @@ impl Body for Karst {
         d
     }
 
-    fn surface(&self, p: Vec3, n: Vec3) -> Surface {
+    fn surface(&self, p: Vec3) -> Surface {
         let (h, cleft) = self.height(xz(p), Stage::Weathering);
         let mut c = self.pale * (0.8 + 0.25 * perlin(p * 0.6, self.nseed ^ 17));
-        let streak = perlin(Vec3::new(p.x * 3.2, p.y * 0.15, p.z * 3.2), self.nseed ^ 31);
-        c *= 1.0 - 0.55 * smoothstep(-0.1, 0.5, streak);
         c *= 0.6 + 0.4 * smoothstep(0.0, 0.5, cleft);
         c *= 0.8 + 0.2 * smoothstep(-2.5, 0.0, p.y - h);
-        c = c.lerp(Vec3::new(0.42, 0.44, 0.30), 0.35 * smoothstep(0.5, 0.95, n.y) * smoothstep(0.0, 0.4, perlin(p * 0.9, self.nseed ^ 29)));
-        Surface { color: ground_tint(c, p), lamination: 0.0, grain: 0.5, cracks: 0.15 }
+        Surface { color: c, lamination: 0.0, grain: 0.5, cracks: 0.15, fresh: 0.0 }
+    }
+
+    fn coats(&self) -> Coats {
+        Coats { dust: 0.3, lichen: 0.9, moss: 0.6, streaks: 1.4, stain: WATER, veins: 1.0, vein_width: (0.005, 0.025) }
     }
 
     fn strata(&self) -> Option<&Strata> {

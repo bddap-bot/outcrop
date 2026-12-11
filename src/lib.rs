@@ -1,17 +1,23 @@
+mod cover;
 mod kinds;
 mod mesh;
 mod noise;
 mod shape;
 mod thin;
 
+use cover::{Coats, Cover, Exposure};
+pub use cover::{Layer, Layers, NO_VEIN};
 use glam::Vec3;
 pub use mesh::{generate, squeeze, write_obj, Mesh, Squeeze, Timings, Vertex};
 use shape::{bury, Rng, Scree, Strata};
 pub use thin::{narrow_patches, thin_patches};
 
-/// WGSL for the relief below the mesh cell. `detail(position, normal, vertex_detail, bed_normal, footprint)` takes a
+/// WGSL for what lies below the mesh cell. `detail(position, normal, vertex_detail, bed_normal, footprint)` takes a
 /// fragment's world position, geometric normal and interpolated `Vertex::detail`, `Formation::bed_normal`, and the
-/// width of a pixel there in metres; it returns the perturbed normal and an albedo factor. It declares no bindings.
+/// width of a pixel there in metres; it returns the perturbed normal and an albedo factor. `coat(position, albedo,
+/// vertex_cover, footprint)` takes the rock's linear albedo and the interpolated `Vertex::cover`, and returns the albedo
+/// under the layers drawn per pixel and how far to smooth the normal back towards the geometric one; it reads screen
+/// derivatives, so call it in uniform control flow. It declares no bindings.
 pub const DETAIL_WGSL: &str = include_str!("detail.wgsl");
 
 pub const GROUND_COLOR: [f32; 3] = [shape::GROUND.x, shape::GROUND.y, shape::GROUND.z];
@@ -72,12 +78,15 @@ struct Surface {
     lamination: f32,
     grain: f32,
     cracks: f32,
+    /// 0 on rock long exposed, 1 on a face broken or bared lately, which has had no time to stain or grow anything.
+    fresh: f32,
 }
 
 trait Body: Send + Sync {
     fn carve(&self, p: Vec3, stage: Stage) -> f32;
     /// Only asked of the finished rock: colour is the last thing weathering does.
-    fn surface(&self, p: Vec3, n: Vec3) -> Surface;
+    fn surface(&self, p: Vec3) -> Surface;
+    fn coats(&self) -> Coats;
     fn strata(&self) -> Option<&Strata>;
     /// How far the rock reaches from the vertical axis, and how high.
     fn extent(&self) -> (f32, f32);
@@ -98,6 +107,7 @@ pub struct Formation {
     proportion: f32,
     scree: Scree,
     bounds: (Vec3, Vec3),
+    cover: Cover,
 }
 
 fn stream(seed: u64) -> (Rng, u32) {
@@ -108,6 +118,8 @@ fn stream(seed: u64) -> (Rng, u32) {
 
 // Seeds of one kind step through this one entry at a time, so neighbouring entries are far apart.
 const PROPORTIONS: [f32; 7] = [1.0, 1.3, 0.8, 1.22, 0.72, 1.12, 0.86];
+// How fresh a fallen block's faces are: it broke off lately, but has lain a while.
+const FALLEN: f32 = 0.7;
 // Room below the ground and above the rock.
 const PAD: f32 = 0.6;
 
@@ -130,7 +142,19 @@ impl Formation {
         let (reach, top) = body.extent();
         let scree = body.scree(&mut r, reach);
         let reach = reach.max(scree.reach()) + PAD;
-        Formation { seed, kind, body, proportion, scree, bounds: (Vec3::new(-reach, -PAD, -reach), Vec3::new(reach, top * proportion + PAD, reach)) }
+        let bounds = (Vec3::new(-reach, -PAD, -reach), Vec3::new(reach, top * proportion + PAD, reach));
+        let cover = Cover::new(body.coats(), seed, bounds.0, Vec3::new(reach, top * proportion, reach));
+        Formation { seed, kind, body, proportion, scree, bounds, cover }
+    }
+
+    /// The same rock carrying only `layers` (all of them unless set).
+    pub fn with_layers(mut self, layers: Layers) -> Self {
+        self.cover.layers = layers;
+        self
+    }
+
+    pub fn layers(&self) -> Layers {
+        self.cover.layers
     }
 
     fn unstretched(&self, p: Vec3) -> Vec3 {
@@ -174,12 +198,19 @@ impl Formation {
         self.body.strata().map_or(p.y, |s| s.coord(self.unstretched(p)) / self.bed_gradient().length())
     }
 
-    fn surface(&self, p: Vec3, n: Vec3) -> Surface {
-        let mut s = self.body.surface(self.unstretched(p), Vec3::new(n.x, n.y * self.proportion, n.z).normalize());
-        if let Some(c) = self.scree.color_at(self.carve(p, Stage::Weathering), p) {
+    fn surface(&self, p: Vec3, n: Vec3, e: &Exposure) -> (Surface, [f32; 4]) {
+        let mut s = self.body.surface(self.unstretched(p));
+        let fallen = self.scree.color_at(self.carve(p, Stage::Weathering), p);
+        if let Some(c) = fallen {
             s.color = c;
+            s.fresh = FALLEN;
         }
-        s
+        let (color, mut cover) = self.cover.apply(s.color, s.fresh, p, n, e);
+        if fallen.is_some() {
+            cover[3] = NO_VEIN;
+        }
+        s.color = shape::ground_tint(color, p);
+        (s, cover)
     }
 }
 

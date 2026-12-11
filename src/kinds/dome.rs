@@ -1,5 +1,6 @@
+use crate::cover::{Coats, WATER};
 use crate::noise::{perlin, worley};
-use crate::shape::{apron, by_seed, dust, ellipsoid, grain, ground_tint, smax, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata, TETRAHEDRON};
+use crate::shape::{apron, by_seed, ellipsoid, grain, smax, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata, TETRAHEDRON};
 use crate::{Body, Stage, Surface};
 use glam::{Mat3, Vec3};
 
@@ -119,17 +120,15 @@ impl Body for Dome {
         self.field(p, stage).0
     }
 
-    fn surface(&self, p: Vec3, n: Vec3) -> Surface {
+    fn surface(&self, p: Vec3) -> Surface {
         let (_, outer) = self.field(p, Stage::Weathering);
-        let mut c = self.base * (0.88 + 0.2 * perlin(p * 0.5, self.nseed ^ 17));
-        // The outermost sheet has weathered longest; a surface freshly bared by a fallen sheet is pale.
-        c = c.lerp(self.stain, 0.35 * (1.0 - outer as f32 / SHELLS as f32));
-        let streak = perlin(Vec3::new(p.x * 2.4, p.y * 0.12, p.z * 2.4), self.nseed ^ 31);
-        c *= 1.0 - 0.5 * smoothstep(0.05, 0.5, streak) * smoothstep(0.75, 0.2, n.y) * smoothstep(0.3, 2.0, p.y);
-        let lichen = smoothstep(0.1, 0.5, perlin(p * 0.9, self.nseed ^ 29)) * smoothstep(0.5, 0.9, n.y);
-        c = c.lerp(Vec3::new(0.50, 0.52, 0.40), 0.4 * lichen);
-        c = dust(c, self.base * 0.6 + Vec3::splat(0.3), p, n, 0.35);
-        Surface { color: ground_tint(c, p), lamination: 0.0, grain: 0.45, cracks: 0.3 }
+        let c = self.base * (0.88 + 0.2 * perlin(p * 0.5, self.nseed ^ 17));
+        // The outermost sheet has weathered longest; a sheet below it was bared when the one above it fell.
+        Surface { color: c, lamination: 0.0, grain: 0.45, cracks: 0.3, fresh: outer as f32 / SHELLS as f32 }
+    }
+
+    fn coats(&self) -> Coats {
+        Coats { dust: 0.7, lichen: 0.9, moss: 0.6, streaks: 1.0, stain: WATER.lerp(self.stain * 0.5, 0.35), veins: 1.0, vein_width: (0.015, 0.06) }
     }
 
     fn strata(&self) -> Option<&Strata> {

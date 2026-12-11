@@ -1,5 +1,7 @@
 use glam::{Mat4, Vec3};
-use outcrop::{generate, narrow_patches, squeeze, thin_patches, write_obj, Formation, Kind, Mesh, Stage, Vertex, GROUND_COLOR};
+use outcrop::{
+    generate, narrow_patches, squeeze, thin_patches, write_obj, Formation, Kind, Layer, Layers, Mesh, Stage, Vertex, GROUND_COLOR, NO_VEIN,
+};
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 
@@ -112,7 +114,7 @@ impl Renderer {
             bind_group_layouts: &[&shadow_bgl],
             push_constant_ranges: &[],
         });
-        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x4];
+        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4];
         let vbl = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -380,6 +382,7 @@ fn ground() -> (Vec<Vertex>, Vec<u32>) {
             normal: [0.0, 1.0, 0.0],
             color: [GROUND_COLOR[0], GROUND_COLOR[1], GROUND_COLOR[2], 1.0],
             detail: [0.0, 0.0, 0.5, 0.0],
+            cover: [-1.0, -1.0, -1.0, NO_VEIN],
         })
         .to_vec();
     (v, vec![0, 2, 1, 0, 3, 2])
@@ -444,6 +447,17 @@ fn point(args: &[String], name: &str) -> Option<Vec3> {
     Some(Vec3::new(v[0], v[1], v[2]))
 }
 
+fn layers(args: &[String]) -> Layers {
+    let names: String = arg(args, "--layers", "all".to_string());
+    match names.as_str() {
+        "all" => Layers::ALL,
+        "none" => Layers::NONE,
+        _ => names.split(',').map(str::trim).fold(Layers::NONE, |set, name| {
+            set.with(Layer::named(name).unwrap_or_else(|| panic!("unknown layer {name}; all, none, or some of {:?}", Layer::ALL.map(Layer::name))))
+        }),
+    }
+}
+
 fn build(args: &[String]) -> (Formation, Mesh) {
     let seed: u64 = arg(args, "--seed", 1);
     let voxel: f32 = arg(args, "--voxel", 0.06);
@@ -455,6 +469,7 @@ fn build(args: &[String]) -> (Formation, Mesh) {
         None if kind.is_empty() => Formation::new(seed),
         None => panic!("unknown kind {kind}; one of {:?}", Kind::ALL.map(Kind::name)),
     };
+    let f = f.with_layers(layers(args));
     let setup = t.elapsed().as_secs_f64() * 1e3;
     let (mesh, tm) = generate(&f, voxel, stage);
     let total = t.elapsed().as_secs_f64() * 1e3;
@@ -492,7 +507,7 @@ fn usage() -> String {
         "usage: outcrop <gen|render|turntable|bench|thin|squeeze> [--seed N] [--kind {}]
   [--voxel metres] [--stage 1-4] [--obj path] [--reps n]
   [--w px --h px --ss n] [--az deg --el deg --zoom x] [--eye x,y,z --look x,y,z] [--sun-az deg --sun-el deg]
-  [--detail 0|1] [--out png] [--dir d --frames n]",
+  [--detail 0|1] [--layers all|none|dust,lichen,moss,streaks,veins] [--out png] [--dir d --frames n]",
         Kind::ALL.map(Kind::name).join("|")
     )
 }

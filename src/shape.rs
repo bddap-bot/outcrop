@@ -194,14 +194,17 @@ impl Strata {
         self.layers[r.below(self.layers.len() as u32) as usize].color
     }
 
-    pub fn base_color(&self) -> Vec3 {
-        self.layers[0].color
+    pub fn banded(&self, p: Vec3, layer: usize) -> Vec3 {
+        self.layers[layer].color * self.mottle(p) * (1.0 - 0.05 * (self.coord(p) * 35.0).sin().abs())
     }
 
-    pub fn banded(&self, p: Vec3, layer: usize) -> Vec3 {
-        let mut c = self.layers[layer].color;
-        c *= 0.9 + 0.2 * perlin(p * 0.7, self.nseed ^ 17);
-        c * (1.0 - 0.05 * (self.coord(p) * 35.0).sin().abs())
+    /// The beds' colours mixed: rock with no beds to show.
+    pub fn plain(&self, p: Vec3) -> Vec3 {
+        self.layers.iter().map(|l| l.color).sum::<Vec3>() / self.layers.len() as f32 * self.mottle(p)
+    }
+
+    fn mottle(&self, p: Vec3) -> f32 {
+        0.9 + 0.2 * perlin(p * 0.7, self.nseed ^ 17)
     }
 }
 
@@ -319,11 +322,6 @@ pub fn apron(d: f32, p: Vec3, k: f32) -> f32 {
 
 pub fn ground_tint(c: Vec3, p: Vec3) -> Vec3 {
     c.lerp(GROUND, smoothstep(0.25, -0.05, p.y))
-}
-
-pub fn dust(c: Vec3, tint: Vec3, p: Vec3, n: Vec3, amount: f32) -> Vec3 {
-    let w = smoothstep(0.55, 0.95, n.y) * (0.5 + 0.5 * perlin(p * 1.3, 3));
-    c.lerp(tint, w * amount)
 }
 
 /// Roughness the mesh carries. Its finest octave spans a few cells at the default cell size; anything finer cannot be

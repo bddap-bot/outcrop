@@ -1,5 +1,6 @@
+use crate::cover::{Coats, VARNISH};
 use crate::noise::{perlin, ridged};
-use crate::shape::{apron, by_seed, dust, ellipsoid, grain, ground_tint, smax, smin, smoothstep, xz, Lump, Rng, Scatter, Scree, Strata};
+use crate::shape::{apron, by_seed, ellipsoid, grain, smax, smin, smoothstep, xz, Lump, Rng, Scatter, Scree, Strata};
 use crate::{Body, Stage, Surface};
 use glam::{Vec2, Vec3};
 
@@ -173,7 +174,7 @@ impl Body for Hoodoos {
         d
     }
 
-    fn surface(&self, p: Vec3, n: Vec3) -> Surface {
+    fn surface(&self, p: Vec3) -> Surface {
         let (layer, _, _) = self.strata.layer_at(self.strata.coord(p));
         let mut c = self.strata.banded(p, layer);
         let mut cap = 0.0f32;
@@ -184,10 +185,11 @@ impl Body for Hoodoos {
             cap = cap.max(on_this_spire * self.capped(s, p));
         }
         c = c.lerp(self.cap_color * (0.9 + 0.2 * perlin(p * 1.1, self.nseed ^ 19)), cap);
-        let rill = perlin(Vec3::new(p.x * 3.0, p.y * 0.2, p.z * 3.0), self.nseed ^ 31);
-        c *= 1.0 - 0.15 * smoothstep(0.1, 0.6, rill);
-        c = dust(c, self.strata.base_color() * 0.5 + Vec3::splat(0.4), p, n, 0.5);
-        Surface { color: ground_tint(c, p), lamination: 0.7 - 0.5 * cap, grain: 0.75, cracks: 0.1 + 0.3 * cap }
+        Surface { color: c, lamination: 0.7 - 0.5 * cap, grain: 0.75, cracks: 0.1 + 0.3 * cap, fresh: 0.0 }
+    }
+
+    fn coats(&self) -> Coats {
+        Coats { dust: 0.9, lichen: 0.2, moss: 0.0, streaks: 0.45, stain: VARNISH, veins: 0.6, vein_width: (0.008, 0.03) }
     }
 
     fn strata(&self) -> Option<&Strata> {

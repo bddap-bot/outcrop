@@ -1,4 +1,5 @@
-use crate::shape::TETRAHEDRON;
+use crate::cover::{Exposure, NO_VEIN};
+use crate::shape::{smoothstep, TETRAHEDRON};
 use crate::{Formation, Stage, Surface};
 use glam::Vec3;
 use rayon::prelude::*;
@@ -10,6 +11,9 @@ pub struct Vertex {
     pub normal: [f32; 3],
     pub color: [f32; 4],
     pub detail: [f32; 4],
+    /// The layers drawn per pixel (`DETAIL_WGSL`'s `coat`): dust, lichen and moss cover where theirs is above 0, and a
+    /// vein where its value, the nearest vein's signed distance in half-widths, lies within ±1.
+    pub cover: [f32; 4],
 }
 
 pub struct Mesh {
@@ -35,6 +39,13 @@ pub struct Timings {
 }
 
 const BLOCK: usize = 4;
+// Heights above a vertex probed for rock overhead, which keeps rain off it.
+const SHELTER: [f32; 3] = [0.4, 1.2, 2.5];
+// Distances up the face probed for the lip that sheds water down it, and what is taken when none is found.
+const LIP: [f32; 5] = [0.3, 0.8, 1.6, 2.8, 4.5];
+const LIP_FAR: f32 = 6.0;
+// Deep enough under the face that its grain and the recesses of its beds do not count as a lip.
+const LIP_DEPTH: f32 = 0.5;
 
 pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Timings) {
     let mut t = Timings::default();
@@ -60,16 +71,30 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Timings) {
                 w *= 0.6;
             }
             let ao = (1.0 - 1.4 * occ).clamp(0.15, 1.0);
-            let s = if stage >= Stage::Weathering {
-                f.surface(p, nrm)
+            let (s, cover) = if stage >= Stage::Weathering {
+                let shelter: f32 = SHELTER.iter().map(|&up| smoothstep(0.15, -0.15, f.eval(p + nrm * 0.1 + Vec3::Y * up, stage))).sum();
+                // Water reaches a face from the lip above it: walk up the face inside the rock until it leaves.
+                let upslope = (Vec3::Y - nrm * nrm.y).try_normalize().unwrap_or(Vec3::Y);
+                let mut lip = LIP_FAR;
+                let mut below = (0.0, -LIP_DEPTH);
+                for up in LIP {
+                    let d = f.eval(p - nrm * LIP_DEPTH + upslope * up, stage);
+                    if d > 0.0 {
+                        lip = below.0 + (up - below.0) * below.1 / (below.1 - d);
+                        break;
+                    }
+                    below = (up, d);
+                }
+                f.surface(p, nrm, &Exposure { sky: ao, shelter: shelter / SHELTER.len() as f32, lip })
             } else {
-                Surface { color: Vec3::splat(0.6), lamination: 0.0, grain: 0.0, cracks: 0.0 }
+                (Surface { color: Vec3::splat(0.6), lamination: 0.0, grain: 0.0, cracks: 0.0, fresh: 0.0 }, [-1.0, -1.0, -1.0, NO_VEIN])
             };
             Vertex {
                 pos: p.to_array(),
                 normal: nrm.to_array(),
                 color: [s.color.x, s.color.y, s.color.z, ao],
                 detail: [f.bed(p), s.lamination, s.grain, s.cracks],
+                cover,
             }
         })
         .collect();

@@ -10,19 +10,20 @@ struct U {
 @group(0) @binding(1) var shadow_tex: texture_depth_2d;
 @group(0) @binding(2) var shadow_samp: sampler_comparison;
 
-struct VIn { @location(0) pos: vec3<f32>, @location(1) nrm: vec3<f32>, @location(2) col: vec4<f32>, @location(3) detail: vec4<f32> };
+struct VIn { @location(0) pos: vec3<f32>, @location(1) nrm: vec3<f32>, @location(2) col: vec4<f32>, @location(3) detail: vec4<f32>, @location(4) cover: vec4<f32> };
 struct VOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) wpos: vec3<f32>,
     @location(1) nrm: vec3<f32>,
     @location(2) col: vec4<f32>,
     @location(3) detail: vec4<f32>,
+    @location(4) cover: vec4<f32>,
 };
 
 @vertex fn vs(v: VIn) -> VOut {
     var o: VOut;
     o.clip = u.view_proj * vec4<f32>(v.pos, 1.0);
-    o.wpos = v.pos; o.nrm = v.nrm; o.col = v.col; o.detail = v.detail;
+    o.wpos = v.pos; o.nrm = v.nrm; o.col = v.col; o.detail = v.detail; o.cover = v.cover;
     return o;
 }
 @vertex fn vs_shadow(v: VIn) -> @builtin(position) vec4<f32> {
@@ -60,6 +61,9 @@ fn aces(x: vec3<f32>) -> vec3<f32> {
         n = d.normal;
         albedo *= d.albedo;
     }
+    let k = coat(i.wpos, albedo, i.cover, dist * u.opt.x);
+    albedo = k.albedo;
+    n = normalize(mix(n, geo, k.soften));
     let l = normalize(u.sun.xyz);
     let lit = max(dot(n, l), 0.0) * smoothstep(-0.05, 0.12, dot(geo, l));
     let sun = lit * shadow(i.wpos, geo) * vec3<f32>(1.0, 0.82, 0.62) * 3.0;

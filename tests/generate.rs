@@ -1,5 +1,5 @@
 use glam::Vec3;
-use outcrop::{generate, thin_patches, write_obj, Formation, Kind, Mesh, Stage};
+use outcrop::{generate, thin_patches, write_obj, Formation, Kind, Layer, Layers, Mesh, Stage, Vertex, NO_VEIN};
 use std::collections::HashSet;
 
 const VOXEL: f32 = 0.3;
@@ -153,13 +153,18 @@ fn weathered_rock_is_shaded() {
     for kind in Kind::ALL {
         let (f, mesh) = rock(kind, 1);
         let v = &mesh.vertices;
-        assert!(v.iter().all(|v| v.pos.iter().chain(&v.normal).chain(&v.color).chain(&v.detail).all(|x| x.is_finite())), "{kind:?}");
+        assert!(v.iter().all(|v| v.pos.iter().chain(&v.normal).chain(&v.color).chain(&v.detail).chain(&v.cover).all(|x| x.is_finite())), "{kind:?}");
         let colours: HashSet<[u32; 3]> = v.iter().map(|v| [0, 1, 2].map(|c| (v.color[c] * 50.0) as u32)).collect();
         assert!(colours.len() > 20, "{kind:?} has {} colours", colours.len());
         assert!(v.iter().all(|v| (0.15..=1.0).contains(&v.color[3])), "{kind:?} occlusion out of range");
         let open = v.iter().filter(|v| v.color[3] > 0.8).count() as f32 / v.len() as f32;
         assert!((0.2..0.98).contains(&open), "{kind:?}: {open} of the surface is unoccluded");
         assert!(v.iter().all(|v| v.detail[2] > 0.0), "{kind:?} has no grain");
+        assert_eq!(
+            kind == Kind::Tor,
+            v.iter().all(|v| v.detail[1] == 0.0) && kind != Kind::Columns && kind != Kind::Karst && kind != Kind::Dome,
+            "{kind:?}: granite alone of the bedded kinds shows no laminae"
+        );
         let bedded = f.bed_normal() != Vec3::Y || v.iter().any(|v| v.detail[1] > 0.0);
         assert_eq!(bedded, !matches!(kind, Kind::Columns | Kind::Karst | Kind::Dome), "{kind:?} lamination");
         if bedded {
@@ -348,4 +353,86 @@ fn jointed_fields_have_no_steps() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+fn layered(kind: Kind, layers: Layers) -> Mesh {
+    generate(&Formation::of_kind(kind, 1).with_layers(layers), VOXEL, Stage::Weathering).0
+}
+
+fn covered(v: &Vertex, layer: Layer) -> bool {
+    match layer {
+        Layer::Dust => v.cover[0] > 0.0,
+        Layer::Lichen => v.cover[1] > 0.0,
+        Layer::Moss => v.cover[2] > 0.0,
+        Layer::Veins => v.cover[3].abs() < 1.0,
+        Layer::Streaks => unreachable!("streaks are in the vertex colour"),
+    }
+}
+
+#[test]
+fn each_layer_switches_off_alone_and_leaves_the_shape() {
+    for kind in [Kind::Dome, Kind::Butte] {
+        let bare = layered(kind, Layers::NONE);
+        assert!(bare.vertices.iter().all(|v| v.cover == [-1.0, -1.0, -1.0, NO_VEIN]), "{kind:?}");
+        for layer in Layer::ALL {
+            let one = layered(kind, Layers::NONE.with(layer));
+            let all_but = layered(kind, Layers::ALL.without(layer));
+            let all = layered(kind, Layers::ALL);
+            for m in [&one, &all_but] {
+                assert!(
+                    m.indices == bare.indices && m.vertices.iter().zip(&bare.vertices).all(|(a, b)| a.pos == b.pos && a.normal == b.normal),
+                    "{kind:?} {layer:?}"
+                );
+            }
+            let channel = match layer {
+                Layer::Dust => Some(0),
+                Layer::Lichen => Some(1),
+                Layer::Moss => Some(2),
+                Layer::Veins => Some(3),
+                Layer::Streaks => None,
+            };
+            let changed = |a: &Vertex, b: &Vertex| match channel {
+                Some(c) => a.cover[c] != b.cover[c],
+                None => a.color != b.color,
+            };
+            let others_same =
+                |a: &Vertex, b: &Vertex| (0..4).all(|c| Some(c) == channel || a.cover[c] == b.cover[c]) && (channel.is_none() || a.color == b.color);
+            assert!(one.vertices.iter().zip(&bare.vertices).any(|(a, b)| changed(a, b)), "{kind:?}: {layer:?} on changes nothing");
+            assert!(one.vertices.iter().zip(&bare.vertices).all(|(a, b)| others_same(a, b)), "{kind:?}: {layer:?} changes another layer");
+            assert!(all_but.vertices.iter().zip(&all.vertices).all(|(a, b)| others_same(a, b)), "{kind:?}: {layer:?} off changes another layer");
+            assert!(all_but.vertices.iter().zip(&bare.vertices).all(|(a, b)| !changed(a, b)), "{kind:?}: {layer:?} off still shows");
+        }
+    }
+}
+
+#[test]
+fn layers_lie_by_slope_and_exposure() {
+    let meshes: Vec<Mesh> = Kind::ALL.into_iter().map(|k| rock(k, 1).1).collect();
+    let v: Vec<&Vertex> = meshes.iter().flat_map(|m| &m.vertices).collect();
+    let mean = |layer: Option<Layer>, of: fn(&Vertex) -> f32| {
+        let s: Vec<f32> = v.iter().filter(|x| layer.is_none_or(|l| covered(x, l))).map(|x| of(x)).collect();
+        assert!(s.len() > 100, "{layer:?} covers {} vertices", s.len());
+        s.iter().sum::<f32>() / s.len() as f32
+    };
+    let up = |x: &Vertex| x.normal[1];
+    let open = |x: &Vertex| x.color[3];
+    assert!(
+        mean(Some(Layer::Dust), up) > mean(None, up) + 0.3,
+        "dust does not lie on ledges: {} against {}",
+        mean(Some(Layer::Dust), up),
+        mean(None, up)
+    );
+    assert!(
+        mean(Some(Layer::Moss), open) < mean(None, open) - 0.25,
+        "moss is not in the shade: {} against {}",
+        mean(Some(Layer::Moss), open),
+        mean(None, open)
+    );
+    assert!(
+        mean(Some(Layer::Lichen), open) > mean(Some(Layer::Moss), open) + 0.2,
+        "lichen is no more open than moss: {}",
+        mean(Some(Layer::Lichen), open)
+    );
+    let veins = meshes.iter().filter(|m| m.vertices.iter().any(|x| x.cover[3].abs() < 4.0)).count();
+    assert!(veins >= 4, "veins come near the surface of only {veins} kinds");
 }

@@ -1,5 +1,6 @@
+use crate::cover::{Coats, VARNISH, WATER};
 use crate::noise::{hash, perlin, ridged, unit};
-use crate::shape::{apron, by_seed, dust, grain, ground_tint, rounded_box, smin, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata, TETRAHEDRON};
+use crate::shape::{apron, by_seed, grain, rounded_box, smin, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata, TETRAHEDRON};
 use crate::{Body, Kind, Stage, Surface};
 use glam::{Mat3, Vec3};
 use std::cell::RefCell;
@@ -75,6 +76,9 @@ pub struct Jointed {
     flute_amp: f32,
     apron_k: f32,
     scree_count: (u32, u32),
+    coats: Coats,
+    /// Granite has no beds to show, only the cuts that shaped it.
+    bedded: bool,
 }
 
 const CRACK_DEPTH: f32 = 0.6;
@@ -247,7 +251,12 @@ impl Jointed {
                 _ => 0.1,
             },
             apron_k: if kind == Kind::Tor { 0.6 } else { 1.4 },
+            coats: match kind {
+                Kind::Tor => Coats { dust: 0.45, lichen: 1.1, moss: 0.9, streaks: 0.55, stain: WATER, veins: 1.0, vein_width: (0.01, 0.045) },
+                _ => Coats { dust: 1.0, lichen: 0.45, moss: 0.25, streaks: 0.9, stain: VARNISH, veins: 0.35, vein_width: (0.006, 0.02) },
+            },
             scree_count: if kind == Kind::Tor { (10, 10) } else { (25, 25) },
+            bedded: kind != Kind::Tor,
         }
     }
 
@@ -517,15 +526,21 @@ impl Body for Jointed {
         self.cut(p, stage, DEEP).d
     }
 
-    fn surface(&self, p: Vec3, n: Vec3) -> Surface {
+    fn surface(&self, p: Vec3) -> Surface {
         let cut = self.cut(p, Stage::Weathering, DEEP);
+        // Where joints and cracks cut back into the mass, the face was bared after the mass's own surface.
+        let fresh = smoothstep(0.03, 0.3, -self.mass(p));
+        if !self.bedded {
+            let c = self.strata.plain(p) * (0.65 + 0.35 * cut.crack);
+            return Surface { color: c, lamination: 0.0, grain: 0.7, cracks: 0.1, fresh };
+        }
         let soft = self.strata.softness(cut.layer);
-        let mut c = self.strata.banded(p, cut.layer);
-        let streak = perlin(Vec3::new(p.x * 2.5, p.y * 0.25, p.z * 2.5), self.nseed ^ 31);
-        c *= 1.0 - 0.22 * smoothstep(0.15, 0.6, streak) * smoothstep(0.2, 2.0, p.y);
-        c *= 0.65 + 0.35 * cut.crack;
-        c = dust(c, self.strata.base_color() * 0.5 + Vec3::splat(0.35), p, n, 0.55);
-        Surface { color: ground_tint(c, p), lamination: 0.35 + 0.5 * soft, grain: 0.5 + 0.4 * soft, cracks: 0.6 - 0.3 * soft }
+        let c = self.strata.banded(p, cut.layer) * (0.65 + 0.35 * cut.crack);
+        Surface { color: c, lamination: 0.35 + 0.5 * soft, grain: 0.5 + 0.4 * soft, cracks: 0.6 - 0.3 * soft, fresh }
+    }
+
+    fn coats(&self) -> Coats {
+        self.coats
     }
 
     fn strata(&self) -> Option<&Strata> {

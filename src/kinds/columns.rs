@@ -1,5 +1,6 @@
+use crate::cover::{Coats, VARNISH, WATER};
 use crate::noise::{hash, perlin, unit, voronoi, Cell};
-use crate::shape::{apron, by_seed, grain, ground_tint, sink, smoothstep, xz, Lump, Rng, Scatter, Scree, Strata};
+use crate::shape::{apron, by_seed, grain, sink, smoothstep, xz, Lump, Rng, Scatter, Scree, Strata};
 use crate::{Body, Stage, Surface};
 use glam::{Vec2, Vec3};
 
@@ -29,7 +30,8 @@ pub struct Columns {
     lean: Vec2,
     step: f32,
     base: Vec3,
-    lichen: Vec3,
+    /// How damp its climate is, 0 to 1.
+    wet: f32,
 }
 
 struct Column {
@@ -80,7 +82,7 @@ impl Columns {
             lean: Vec2::new(lean_az.cos(), lean_az.sin()) * r.range(0.0, 0.16),
             step: r.range(0.5, 1.3),
             base: Vec3::from(by_seed(seed, &PALETTES)),
-            lichen: Vec3::new(0.62, 0.58, 0.36).lerp(Vec3::new(0.70, 0.45, 0.22), r.f()),
+            wet: r.f(),
         }
     }
 
@@ -149,16 +151,25 @@ impl Body for Columns {
         d
     }
 
-    fn surface(&self, p: Vec3, n: Vec3) -> Surface {
+    fn surface(&self, p: Vec3) -> Surface {
         let c = self.column(p, Stage::Weathering);
         let id = c.cell.id;
         let mut color = self.base * (0.8 + 0.4 * unit(hash(id[0], id[1], 11, self.nseed)));
         color *= 0.9 + 0.2 * perlin(p * 0.9, self.nseed ^ 17);
         color *= 0.55 + 0.45 * smoothstep(GAP, GAP * 3.0, c.cell.edge * self.width);
-        let patch = smoothstep(0.05, 0.45, perlin(p * 0.8, self.nseed ^ 29) + 0.35 * n.y);
-        color = color.lerp(self.lichen, 0.5 * patch * smoothstep(0.2, 0.9, n.y));
-        color = color.lerp(Vec3::new(0.42, 0.29, 0.19), 0.16 * smoothstep(0.1, 0.6, perlin(p * Vec3::new(1.8, 0.3, 1.8), self.nseed ^ 31)));
-        Surface { color: ground_tint(color, p), lamination: 0.0, grain: 0.55, cracks: 0.35 }
+        Surface { color, lamination: 0.0, grain: 0.55, cracks: 0.35, fresh: 0.0 }
+    }
+
+    fn coats(&self) -> Coats {
+        Coats {
+            dust: 0.9 - 0.5 * self.wet,
+            lichen: 1.0,
+            moss: 0.2 + 0.8 * self.wet,
+            streaks: 0.6,
+            stain: VARNISH.lerp(WATER, self.wet),
+            veins: 0.25,
+            vein_width: (0.005, 0.015),
+        }
     }
 
     fn strata(&self) -> Option<&Strata> {
