@@ -5,7 +5,7 @@ mod shape;
 mod thin;
 
 use glam::Vec3;
-pub use mesh::{generate, write_obj, Mesh, Timings, Vertex};
+pub use mesh::{generate, squeeze, write_obj, Mesh, Squeeze, Timings, Vertex};
 use shape::{bury, Rng, Scree, Strata};
 pub use thin::{narrow_patches, thin_patches};
 

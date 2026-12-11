@@ -1,3 +1,4 @@
+use crate::mesh::Side;
 use crate::Mesh;
 use glam::{IVec3, Vec3};
 use rayon::prelude::*;
@@ -20,11 +21,6 @@ pub fn thin_patches(mesh: &Mesh, cell: f32) -> Vec<f32> {
 /// cells is one, and so is a re-entrant corner sharper than about 60°; a right-angled one is not.
 pub fn narrow_patches(mesh: &Mesh, cell: f32) -> Vec<f32> {
     patches(mesh, cell, Side::Air, 2.0 * cell)
-}
-
-enum Side {
-    Rock,
-    Air,
 }
 
 fn patches(mesh: &Mesh, cell: f32, side: Side, reach: f32) -> Vec<f32> {

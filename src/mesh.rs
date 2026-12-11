@@ -88,8 +88,51 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Timings) {
     (Mesh { vertices, indices }, t)
 }
 
-/// The surface where `eval` crosses zero inside `lo..hi`, as vertices and triangles.
-pub(crate) fn contour(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32, t: &mut Timings) -> (Vec<Vec3>, Vec<u32>) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Squeeze {
+    /// Rock nodes the wedge break removes.
+    pub removed: usize,
+    /// Air nodes the break's own rule would close: narrower than `BREAK_CELLS` between faces closing sharper than
+    /// `WEDGE` (a slot's close at 0°), judged on the field as sampled.
+    pub narrow: usize,
+    /// Removed rock nodes next to (among the 26 around them) a narrow air node.
+    pub beside: usize,
+}
+
+/// Where the wedge break removes rock next to air the same rule judges too narrow, meshing `f` at `voxel`.
+pub fn squeeze(f: &Formation, voxel: f32, stage: Stage) -> Squeeze {
+    let (lo, hi) = f.bounds();
+    squeeze_of(&|p| f.eval(p, stage), lo, hi, voxel)
+}
+
+fn squeeze_of(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32) -> Squeeze {
+    let mut t = Timings::default();
+    let mut grid = sample(eval, lo, hi, voxel, &mut t);
+    let narrow: Vec<usize> = judge(Side::Air, eval, lo, voxel, &grid).into_iter().filter(|b| b.1 > 0.0).map(|b| b.0).collect();
+    let (breaks, _) = break_rock(eval, lo, voxel, &mut grid, &mut t);
+    let removed: Vec<usize> = breaks.iter().filter(|b| b.1 > 0.0).map(|b| b.0).collect();
+    let beside = removed.iter().filter(|&&i| around(i, grid.n).any(|j| narrow.binary_search(&j).is_ok())).count();
+    Squeeze { removed: removed.len(), narrow: narrow.len(), beside }
+}
+
+// The node and the 26 around it, inside the grid.
+fn around(i: usize, n: [usize; 3]) -> impl Iterator<Item = usize> {
+    let at = [i % n[0], (i / n[0]) % n[1], i / (n[0] * n[1])];
+    (0..27).filter_map(move |k| {
+        let c: [isize; 3] = std::array::from_fn(|a| at[a] as isize + (k / [1, 3, 9][a] % 3) as isize - 1);
+        (0..3).all(|a| c[a] >= 0 && (c[a] as usize) < n[a]).then(|| (c[2] as usize * n[1] + c[1] as usize) * n[0] + c[0] as usize)
+    })
+}
+
+struct Grid {
+    n: [usize; 3],
+    field: Vec<f32>,
+    /// Nodes within a block of the surface, sorted.
+    surface: Vec<usize>,
+}
+
+/// The field sampled on the grid: exactly near the surface, interpolated from a coarser grid elsewhere.
+fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32, t: &mut Timings) -> Grid {
     let t0 = std::time::Instant::now();
     let size = hi - lo;
     let cells = (size / voxel).ceil().as_uvec3();
@@ -161,9 +204,6 @@ pub(crate) fn contour(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, 
         }
     }
     t.samples = coarse.len() + near.len() * (BLOCK + 1).pow(3);
-    t.field_ms = t0.elapsed().as_secs_f64() * 1e3;
-
-    let t1 = std::time::Instant::now();
     let mut surface_nodes: Vec<usize> = near
         .iter()
         .flat_map(|&[bx, by, bz]| {
@@ -175,27 +215,45 @@ pub(crate) fn contour(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, 
         .collect();
     surface_nodes.par_sort_unstable();
     surface_nodes.dedup();
-    let mut breaks = break_wedges(
-        &mut field,
-        n,
-        &surface_nodes,
-        |i| node(i % n[0], (i / n[0]) % n[1], i / (n[0] * n[1])).y >= 0.0,
-        voxel,
-        |g| eval(lo + g * voxel),
-    );
-    let mut changed = fill_sub_cell(&mut field, n, &surface_nodes, false);
-    changed.extend(fill_sub_cell(&mut field, n, &surface_nodes, true));
+    t.field_ms = t0.elapsed().as_secs_f64() * 1e3;
+    Grid { n, field, surface: surface_nodes }
+}
+
+fn judge(side: Side, eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, voxel: f32, grid: &Grid) -> Vec<(usize, f32, Vec3)> {
+    let n = grid.n;
+    let above_ground = |i: usize| lo.y + ((i / n[0]) % n[1]) as f32 * voxel >= 0.0;
+    break_wedges(side, &grid.field, n, &grid.surface, above_ground, |g| eval(lo + g * voxel))
+}
+
+/// Breaks off rock thinner than the grid holds and cleans up what is thinner than a cell. Returns, sorted by node, each
+/// rock node the break examined with its value in cells (positive: broken) and the break's normal, and the nodes the
+/// cleanup changed.
+fn break_rock(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, voxel: f32, grid: &mut Grid, t: &mut Timings) -> (Vec<(usize, f32, Vec3)>, Vec<usize>) {
+    let mut breaks = judge(Side::Rock, eval, lo, voxel, grid);
+    let Grid { n, field, surface } = grid;
+    let n = *n;
+    let node = |i: usize| lo + Vec3::new((i % n[0]) as f32, ((i / n[0]) % n[1]) as f32, (i / (n[0] * n[1])) as f32) * voxel;
+    for b in breaks.iter().filter(|b| b.1 > 0.0) {
+        field[b.0] = b.1 * voxel;
+    }
+    let mut changed = fill_sub_cell(field, n, surface, false);
+    changed.extend(fill_sub_cell(field, n, surface, true));
     changed.sort_unstable();
     changed.dedup();
     breaks.retain(|b| (b.1 > 0.0) == (field[b.0] >= 0.0));
-    keep_support(
-        &mut field,
-        n,
-        &mut breaks,
-        |i| node(i % n[0], (i / n[0]) % n[1], i / (n[0] * n[1])).y < GROUNDED,
-        |i| eval(node(i % n[0], (i / n[0]) % n[1], i / (n[0] * n[1]))),
-    );
+    keep_support(field, n, &mut breaks, |i| node(i).y < GROUNDED, |i| eval(node(i)));
     t.broken = breaks.iter().filter(|b| b.1 > 0.0).count();
+    (breaks, changed)
+}
+
+/// The surface where `eval` crosses zero inside `lo..hi`, as vertices and triangles.
+pub(crate) fn contour(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32, t: &mut Timings) -> (Vec<Vec3>, Vec<u32>) {
+    let mut grid = sample(eval, lo, hi, voxel, t);
+    let t1 = std::time::Instant::now();
+    let (breaks, changed) = break_rock(eval, lo, voxel, &mut grid, t);
+    let Grid { n, field, .. } = grid;
+    let node = |x: usize, y: usize, z: usize| lo + Vec3::new(x as f32, y as f32, z as f32) * voxel;
+    let idx = |x: usize, y: usize, z: usize| (z * n[1] + y) * n[0] + x;
     let examined = |i: usize| breaks.binary_search_by_key(&i, |b| b.0).ok().map(|k| &breaks[k]);
     // A node the cleanup changed no longer agrees with the field, which would reopen what it closed.
     let refine = |i: usize, j: usize| changed.binary_search(&i).is_err() && changed.binary_search(&j).is_err();
@@ -424,21 +482,33 @@ const SPIRE_CHORD: f32 = 1.25;
 const SPIRE_SQUARE: f32 = 0.3;
 const SPIRE_UPRIGHT: f32 = 0.7;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Side {
+    Rock,
+    Air,
+}
+
 /// Rock that tapers to an edge sharper than the grid can hold, or stands as a plate thinner than it, ends in a flat break
 /// square to the wedge's bisector where it is `BREAK_CELLS` thick, as rock that thin breaks in nature. Each surface rock
 /// node probes the 13 grid directions for chords through the rock and, for each short one, takes the faces' normals where
 /// it leaves and the rock's width square to their bisector; rock narrower than the break between faces closing sharp
-/// enough turns the node to air. A spire, thin in two
-/// directions square to each other about an upright axis, stays. Returns, per node examined, sorted by node, its
-/// value in cells (positive: broken off) and the break's outward normal, so crossings on the break lie on one plane.
+/// enough turns the node to air. A spire, thin in two directions square to each other about an upright axis, stays.
+///
+/// `Side::Air` judges air by the same rule: a groove closing sharper than `WEDGE`, or a slot, narrower than `BREAK_CELLS`.
+/// A shaft of air thin in two directions is still air the grid cannot hold, so air has no spires.
+///
+/// Returns, per node of that side examined, sorted by node, its value in cells (positive: past the break) and the
+/// bisector, pointing out of that side, so crossings on a break lie on one plane.
 fn break_wedges(
-    field: &mut [f32],
+    side: Side,
+    field: &[f32],
     n: [usize; 3],
     nodes: &[usize],
     above_ground: impl Fn(usize) -> bool + Sync,
-    voxel: f32,
     field_at: impl Fn(Vec3) -> f32 + Sync,
 ) -> Vec<(usize, f32, Vec3)> {
+    let sign = if side == Side::Rock { 1.0 } else { -1.0 };
+    let field_at = |p: Vec3| sign * field_at(p);
     let sample = |g: Vec3| -> Option<f32> {
         let base = g.floor();
         if base.cmplt(Vec3::ZERO).any() || base.x as usize + 1 >= n[0] || base.y as usize + 1 >= n[1] || base.z as usize + 1 >= n[2] {
@@ -446,7 +516,7 @@ fn break_wedges(
         }
         let f = g - base;
         let b = [base.x as usize, base.y as usize, base.z as usize];
-        let v = |dx: usize, dy: usize, dz: usize| field[((b[2] + dz) * n[1] + b[1] + dy) * n[0] + b[0] + dx];
+        let v = |dx: usize, dy: usize, dz: usize| sign * field[((b[2] + dz) * n[1] + b[1] + dy) * n[0] + b[0] + dx];
         let l = |a: f32, b: f32, t: f32| a + (b - a) * t;
         Some(l(
             l(l(v(0, 0, 0), v(1, 0, 0), f.x), l(v(0, 1, 0), v(1, 1, 0), f.x), f.y),
@@ -454,7 +524,6 @@ fn break_wedges(
             f.z,
         ))
     };
-    let strides = [1, n[0], n[0] * n[1]];
     let directions: Vec<Vec3> =
         (14..27).map(|k| Vec3::new((k % 3) as f32 - 1.0, ((k / 3) % 3) as f32 - 1.0, (k / 9) as f32 - 1.0).normalize()).collect();
     // Where along `dir` from `at` rock gives way to air, in cells, within the probe: on the samples to find what is thin,
@@ -479,19 +548,13 @@ fn break_wedges(
     let mut out: Vec<(usize, f32, Vec3)> = nodes
         .par_iter()
         .filter_map(|&i| {
-            let v = field[i];
-            if v >= 0.0 || !above_ground(i) {
+            // A node at zero is air, on either side.
+            let mine = |j: usize| (field[j] < 0.0) == (side == Side::Rock);
+            let v = sign * field[i];
+            if !mine(i) || !above_ground(i) {
                 return None;
             }
-            let near_air = (0..27).any(|k| {
-                let j = (0..3).try_fold(i as isize, |j, a| {
-                    let step = ((k / [1, 3, 9][a]) % 3) as isize - 1;
-                    let c = ((i / strides[a]) % n[a]) as isize + step;
-                    (c >= 0 && c < n[a] as isize).then_some(j + step * strides[a] as isize)
-                });
-                j.is_some_and(|j| field[j as usize] >= 0.0)
-            });
-            if !near_air {
+            if around(i, n).all(mine) {
                 return None;
             }
             let at = Vec3::new((i % n[0]) as f32, ((i / n[0]) % n[1]) as f32, (i / (n[0] * n[1])) as f32);
@@ -517,8 +580,8 @@ fn break_wedges(
             let sharp: Vec<_> = thin.iter().filter(|c| c.2 < WEDGE.to_radians()).collect();
             let sharp_thinnest = sharp.iter().map(|c| c.1).fold(f32::MAX, f32::min);
             let narrow: Vec<Vec3> = sharp.iter().filter(|c| c.1 <= SPIRE_CHORD * sharp_thinnest).map(|c| c.0).collect();
-            let spire =
-                narrow.iter().any(|a| narrow.iter().any(|b| a.dot(*b).abs() < SPIRE_SQUARE && a.cross(*b).normalize().y.abs() > SPIRE_UPRIGHT));
+            let spire = side == Side::Rock
+                && narrow.iter().any(|a| narrow.iter().any(|b| a.dot(*b).abs() < SPIRE_SQUARE && a.cross(*b).normalize().y.abs() > SPIRE_UPRIGHT));
             let mut best = ((BREAK_CELLS - thinnest).min(0.0), Vec3::ZERO);
             for &(_, _, closing, bisector, width) in &thin {
                 let value = if !spire && closing < WEDGE.to_radians() { BREAK_CELLS } else { 0.0 } - width;
@@ -530,9 +593,6 @@ fn break_wedges(
         })
         .collect();
     out.sort_unstable_by_key(|b| b.0);
-    for b in out.iter().filter(|b| b.1 > 0.0) {
-        field[b.0] = b.1 * voxel;
-    }
     out
 }
 
@@ -963,6 +1023,26 @@ mod tests {
         assert!(plate_top < 0.4 + 2.5 * cell, "a plate {thick} m thick still stands {plate_top} m high");
         assert!(top(&post) > 1.4 - cell, "a post {thick} m across is cut to {} m", top(&post));
         assert!(top(&block) > 1.4 - cell, "a block on a {thick} m stem is gone: the top is {} m", top(&block));
+    }
+
+    // A plate the break takes down is beside narrow air where a slot narrower than two cells runs beside it, and not where
+    // the gap beside it is three cells wide; a narrow slot between thick walls is narrow air with no rock removed beside it.
+    #[test]
+    fn rock_the_break_removes_is_beside_narrow_air_only_where_a_narrow_gap_runs_beside_it() {
+        let cell = 0.06;
+        let slab = |p: Vec3, lo: Vec3, hi: Vec3| (lo - p).max(p - hi).max_element();
+        let base = move |p: Vec3| slab(p, Vec3::new(-1.1, -1.0, -1.1), Vec3::new(1.1, 0.4, 1.1));
+        let plate = move |p: Vec3| slab(p, Vec3::new(-0.6, 0.0, -0.013), Vec3::new(0.6, 1.4, -0.013 + 1.6 * cell));
+        let wall = move |gap: f32| move |p: Vec3| slab(p, Vec3::new(-0.6, 0.0, -0.013 + (1.6 + gap) * cell), Vec3::new(0.6, 1.4, 0.8));
+        let judged = |field: &(dyn Fn(Vec3) -> f32 + Sync)| squeeze_of(&field, Vec3::new(-1.2, -0.1, -1.2), Vec3::new(1.2, 1.6, 1.2), cell);
+        let beside_slot = judged(&|p| base(p).min(plate(p)).min(wall(1.5)(p)));
+        // The plate is two nodes thick and the half facing the slot lies next to it. Judged after the break, the slot would
+        // open wherever the plate came down.
+        assert!(beside_slot.beside * 3 > beside_slot.removed, "a plate beside a 1.5-cell slot: {beside_slot:?}");
+        let beside_room = judged(&|p| base(p).min(plate(p)).min(wall(3.0)(p)));
+        assert!(beside_room.removed > 0 && beside_room.beside == 0, "a plate beside a 3-cell gap: {beside_room:?}");
+        let slot = judged(&|p| base(p).min(slab(p, Vec3::new(-0.6, 0.0, -0.8), Vec3::new(0.6, 1.4, -0.013))).min(wall(-0.1)(p)));
+        assert!(slot.narrow > 0 && slot.beside == 0, "a 1.5-cell slot between thick walls: {slot:?}");
     }
 
     #[test]

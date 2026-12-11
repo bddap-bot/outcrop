@@ -1,5 +1,5 @@
 use glam::{Mat4, Vec3};
-use outcrop::{generate, narrow_patches, thin_patches, write_obj, Formation, Kind, Mesh, Stage, Vertex, GROUND_COLOR};
+use outcrop::{generate, narrow_patches, squeeze, thin_patches, write_obj, Formation, Kind, Mesh, Stage, Vertex, GROUND_COLOR};
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 
@@ -474,9 +474,22 @@ fn build(args: &[String]) -> (Formation, Mesh) {
     (f, mesh)
 }
 
+fn survey(args: &[String]) -> (f32, Vec<Kind>, Vec<u64>, Stage) {
+    let voxel: f32 = arg(args, "--voxel", 0.06);
+    let kind: String = arg(args, "--kind", String::new());
+    let kinds = match Kind::named(&kind) {
+        Some(k) => vec![k],
+        None if kind.is_empty() => Kind::FRACTURED.to_vec(),
+        None => panic!("unknown kind {kind}; one of {:?}", Kind::ALL.map(Kind::name)),
+    };
+    let seeds: Vec<u64> = if args.iter().any(|a| a == "--seed") { vec![arg(args, "--seed", 0)] } else { (0..5).collect() };
+    let stage = Stage::numbered(arg(args, "--stage", 4)).expect("--stage is 1 to 4");
+    (voxel, kinds, seeds, stage)
+}
+
 fn usage() -> String {
     format!(
-        "usage: outcrop <gen|render|turntable|bench|thin> [--seed N] [--kind {}]
+        "usage: outcrop <gen|render|turntable|bench|thin|squeeze> [--seed N] [--kind {}]
   [--voxel metres] [--stage 1-4] [--obj path] [--reps n]
   [--w px --h px --ss n] [--az deg --el deg --zoom x] [--eye x,y,z --look x,y,z] [--sun-az deg --sun-el deg]
   [--detail 0|1] [--out png] [--dir d --frames n]",
@@ -515,15 +528,7 @@ fn main() {
             }
         }
         "thin" => {
-            let voxel: f32 = arg(&args, "--voxel", 0.06);
-            let kind: String = arg(&args, "--kind", String::new());
-            let kinds = match Kind::named(&kind) {
-                Some(k) => vec![k],
-                None if kind.is_empty() => Kind::FRACTURED.to_vec(),
-                None => panic!("unknown kind {kind}; one of {:?}", Kind::ALL.map(Kind::name)),
-            };
-            let seeds: Vec<u64> = if args.iter().any(|a| a == "--seed") { vec![arg(&args, "--seed", 0)] } else { (0..5).collect() };
-            let stage = Stage::numbered(arg(&args, "--stage", 4)).expect("--stage is 1 to 4");
+            let (voxel, kinds, seeds, stage) = survey(&args);
             for kind in kinds {
                 let mut total = [0; 3];
                 for &seed in &seeds {
@@ -543,6 +548,26 @@ fn main() {
                     }
                 }
                 println!("{}: {} thin, {} narrow, {} broken over seeds {seeds:?}", kind.name(), total[0], total[1], total[2]);
+            }
+        }
+        "squeeze" => {
+            let (voxel, kinds, seeds, stage) = survey(&args);
+            for kind in kinds {
+                let mut total = [0; 3];
+                for &seed in &seeds {
+                    let s = squeeze(&Formation::of_kind(kind, seed), voxel, stage);
+                    println!(
+                        "{} seed {seed}: {} of {} nodes the wedge break removes lie next to air too narrow to hold ({} such air nodes)",
+                        kind.name(),
+                        s.beside,
+                        s.removed,
+                        s.narrow
+                    );
+                    for (sum, n) in total.iter_mut().zip([s.beside, s.removed, s.narrow]) {
+                        *sum += n;
+                    }
+                }
+                println!("{}: {} of {} beside narrow air ({} narrow) over seeds {seeds:?}", kind.name(), total[0], total[1], total[2]);
             }
         }
         "render" => {

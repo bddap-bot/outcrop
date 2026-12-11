@@ -167,6 +167,11 @@ narrower than two cells (patches where the outward normal meets the mesh again w
 between blocks that narrows, or a re-entrant corner sharper than about 60°) and the nodes the wedge break turned to air.
 The test `fractured_rock_gains_no_rock_thinner_than_a_cell` holds each kind to the count it names.
 
+`outcrop squeeze` counts the nodes the wedge break removes that lie next to (among their 26 neighbours) air the
+break's own rule would close: air narrower than two cells between faces closing sharper than 55° (a slot's faces close
+at 0°), judged on the field as sampled. There the grid holds neither the rock nor the air. `--kind`, `--seed`,
+`--stage` and `--voxel` narrow it, as for `outcrop thin`.
+
 Butte seed 4 from two places, cuesta seed 2, tor seed 0, columns seed 6 and dome seed 0 at `--voxel 0.06`: left at
 commit `637d536`, right at the commit that added this picture. The fields of the jointed kinds, columns and dome changed
 since, so their blocks and cracks are laid out differently:
