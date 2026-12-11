@@ -123,8 +123,8 @@ closing sharper than 55° are less than two cells apart, the node turns to air, 
 plane, so it meshes with crisp edges. A spire, thin in two directions square to each other about an upright axis,
 stays, and a break that would cut a block loose from the ground (a block on a thin stem) is undone. A cell whose faces
 close sharper than 55° would otherwise mesh as a spike narrower than a cell; its vertex goes to the middle of its
-crossings instead. At a 15 cm cell the break makes meshing at most 3.05 times slower (cuesta, the worst kind), and the
-timings under Speed predate it.
+crossings instead. At a 15 cm cell the break makes meshing 1.2 to 2.4 times slower (best of five runs each way; butte and
+tor are the worst); the butte, cuesta and tor timings under Speed include it, the others predate it.
 
 In butte, cuesta and tor, each block's face is cut only inside the block's own cell between its joints, so the step between two blocks
 lies on the joint instead of wherever the grid happened to sample it. Joints run square to the bedding, and a joint cracks
@@ -200,15 +200,15 @@ outcrop = { git = "https://github.com/bddap-bot/outcrop", default-features = fal
 ## Speed
 
 Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the best of three runs on 16 threads of
-a 12-core desktop CPU while other work kept it beyond fully loaded (a load average near 30), so an idle
-machine is faster than this. The cuesta rows were measured again after its beds changed, under a load average near
-40:
+a 12-core desktop CPU while other work kept it beyond fully loaded, so an idle machine is faster than this. The butte,
+cuesta and tor rows were measured under a load average near 70, the others near 30; dome, measured again beside the
+three, took 2.1 s instead of 1.12 s:
 
 | kind | triangles | field | meshing | shading | total |
 |---|---|---|---|---|---|
-| butte | 29k | 0.32 s | 0.16 s | 0.16 s | 0.64 s |
-| cuesta | 42k | 0.97 s | 0.58 s | 0.52 s | 2.08 s |
-| tor | 15k | 0.21 s | 0.12 s | 0.09 s | 0.43 s |
+| butte | 23k | 1.42 s | 0.91 s | 0.47 s | 2.81 s |
+| cuesta | 41k | 2.54 s | 1.84 s | 0.95 s | 5.33 s |
+| tor | 15k | 0.48 s | 0.56 s | 0.56 s | 1.61 s |
 | columns | 49k | 0.54 s | 0.16 s | 0.11 s | 0.82 s |
 | arch | 29k | 0.25 s | 0.19 s | 0.09 s | 0.53 s |
 | hoodoos | 29k | 0.53 s | 0.17 s | 0.14 s | 0.83 s |
@@ -219,9 +219,9 @@ At `--voxel 0.08` the same seeds take:
 
 | kind | triangles | total |
 |---|---|---|
-| butte | 112k | 2.33 s |
-| cuesta | 173k | 3.96 s |
-| tor | 61k | 0.96 s |
+| butte | 87k | 7.94 s |
+| cuesta | 162k | 15.33 s |
+| tor | 55k | 4.50 s |
 | columns | 183k | 4.09 s |
 | arch | 105k | 1.89 s |
 | hoodoos | 108k | 2.93 s |
