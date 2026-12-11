@@ -269,11 +269,15 @@ impl Scree {
         self.pieces.iter().map(|p| xz(p.center).length() + p.half.max_element() * 2.0).fold(0.0, f32::max)
     }
 
-    fn nearest(&self, p: Vec3) -> Option<(f32, &Piece)> {
+    // The nearest piece that comes within `reach` of `p`. A piece is passed over only where it could not come that
+    // near, so the field never jumps where one starts to count.
+    fn nearest(&self, p: Vec3, reach: f32) -> Option<(f32, &Piece)> {
         let mut best: Option<(f32, &Piece)> = None;
         for (i, piece) in self.pieces.iter().enumerate() {
             let rel = p - piece.center;
-            if rel.length_squared() > (piece.half.max_element() * 2.0 + 0.2).powi(2) {
+            // A box lies within its half extent of its centre and a hexagonal prism within 1.155 times it (its corners
+            // against its apothem); the noise moves either by under 0.05.
+            if rel.length() - piece.half.length() * 1.16 - 0.05 > reach.min(best.map_or(f32::MAX, |b| b.0)) {
                 continue;
             }
             let local = piece.rot.transpose() * rel;
@@ -290,11 +294,11 @@ impl Scree {
     }
 
     pub fn add(&self, d: f32, p: Vec3) -> f32 {
-        self.nearest(p).map_or(d, |(distance, _)| smin(d, distance, 0.03))
+        self.nearest(p, d + 0.03).map_or(d, |(distance, _)| smin(d, distance, 0.03))
     }
 
     pub fn color_at(&self, d: f32, p: Vec3) -> Option<Vec3> {
-        let (distance, piece) = self.nearest(p)?;
+        let (distance, piece) = self.nearest(p, d)?;
         (distance < d).then(|| piece.color * (0.85 + 0.15 * perlin(p * 2.0, self.nseed ^ 9)))
     }
 }

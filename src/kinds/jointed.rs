@@ -87,9 +87,10 @@ const CRACK_HALF: f32 = 0.07;
 // mass's gradient from samples this far along the tetrahedron's corners (√3 times it away).
 const LIP_COS: f32 = 0.5;
 const LIP_REACH: f32 = 1.0;
-// Beds whose cut ends further off than this are not asked. Crack floors read the uncracked rock up to the crack's depth
-// and width below the surface, so this reaches past that.
-const BED_REACH: f32 = 1.0;
+// The field is exact to this depth inside the rock and reads no deeper: what is further off (a bed's cut, a block's, a
+// crack's wall) is not asked, and would step the field where it is left out. A crack's floor reads the rock below it,
+// and weathering lifts the deep rock by up to about a third of a metre, so this is that much past a crack's depth.
+const DEEP: f32 = 1.2;
 // A block with no rock this near the surface is not broken out: its cut would only reach the surface through the rock
 // of its neighbours, leaving thin rock there.
 const SKIN: f32 = 0.4;
@@ -398,15 +399,9 @@ impl Jointed {
                 let depth = self.facet_depth.min((top - bottom) / 3.0);
                 let beds = (bottom - bed).max(bed - self.strata.span(l + 1).1) / bed_slope;
                 let mut removed = f32::MAX;
-                for n in 0..9 {
-                    let cell = [own[0] + n % 3 - 1, own[1] + n / 3 - 1];
-                    let ids = [l as i32, cell[0], cell[1]];
-                    let h = hash(ids[0], ids[1], ids[2], self.nseed ^ 0xb10c);
-                    let Face { normal, touch: Some(at) } = self.block_face(ids, stage) else {
-                        continue;
-                    };
-                    let inset = CUT_LEAST + (depth - CUT_LEAST).max(0.0) * unit(h);
-                    let beyond = (p - at).dot(normal) + inset;
+                // A block three over is always further off than DEEP.
+                for n in 0..25 {
+                    let cell = [own[0] + n % 5 - 2, own[1] + n / 5 - 2];
                     let outside = [0, 1]
                         .map(|j| {
                             let m = cell[j] as f32;
@@ -414,15 +409,26 @@ impl Jointed {
                         })
                         .into_iter()
                         .fold(beds, f32::max);
+                    if outside > DEEP {
+                        continue;
+                    }
+                    let ids = [l as i32, cell[0], cell[1]];
+                    let h = hash(ids[0], ids[1], ids[2], self.nseed ^ 0xb10c);
+                    let Face { normal, touch: Some(at) } = self.block_face(ids, stage) else {
+                        continue;
+                    };
+                    let inset = CUT_LEAST + (depth - CUT_LEAST).max(0.0) * unit(h);
+                    let beyond = (p - at).dot(normal) + inset;
                     removed = removed.min(outside.max(-beyond));
                 }
                 d = d.max(-removed);
             };
             // A bed's cut ends at the top of the bed above, and every bed whose cut comes near is asked, so the field does
             // not depend on which bed p is in.
-            for l in self.beds_near(bed, bed_slope, BED_REACH) {
+            for l in self.beds_near(bed, bed_slope, DEEP) {
                 face(l);
             }
+            d = d.max(-DEEP);
         }
         if stage >= Stage::Weathering {
             // Eased across partings as the soft beds' recess is, so weathering steps nowhere a bed meets a bed.
@@ -470,12 +476,12 @@ impl Jointed {
         };
         let [bed_slope, j0, j1] = self.planes(p);
         let bed_slope = bed_slope.length().max(1e-3);
-        for l in self.beds_near(bed, bed_slope, BED_REACH) {
+        for l in self.beds_near(bed, bed_slope, DEEP) {
             let (bottom, top) = self.strata.span(l);
             let inside = (bed - bottom).min(top - bed) / bed_slope;
             for (j, slope) in [(0, j0), (1, j1)] {
                 let s = self.joint(p, l, j);
-                for k in [s.floor(), s.floor() + 1.0] {
+                for k in [s.floor() - 1.0, s.floor(), s.floor() + 1.0, s.floor() + 2.0] {
                     let h = hash(l as i32, k as i32, j as i32, self.nseed ^ 0x0be4);
                     if unit(h) < self.crack_persistence {
                         wall(s - k, slope, width(h >> 3), inside);
@@ -486,7 +492,7 @@ impl Jointed {
                 }
             }
         }
-        d = d.max(open);
+        d = d.max(open).max(-DEEP);
         Cut { d, layer, crack: (nearest / (self.crack_gap * 3.0)).min(1.0) }
     }
 }

@@ -142,12 +142,18 @@ square to its sheet rather than a wedge thinner than a cell.
 A straight-flanked karst blade stands at its full height for 0.1 m either side of its line, and its flanks fall more
 steeply to keep its footprint, so its crest is not a knife edge the break above would take off.
 
-The field of butte, cuesta and tor has no steps, which the grid would show as serrated walls and crack floors wherever
-it happened to sample them. A bed's cut ends at the top of the bed above whichever bed a point is in, a bed's softness
-is eased across its partings, flutes follow the mass rather than each block, and a crack's depth follows the surface's direction over a metre, which
-cannot swing round within a cell. The test `jointed_fields_have_no_steps` draws, for seeds 0 to 4 at the structure and
-default stages, at least 200,000 points within 15 cm of the surface per kind and stage, and finds none whose field
-differs by more than 2 cm from a point 2 mm away, or by more than 6 cm from one 12 mm (a fifth of a cell) away.
+The field of butte, cuesta and tor has no jumps large enough to show as serrated walls or crack floors wherever the grid
+happened to sample them. Each bed's cut ends at the top of the bed above it, and every bed near a point is asked, so
+the field does not change where a point crosses into another bed. A bed's softness is eased across its partings, flutes
+follow the mass rather than each block, and a crack's depth follows the surface's direction averaged over a metre,
+which cannot change abruptly within a cell. The field is exact to 1.2 m inside the rock and held there below: the beds,
+blocks and cracks further off are not asked, and would make it jump where they are left out, under the crack floors
+that read it. A scree block is asked wherever it could change the field, so it never appears abruptly.
+
+The test `jointed_fields_have_no_steps` draws, for seeds 0 to 4 at the structure and finished (weathering) stages, at
+least 200,000 points per kind and stage within 15 cm of the exposed surface (above the ground, scree included), and
+finds none whose field differs by more than 2 cm from a point 2 mm away, or by more than 6 cm from one 12 mm (a fifth
+of a cell) away. Being a sample, it bounds how often a step can occur rather than proving there is none.
 
 What is still thinner than a cell is counted by `outcrop thin`
 per kind, as patches of at least four cells² where the inward normal comes out of the mesh again within a cell,
@@ -200,33 +206,32 @@ outcrop = { git = "https://github.com/bddap-bot/outcrop", default-features = fal
 ## Speed
 
 Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the best of three runs on 16 threads of
-a 12-core desktop CPU while other work kept it beyond fully loaded, so an idle machine is faster than this. The butte,
-cuesta and tor rows were measured under a load average near 70, the others near 30; dome, measured again beside the
-three, took 2.1 s instead of 1.12 s:
+a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 48 to 65 through the run), so an
+idle machine is faster than this. Every row here was measured in the same run:
 
 | kind | triangles | field | meshing | shading | total |
 |---|---|---|---|---|---|
-| butte | 23k | 1.42 s | 0.91 s | 0.47 s | 2.81 s |
-| cuesta | 41k | 2.54 s | 1.84 s | 0.95 s | 5.33 s |
-| tor | 15k | 0.48 s | 0.56 s | 0.56 s | 1.61 s |
-| columns | 49k | 0.54 s | 0.16 s | 0.11 s | 0.82 s |
-| arch | 29k | 0.25 s | 0.19 s | 0.09 s | 0.53 s |
-| hoodoos | 29k | 0.53 s | 0.17 s | 0.14 s | 0.83 s |
-| karst | 49k | 0.81 s | 0.37 s | 0.14 s | 1.32 s |
-| dome | 47k | 0.63 s | 0.34 s | 0.15 s | 1.12 s |
+| butte | 23k | 1.00 s | 1.05 s | 0.34 s | 2.39 s |
+| cuesta | 41k | 2.35 s | 2.23 s | 1.14 s | 5.73 s |
+| tor | 15k | 0.59 s | 0.65 s | 0.42 s | 1.66 s |
+| columns | 49k | 0.56 s | 0.56 s | 0.19 s | 1.32 s |
+| arch | 29k | 0.31 s | 0.26 s | 0.12 s | 0.69 s |
+| hoodoos | 28k | 0.68 s | 0.31 s | 0.20 s | 1.20 s |
+| karst | 49k | 0.85 s | 0.48 s | 0.14 s | 1.48 s |
+| dome | 48k | 0.81 s | 0.54 s | 0.26 s | 1.62 s |
 
 At `--voxel 0.08` the same seeds take:
 
 | kind | triangles | total |
 |---|---|---|
-| butte | 87k | 7.94 s |
-| cuesta | 162k | 15.33 s |
-| tor | 55k | 4.50 s |
-| columns | 183k | 4.09 s |
-| arch | 105k | 1.89 s |
-| hoodoos | 108k | 2.93 s |
-| karst | 203k | 4.02 s |
-| dome | 172k | 2.92 s |
+| butte | 87k | 7.19 s |
+| cuesta | 162k | 14.13 s |
+| tor | 55k | 4.74 s |
+| columns | 184k | 7.59 s |
+| arch | 105k | 3.03 s |
+| hoodoos | 108k | 4.89 s |
+| karst | 208k | 7.19 s |
+| dome | 175k | 5.14 s |
 
 Evaluating the field is the slow part: sampling it, then again for the normal at every edge crossing and for shading
 each vertex, a few million evaluations of layered noise per formation.

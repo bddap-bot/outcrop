@@ -265,9 +265,9 @@ fn fractured_rock_gains_no_rock_thinner_than_a_cell() {
 type Step = (Vec3, Vec3, f32);
 
 // A field that steps, or eases a step over a sliver of a cell, puts its surface wherever the grid happens to sample it,
-// so cracks, seams and walls serrate. Pairs of points near the surface of the jointed kinds, 2 mm apart and a fifth of
-// the default 6 cm cell apart, are drawn from a fixed sequence: a step of 2 cm shows in the first, and a 12 cm one eased
-// over a fifth of a cell in the second.
+// so cracks, seams and walls serrate. Pairs of points within 15 cm of the exposed surface of the jointed kinds (above
+// the ground, scree included), 2 mm apart and a fifth of the default 6 cm cell apart, are drawn from a fixed sequence: a
+// step of 2 cm shows in the first, and a 12 cm one eased over a fifth of a cell in the second.
 #[test]
 fn jointed_fields_have_no_steps() {
     use rayon::prelude::*;
@@ -275,8 +275,10 @@ fn jointed_fields_have_no_steps() {
     const PAIRS: [(f32, f32); 2] = [(0.002, 0.02), (0.012, 0.06)];
     const LEAST: usize = 200_000;
     const CHUNKS: u64 = 64;
-    const DRAWS: u64 = 3125;
+    const DRAWS: u64 = 6000;
     const COARSE: f32 = 0.2;
+    // The field grows by at most about 3 per metre, so the band lies within this field value of the surface.
+    const STEEPEST: f32 = 3.0;
     let unit = |h: u64| {
         let h = (h ^ (h >> 33)).wrapping_mul(0xff51_afd7_ed55_8ccd);
         let h = (h ^ (h >> 33)).wrapping_mul(0xc4ce_b9fe_1a85_ec53);
@@ -291,12 +293,12 @@ fn jointed_fields_have_no_steps() {
                 let f = Formation::of_kind(kind, seed);
                 let (lo, hi) = f.bounds();
                 let n = ((hi - lo) / COARSE).ceil().as_uvec3();
-                // Coarse cells the band may pass through: the field changes by at most about 3 per metre.
                 let cells: Vec<Vec3> = (0..n.x * n.y * n.z)
                     .into_par_iter()
                     .filter_map(|i| {
                         let corner = lo + Vec3::new((i % n.x) as f32, (i / n.x % n.y) as f32, (i / (n.x * n.y)) as f32) * COARSE;
-                        (f.eval(corner + Vec3::splat(COARSE * 0.5), stage).abs() < BAND + 3.0 * COARSE).then_some(corner)
+                        let near = f.eval(corner + Vec3::splat(COARSE * 0.5), stage).abs() < STEEPEST * (BAND + COARSE);
+                        (corner.y + COARSE > 0.0 && near).then_some(corner)
                     })
                     .collect();
                 let found: Vec<(usize, Vec<(usize, Step)>)> = (0..CHUNKS)
@@ -307,8 +309,15 @@ fn jointed_fields_have_no_steps() {
                             let h = |k: u64| unit((seed << 48) ^ (chunk << 40) ^ (i << 4) ^ k);
                             let cell = cells[((h(0) * cells.len() as f32) as usize).min(cells.len() - 1)];
                             let p = cell + Vec3::new(h(1), h(2), h(3)) * COARSE;
+                            if p.y <= 0.0 {
+                                continue;
+                            }
                             let v = f.eval(p, stage);
-                            if v.abs() > BAND {
+                            if v.abs() > STEEPEST * BAND {
+                                continue;
+                            }
+                            let g = Vec3::AXES.map(|a| f.eval(p + a * 0.001, stage) - f.eval(p - a * 0.001, stage));
+                            if v.abs() > BAND * Vec3::from(g).length() / 0.002 {
                                 continue;
                             }
                             kept += 1;
@@ -334,7 +343,7 @@ fn jointed_fields_have_no_steps() {
             }
             println!("{kind:?} {stage:?}: {} steps 2 mm apart and {} 12 mm apart over {pairs} pairs", steps[0].len(), steps[1].len());
             if pairs < LEAST || steps.iter().any(|s| !s.is_empty()) {
-                failures.push(format!("{kind:?} {stage:?}: {pairs} pairs, first steps {:?} {:?}", steps[0].first(), steps[1].first()));
+                failures.push(format!("{kind:?} {stage:?}: {pairs} pairs, steps {steps:?}"));
             }
         }
     }
