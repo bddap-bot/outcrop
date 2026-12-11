@@ -79,11 +79,23 @@ pub struct Jointed {
 
 const CRACK_DEPTH: f32 = 0.6;
 // A crack narrower than two cells of the default 6 cm grid is caught at some nodes and missed at the next, which
-// leaves teeth along its lips; so where it meets the face it opens at least this far either side of its plane, closing
-// below.
-const MOUTH: f32 = 0.12;
-const MOUTH_DEPTH: f32 = 0.4;
+// leaves teeth along its lips and slivers along its floor; so it is at least this far either side of its plane, all the
+// way down.
+const CRACK_HALF: f32 = 0.07;
+// A crack's lips keep at least 60° of rock: it opens only where its plane meets the surface at least that steeply, and it
+// shallows to nothing where it does not, so it never runs along beneath the surface. The surface's direction is the
+// mass's gradient from samples this far along the tetrahedron's corners (√3 times it away).
+const LIP_COS: f32 = 0.5;
+const LIP_REACH: f32 = 1.0;
+// Beds whose cut ends further off than this are not asked. Crack floors read the uncracked rock up to the crack's depth
+// and width below the surface, so this reaches past that.
+const BED_REACH: f32 = 1.0;
+// A block with no rock this near the surface is not broken out: its cut would only reach the surface through the rock
+// of its neighbours, leaving thin rock there.
+const SKIN: f32 = 0.4;
 const SEAM: f32 = 0.04;
+// A cut under rock it leaves standing opens a gap as deep as itself, which the default grid holds only from two cells.
+const CUT_LEAST: f32 = 0.12;
 const GRAIN: f32 = 0.015;
 
 impl Jointed {
@@ -197,15 +209,19 @@ impl Jointed {
             strata.harden_above(blobs[0].center.y + blobs[0].half.y - r.range(0.6, 1.2) - 0.8);
         }
         // A cuesta's dip slope runs along its beds, through the middle of one: cut across the beds, or near a parting,
-        // it would leave a plate of the bed thinner than a cell, or a parting's crack along the slope.
+        // it would leave a plate of the bed thinner than a cell.
         let dip_cut = (kind == Kind::Cuesta).then(|| {
             let (bottom, top) = strata.span(strata.layer_at(blobs[0].center.y + blobs[0].half.y * 0.6).0);
             (bottom + top) * 0.5
         });
+        // Joints open square to the bedding, as they do in rock that was bedded before it was tilted, and the two sets near
+        // square to each other.
         let a0 = r.range(0.0, std::f32::consts::PI);
-        let a1 = a0 + std::f32::consts::FRAC_PI_2 + r.range(-0.3, 0.3);
-        let joints = [a0, a1]
-            .map(|a| JointSet { normal: Vec3::new(a.cos(), r.range(-0.1, 0.1), a.sin()).normalize(), spacing: r.range(spacing.0, spacing.1) });
+        let a1 = a0 + std::f32::consts::FRAC_PI_2 + r.range(-0.1, 0.1);
+        let joints = [a0, a1].map(|a| {
+            let across = Vec3::new(a.cos(), 0.0, a.sin());
+            JointSet { normal: (across - strata.normal * across.dot(strata.normal)).normalize(), spacing: r.range(spacing.0, spacing.1) }
+        });
         Jointed {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             faces: Mutex::default(),
@@ -253,6 +269,18 @@ impl Jointed {
         // A soft bed weathers back under a hard one; the weathering rounds the step between them.
         let recess = self.strata.blended(self.strata.coord(p), |_| 0.12, |i| self.recess * self.strata.softness(i).powf(1.5));
         m + recess
+    }
+
+    // The gradients of the bed's and the two joints' coordinates at `p`, the same in every bed.
+    fn planes(&self, p: Vec3) -> [Vec3; 3] {
+        const H: f32 = 0.05;
+        [gradient(&|q| self.strata.coord(q), p, H), gradient(&|q| self.joint(q, 0, 0), p, H), gradient(&|q| self.joint(q, 0, 1), p, H)]
+    }
+
+    // The beds whose cut, which runs on through the bed above, comes within `reach` metres of bed coordinate `bed`.
+    fn beds_near(&self, bed: f32, slope: f32, reach: f32) -> std::ops::RangeInclusive<usize> {
+        let at = |b: f32| self.strata.layer_at(b).0;
+        at(bed - reach * slope).saturating_sub(1)..=at(bed + reach * slope)
     }
 
     fn stagger(&self, layer: usize, set: usize) -> f32 {
@@ -305,30 +333,29 @@ impl Jointed {
         for _ in 0..4 {
             c += m * (centre - coords(c));
         }
-        let probe = TETRAHEDRON.map(|o| self.stratified(c + o * 0.15, stage));
-        let mut g = TETRAHEDRON.iter().zip(probe).fold(Vec3::ZERO, |acc, (o, v)| acc + *o * v);
-        if g.length_squared() < 1e-8 {
-            g = Vec3::Y;
-        }
-        let jitter =
-            Vec3::new(unit(hash(ids[0], ids[1], ids[2], 1)), unit(hash(ids[0], ids[1], ids[2], 2)), unit(hash(ids[0], ids[1], ids[2], 3))) - 0.5;
-        let g = (g.normalize() + jitter * 0.15).normalize();
         let mine = |p: Vec3| self.strata.layer_at(self.strata.coord(p)).0 == li && (0..2).all(|j| self.joint(p, li, j).floor() as i32 == ids[j + 1]);
-        let rock = |p: Vec3| mine(p) && self.stratified(p, stage) < 0.0;
         // Folds tilt a bed, and the joints' noise shifts them, by up to about half a metre and a third of a spacing
         // across a cell, so the search reaches that far past the cell around its centre.
         const N: [usize; 3] = [12, 9, 9];
         let span = Vec3::new(top - bottom + 1.0, self.joints[0].spacing * 1.7, self.joints[1].spacing * 1.7);
-        let mut samples: Vec<(f32, Vec3)> = (0..N[0] * N[1] * N[2])
-            .map(|i| {
+        let rock: Vec<(Vec3, f32)> = (0..N[0] * N[1] * N[2])
+            .filter_map(|i| {
                 let at = [i % N[0], i / N[0] % N[1], i / (N[0] * N[1])];
                 let p = c + m * (Vec3::from_array(std::array::from_fn(|k| at[k] as f32 / (N[k] - 1) as f32 - 0.5)) * span);
-                ((p - c).dot(g), p)
+                let v = self.stratified(p, stage);
+                (v < 0.0 && mine(p)).then_some((p, v))
             })
             .collect();
-        samples.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let best = samples.into_iter().find(|&(_, p)| rock(p));
-        let touch = best.map(|(_, inside)| {
+        if rock.iter().all(|r| r.1 <= -SKIN) {
+            return Face { normal: Vec3::Y, touch: None };
+        }
+        let probe = TETRAHEDRON.map(|o| self.stratified(c + o * 0.15, stage));
+        let g = TETRAHEDRON.iter().zip(probe).fold(Vec3::ZERO, |acc, (o, v)| acc + *o * v).try_normalize().unwrap_or(Vec3::Y);
+        let jitter =
+            Vec3::new(unit(hash(ids[0], ids[1], ids[2], 1)), unit(hash(ids[0], ids[1], ids[2], 2)), unit(hash(ids[0], ids[1], ids[2], 3))) - 0.5;
+        let g = (g + jitter * 0.15).normalize();
+        let best = rock.iter().map(|r| r.0).max_by(|a, b| (*a - c).dot(g).total_cmp(&(*b - c).dot(g)));
+        let touch = best.map(|inside| {
             let (mut a, mut b) = (0.0, 0.0);
             while self.stratified(inside + g * b, stage) < 0.0 {
                 a = b;
@@ -347,11 +374,10 @@ impl Jointed {
         Face { normal: g, touch }
     }
 
-    fn cut(&self, p: Vec3, stage: Stage) -> Cut {
+    // The rock before it cracks, and its bed.
+    fn solid(&self, p: Vec3, stage: Stage) -> (f32, usize) {
         let mut d = self.stratified(p, stage);
-        let (layer, below, above) = self.strata.layer_at(self.strata.coord(p));
-        let mut crack = 1.0;
-        let mut upright = 1.0;
+        let layer = self.strata.layer_at(self.strata.coord(p)).0;
         if stage >= Stage::Structure {
             let joint = |layer: usize, j: usize| self.joint(p, layer, j);
             // A block's face is a plane cut into it. It cuts on through what is left of the bed above, as a fracture
@@ -362,11 +388,15 @@ impl Jointed {
             // block and the eight around it, of the cell beyond the plane, the cells overlapping by a little more than
             // the grain so two cut blocks leave no seam between them. A cut that jumped at a block's edge would leave
             // the step between two blocks to wherever the grid sampled it, a serrated wall.
+            let [bed_slope, j0, j1] = self.planes(p).map(|g| g.length().max(1e-3));
+            let joint_slope = [j0, j1];
+            let bed = self.strata.coord(p);
             let mut face = |l: usize| {
                 let s = [joint(l, 0), joint(l, 1)];
                 let own = s.map(|s| s.floor() as i32);
                 let (bottom, top) = self.strata.span(l);
                 let depth = self.facet_depth.min((top - bottom) / 3.0);
+                let beds = (bottom - bed).max(bed - self.strata.span(l + 1).1) / bed_slope;
                 let mut removed = f32::MAX;
                 for n in 0..9 {
                     let cell = [own[0] + n % 3 - 1, own[1] + n / 3 - 1];
@@ -375,62 +405,101 @@ impl Jointed {
                     let Face { normal, touch: Some(at) } = self.block_face(ids, stage) else {
                         continue;
                     };
-                    let inset = depth * (0.2 + 0.8 * unit(h));
+                    let inset = CUT_LEAST + (depth - CUT_LEAST).max(0.0) * unit(h);
                     let beyond = (p - at).dot(normal) + inset;
                     let outside = [0, 1]
                         .map(|j| {
                             let m = cell[j] as f32;
-                            (m - s[j]).max(s[j] - m - 1.0) * self.joints[j].spacing
+                            (m - s[j]).max(s[j] - m - 1.0) / joint_slope[j] - SEAM
                         })
                         .into_iter()
-                        .fold(f32::MIN, f32::max);
-                    removed = removed.min((outside - SEAM).max(-beyond));
+                        .fold(beds, f32::max);
+                    removed = removed.min(outside.max(-beyond));
                 }
                 d = d.max(-removed);
-                let ids = [l as i32, own[0], own[1]];
-                (hash(ids[0], ids[1], ids[2], self.nseed ^ 0xb10c), self.block_face(ids, stage).normal)
             };
-            let (h, g) = face(layer);
-            if let Some(l) = layer.checked_sub(1) {
+            // A bed's cut ends at the top of the bed above, and every bed whose cut comes near is asked, so the field does
+            // not depend on which bed p is in.
+            for l in self.beds_near(bed, bed_slope, BED_REACH) {
                 face(l);
             }
-            // A crack opens inward from a face it runs into. One running along the face, beneath it, would cut the
-            // block free to hover over the gap.
-            let opens = |normal: Vec3| g.dot(normal).abs() < 0.7;
-            let parting = |a: usize, b: usize| (self.strata.softness(a) - self.strata.softness(b)).abs() > 0.35;
-            let mut dj = 10.0f32;
-            if opens(self.strata.normal) {
-                if layer > 0 && parting(layer, layer - 1) {
-                    dj = below;
-                }
-                if parting(layer, layer + 1) {
-                    dj = dj.min(above);
-                }
-            }
-            for j in 0..2 {
-                let s = joint(layer, j);
-                let fr = s - s.floor();
-                if opens(self.joints[j].normal) && unit(hash(layer as i32, s.round() as i32, j as i32, self.nseed ^ 0x0be4)) < self.crack_persistence
-                {
-                    dj = dj.min(fr.min(1.0 - fr) * self.joints[j].spacing);
-                }
-            }
-            upright = smoothstep(0.85, 0.5, g.y.abs());
-            let taper = self.crack_gap.min((below + above) / 12.0) * (0.5 + unit(h >> 3)) * (1.0 + d / CRACK_DEPTH).clamp(0.2, 1.0);
-            let gap = taper.max(MOUTH * (1.0 + d / MOUTH_DEPTH).clamp(0.0, 1.0));
-            d = d.max((gap - dj).min(d + CRACK_DEPTH));
-            crack = (dj / (self.crack_gap * 3.0)).min(1.0);
         }
         if stage >= Stage::Weathering {
-            let soft = self.strata.softness(layer);
+            // Eased across partings as the soft beds' recess is, so weathering steps nowhere a bed meets a bed.
+            let soft = self.strata.blended(self.strata.coord(p), |_| 0.12, |i| self.strata.softness(i));
+            let upright = across(gradient(&|q| self.mass(q), p, 0.5), Vec3::Y, 0.85, 0.35);
             let flute = ridged(Vec3::new(p.x * 1.1, p.y * 0.12, p.z * 1.1), 3, self.nseed ^ 99);
             d += self.flute_amp * flute * smoothstep(0.3, 1.5, p.y) * upright;
             d += GRAIN * (0.6 + 0.8 * soft) * grain(p, self.nseed);
             d += 0.12 * soft * smoothstep(0.35, 0.7, perlin(p * 1.7, self.nseed ^ 1234));
             d = apron(d, p, self.apron_k);
         }
-        Cut { d, layer, crack }
+        (d, layer)
     }
+
+    // A crack opens along a joint, at least two cells wide all the way down, its floor square to its walls:
+    // a floor that followed the surface would meet a crack running near parallel to it in a sliver. It opens only where
+    // its plane meets the surface steeply enough for both lips to stay blunt, and shallows to nothing where it does not:
+    // run along the surface, beneath it, it would leave a skin of rock over the gap. A crack along a joint ends at the
+    // partings of its bed. Cracks open last, so the apron's debris raises their floors toward the ground rather than
+    // closing their lips.
+    fn cut(&self, p: Vec3, stage: Stage) -> Cut {
+        let (mut d, layer) = self.solid(p, stage);
+        if stage < Stage::Structure {
+            return Cut { d, layer, crack: 1.0 };
+        }
+        let mut surface: Option<Vec3> = None;
+        let width = |h: u32| CRACK_HALF + 0.3 * self.crack_gap * (0.5 + unit(h));
+        // A crack shallows toward the ground, so it cuts no block off from it.
+        let ground = smoothstep(0.3, 1.2, p.y);
+        let bed = self.strata.coord(p);
+        let mut open = f32::MIN;
+        let mut nearest = f32::MAX;
+        // Signed metres from the wall, along the plane's normal `slope`, its width, and how far the crack may run past
+        // its bed.
+        let mut wall = |at: f32, slope: Vec3, gap: f32, bound: f32| {
+            let normal = slope.normalize_or_zero();
+            let at = at / slope.length().max(1e-3);
+            if (gap - at.abs()).min(bound) <= d.max(open) {
+                return;
+            }
+            let surface = *surface.get_or_insert_with(|| gradient(&|q| self.mass(q), p, LIP_REACH));
+            let depth = CRACK_DEPTH * ground * across(surface, normal, LIP_COS, LIP_COS);
+            let floor = self.solid(p - normal * at, stage).0 + depth;
+            open = open.max((gap - at.abs()).min(floor).min(bound));
+        };
+        let [bed_slope, j0, j1] = self.planes(p);
+        let bed_slope = bed_slope.length().max(1e-3);
+        for l in self.beds_near(bed, bed_slope, BED_REACH) {
+            let (bottom, top) = self.strata.span(l);
+            let inside = (bed - bottom).min(top - bed) / bed_slope;
+            for (j, slope) in [(0, j0), (1, j1)] {
+                let s = self.joint(p, l, j);
+                for k in [s.floor(), s.floor() + 1.0] {
+                    let h = hash(l as i32, k as i32, j as i32, self.nseed ^ 0x0be4);
+                    if unit(h) < self.crack_persistence {
+                        wall(s - k, slope, width(h >> 3), inside);
+                        if l == layer {
+                            nearest = nearest.min((s - k).abs() / slope.length());
+                        }
+                    }
+                }
+            }
+        }
+        d = d.max(open);
+        Cut { d, layer, crack: (nearest / (self.crack_gap * 3.0)).min(1.0) }
+    }
+}
+
+fn gradient(f: &dyn Fn(Vec3) -> f32, p: Vec3, h: f32) -> Vec3 {
+    TETRAHEDRON.iter().fold(Vec3::ZERO, |acc, o| acc + *o * f(p + *o * h)) / (4.0 * h)
+}
+
+// 0 where `g` is within acos(`cos`) of `axis` either way, rising to 1 where its component along `axis` is `width` below
+// `cos` × |g|. A short gradient (in a hollow, or between blocks, where the surface has no one direction) gates to
+// nothing: normalised, it would swing round within a centimetre and take whatever it gates with it.
+fn across(g: Vec3, axis: Vec3, cos: f32, width: f32) -> f32 {
+    smoothstep(0.0, -width, g.dot(axis).abs() - cos * g.length())
 }
 
 impl Body for Jointed {

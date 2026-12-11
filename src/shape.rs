@@ -157,9 +157,11 @@ impl Strata {
         1.0 - self.layers.get(i).map_or(1.0, |l| l.hardness)
     }
 
+    /// Where bed `i` starts and ends; past the last, beds a metre thick go on.
     pub fn span(&self, i: usize) -> (f32, f32) {
-        let bottom = self.layers[i].bottom;
-        (bottom, self.layers.get(i + 1).map_or(bottom + 1.0, |l| l.bottom))
+        let last = self.layers.len() - 1;
+        let bottom = |i: usize| self.layers.get(i).map_or_else(|| self.layers[last].bottom + (i - last) as f32, |l| l.bottom);
+        (bottom(i), bottom(i + 1))
     }
 
     /// A per-layer value, eased across each parting over `width` metres either side so the profile has no step.

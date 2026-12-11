@@ -111,8 +111,7 @@ which goes from the tip up. Rock thin across one axis with thick rock on one sid
 an arête that runs along the grid, stays too. A crossing next to a node the cleanup
 changed is interpolated, not refined, or it would reopen what was closed. The smallest bumps in the field itself are
 about 16 cm across, almost three cells at the default 6 cm; anything finer is per-pixel detail. So that the grid can show it, a
-crack is at least 24 cm, four cells, wide where it meets the face (12 cm either side of its plane), and narrows below
-that until it closes. A piece
+crack is at least 14 cm, two cells and more, wide (7 cm either side of its plane) all the way down to its floor. A piece
 whose lowest point is more than 0.3 m up stays only if it is at least three cells thick along every axis and lies
 within one and a half cells of rock that reaches the ground.
 
@@ -128,24 +127,34 @@ crossings instead. At a 15 cm cell the break makes meshing at most 3.05 times sl
 timings under Speed predate it.
 
 In butte, cuesta and tor, each block's face is cut only inside the block's own cell between its joints, so the step between two blocks
-lies on the joint instead of wherever the grid happened to sample it; and joints and partings crack open only from a
-face they run into, never along beneath one, so no block is cut loose to hover over the gap. Where rock broke, the
+lies on the joint instead of wherever the grid happened to sample it. Joints run square to the bedding, and a joint cracks
+open only where its plane meets the surface at more than 60°, so no crack runs along beneath a face and cuts a block
+loose to hover over the gap. Its floor is square to its walls. Partings
+do not crack: a soft bed's recess shows them. Where rock broke, the
 field rounds nothing: block faces, crack walls, a cuesta's dip slope, the rims of columns and the edges of a dome's
 sheets meet in true creases, and the masses of bedded rock are cut square. What stays round is weathering: a soft bed
 worn back under a hard one, a tor's blocks (corestones, rounded underground before they were bared), the rim of a
 half dome's sheer face, and the blends between masses, which only fill the corners between them. A column's top rises
-or sinks from its rim in flat facets. A cuesta's beds are at least 50 cm thick, so the cracks on both sides of one
-leave it about four 6 cm cells thick; its dip slope runs along the beds through the middle of one, so it leaves no
+or sinks from its rim in flat facets. A cuesta's beds are at least 50 cm thick; its dip slope runs along the beds through the middle of one, so it leaves no
 plate of a bed thinner than a cell; and its faces carry no flutes, which would notch the lip of every bed they cross.
 Where a dome's sheet broke away is decided on its surface and carried inward along the normal, so each broken edge is a wall
 square to its sheet rather than a wedge thinner than a cell.
 A straight-flanked karst blade stands at its full height for 0.1 m either side of its line, and its flanks fall more
 steeply to keep its footprint, so its crest is not a knife edge the break above would take off.
 
+The field of butte, cuesta and tor has no steps, which the grid would show as serrated walls and crack floors wherever
+it happened to sample them. A bed's cut ends at the top of the bed above whichever bed a point is in, a bed's softness
+is eased across its partings, flutes follow the mass rather than each block, and a crack's depth follows the surface's direction over a metre, which
+cannot swing round within a cell. The test `jointed_fields_have_no_steps` draws, for seeds 0 to 4 at the structure and
+default stages, at least 200,000 points within 15 cm of the surface per kind and stage, and finds none whose field
+differs by more than 2 cm from a point 2 mm away, or by more than 6 cm from one 12 mm (a fifth of a cell) away.
+
 What is still thinner than a cell is counted by `outcrop thin`
 per kind, as patches of at least four cells² where the inward normal comes out of the mesh again within a cell,
-for seeds 0 to 4 at the default cell (`--kind`, `--seed` and `--voxel` narrow it). The test
-`fractured_rock_gains_no_rock_thinner_than_a_cell` holds each kind at its count when the test was written.
+for seeds 0 to 4 at the default cell (`--kind`, `--seed`, `--stage` and `--voxel` narrow it). It also counts air
+narrower than two cells (patches where the outward normal meets the mesh again within two cells: a crack or a contact
+between blocks that narrows, or a re-entrant corner sharper than about 60°) and the nodes the wedge break turned to air.
+The test `fractured_rock_gains_no_rock_thinner_than_a_cell` holds each kind to the count it names.
 
 Butte seed 4 from two places, cuesta seed 2, tor seed 0, columns seed 6 and dome seed 0 at `--voxel 0.06`: left at
 commit `637d536`, right at the commit that added this picture. The fields of the jointed kinds, columns and dome changed

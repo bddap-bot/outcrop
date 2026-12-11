@@ -1,5 +1,5 @@
 use glam::{Mat4, Vec3};
-use outcrop::{generate, thin_patches, write_obj, Formation, Kind, Mesh, Stage, Vertex, GROUND_COLOR};
+use outcrop::{generate, narrow_patches, thin_patches, write_obj, Formation, Kind, Mesh, Stage, Vertex, GROUND_COLOR};
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 
@@ -523,20 +523,26 @@ fn main() {
                 None => panic!("unknown kind {kind}; one of {:?}", Kind::ALL.map(Kind::name)),
             };
             let seeds: Vec<u64> = if args.iter().any(|a| a == "--seed") { vec![arg(&args, "--seed", 0)] } else { (0..5).collect() };
+            let stage = Stage::numbered(arg(&args, "--stage", 4)).expect("--stage is 1 to 4");
             for kind in kinds {
-                let mut count = 0;
+                let mut total = [0; 3];
                 for &seed in &seeds {
-                    let mesh = generate(&Formation::of_kind(kind, seed), voxel, Stage::Weathering).0;
-                    let patches = thin_patches(&mesh, voxel);
+                    let (mesh, t) = generate(&Formation::of_kind(kind, seed), voxel, stage);
+                    let (thin, narrow) = (thin_patches(&mesh, voxel), narrow_patches(&mesh, voxel));
                     println!(
-                        "{} seed {seed}: {} patches thinner than a cell, {:.3} m²",
+                        "{} seed {seed}: {} patches thinner than a cell ({:.3} m²), {} narrower than two cells ({:.3} m²), {} nodes broken",
                         kind.name(),
-                        patches.len(),
-                        patches.iter().sum::<f32>().max(0.0)
+                        thin.len(),
+                        thin.iter().sum::<f32>().max(0.0),
+                        narrow.len(),
+                        narrow.iter().sum::<f32>().max(0.0),
+                        t.broken
                     );
-                    count += patches.len();
+                    for (sum, n) in total.iter_mut().zip([thin.len(), narrow.len(), t.broken]) {
+                        *sum += n;
+                    }
                 }
-                println!("{}: {count} patches over seeds {seeds:?}", kind.name());
+                println!("{}: {} thin, {} narrow, {} broken over seeds {seeds:?}", kind.name(), total[0], total[1], total[2]);
             }
         }
         "render" => {

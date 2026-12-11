@@ -30,6 +30,8 @@ pub struct Timings {
     pub shade_ms: f64,
     pub samples: usize,
     pub floating_dropped: usize,
+    /// Rock nodes the wedge break turned to air: rock tapering or standing thinner than the grid holds.
+    pub broken: usize,
 }
 
 const BLOCK: usize = 4;
@@ -193,6 +195,7 @@ pub(crate) fn contour(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, 
         |i| node(i % n[0], (i / n[0]) % n[1], i / (n[0] * n[1])).y < GROUNDED,
         |i| eval(node(i % n[0], (i / n[0]) % n[1], i / (n[0] * n[1]))),
     );
+    t.broken = breaks.iter().filter(|b| b.1 > 0.0).count();
     let examined = |i: usize| breaks.binary_search_by_key(&i, |b| b.0).ok().map(|k| &breaks[k]);
     // A node the cleanup changed no longer agrees with the field, which would reopen what it closed.
     let refine = |i: usize, j: usize| changed.binary_search(&i).is_err() && changed.binary_search(&j).is_err();

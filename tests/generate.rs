@@ -255,8 +255,88 @@ fn seeds_of_one_kind_never_share_a_palette_and_vary_in_proportion() {
 #[test]
 fn fractured_rock_gains_no_rock_thinner_than_a_cell() {
     let cell = 0.06;
-    for (kind, most) in [(Kind::Butte, 7), (Kind::Cuesta, 5), (Kind::Tor, 7), (Kind::Columns, 0), (Kind::Dome, 0)] {
+    for (kind, most) in [(Kind::Butte, 3), (Kind::Cuesta, 4), (Kind::Tor, 5), (Kind::Columns, 0), (Kind::Dome, 0)] {
         let count: usize = (0..5).map(|seed| thin_patches(&generate(&Formation::of_kind(kind, seed), cell, Stage::Weathering).0, cell).len()).sum();
         assert!(count <= most, "{kind:?}: {count} patches thinner than a cell over seeds 0 to 4, at most {most}");
     }
+}
+
+// Where a pair starts, the offset to its other point, and how far the field jumps between them.
+type Step = (Vec3, Vec3, f32);
+
+// A field that steps, or eases a step over a sliver of a cell, puts its surface wherever the grid happens to sample it,
+// so cracks, seams and walls serrate. Pairs of points near the surface of the jointed kinds, 2 mm apart and a fifth of
+// the default 6 cm cell apart, are drawn from a fixed sequence: a step of 2 cm shows in the first, and a 12 cm one eased
+// over a fifth of a cell in the second.
+#[test]
+fn jointed_fields_have_no_steps() {
+    use rayon::prelude::*;
+    const BAND: f32 = 0.15;
+    const PAIRS: [(f32, f32); 2] = [(0.002, 0.02), (0.012, 0.06)];
+    const LEAST: usize = 200_000;
+    const CHUNKS: u64 = 64;
+    const DRAWS: u64 = 3125;
+    const COARSE: f32 = 0.2;
+    let unit = |h: u64| {
+        let h = (h ^ (h >> 33)).wrapping_mul(0xff51_afd7_ed55_8ccd);
+        let h = (h ^ (h >> 33)).wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+        ((h ^ (h >> 33)) >> 40) as f32 / (1u64 << 24) as f32
+    };
+    let mut failures = Vec::new();
+    for kind in [Kind::Butte, Kind::Cuesta, Kind::Tor] {
+        for stage in [Stage::Structure, Stage::Weathering] {
+            let mut pairs = 0;
+            let mut steps: [Vec<(u64, Step)>; 2] = Default::default();
+            for seed in 0..5u64 {
+                let f = Formation::of_kind(kind, seed);
+                let (lo, hi) = f.bounds();
+                let n = ((hi - lo) / COARSE).ceil().as_uvec3();
+                // Coarse cells the band may pass through: the field changes by at most about 3 per metre.
+                let cells: Vec<Vec3> = (0..n.x * n.y * n.z)
+                    .into_par_iter()
+                    .filter_map(|i| {
+                        let corner = lo + Vec3::new((i % n.x) as f32, (i / n.x % n.y) as f32, (i / (n.x * n.y)) as f32) * COARSE;
+                        (f.eval(corner + Vec3::splat(COARSE * 0.5), stage).abs() < BAND + 3.0 * COARSE).then_some(corner)
+                    })
+                    .collect();
+                let found: Vec<(usize, Vec<(usize, Step)>)> = (0..CHUNKS)
+                    .into_par_iter()
+                    .map(|chunk| {
+                        let (mut kept, mut found) = (0, Vec::new());
+                        for i in 0..DRAWS {
+                            let h = |k: u64| unit((seed << 48) ^ (chunk << 40) ^ (i << 4) ^ k);
+                            let cell = cells[((h(0) * cells.len() as f32) as usize).min(cells.len() - 1)];
+                            let p = cell + Vec3::new(h(1), h(2), h(3)) * COARSE;
+                            let v = f.eval(p, stage);
+                            if v.abs() > BAND {
+                                continue;
+                            }
+                            kept += 1;
+                            let z = h(4) * 2.0 - 1.0;
+                            let a = h(5) * std::f32::consts::TAU;
+                            let dir = Vec3::new((1.0 - z * z).sqrt() * a.cos(), z, (1.0 - z * z).sqrt() * a.sin());
+                            for (k, (apart, most)) in PAIRS.into_iter().enumerate() {
+                                let jump = (f.eval(p + dir * apart, stage) - v).abs();
+                                if jump > most {
+                                    found.push((k, (p, dir * apart, jump)));
+                                }
+                            }
+                        }
+                        (kept, found)
+                    })
+                    .collect();
+                for (kept, found) in found {
+                    pairs += kept;
+                    for (k, step) in found {
+                        steps[k].push((seed, step));
+                    }
+                }
+            }
+            println!("{kind:?} {stage:?}: {} steps 2 mm apart and {} 12 mm apart over {pairs} pairs", steps[0].len(), steps[1].len());
+            if pairs < LEAST || steps.iter().any(|s| !s.is_empty()) {
+                failures.push(format!("{kind:?} {stage:?}: {pairs} pairs, first steps {:?} {:?}", steps[0].first(), steps[1].first()));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }

@@ -7,7 +7,7 @@ mod thin;
 use glam::Vec3;
 pub use mesh::{generate, write_obj, Mesh, Timings, Vertex};
 use shape::{bury, Rng, Scree, Strata};
-pub use thin::thin_patches;
+pub use thin::{narrow_patches, thin_patches};
 
 /// WGSL for the relief below the mesh cell. `detail(position, normal, vertex_detail, bed_normal, footprint)` takes a
 /// fragment's world position, geometric normal and interpolated `Vertex::detail`, `Formation::bed_normal`, and the
