@@ -89,7 +89,8 @@ const LIP_COS: f32 = 0.5;
 const LIP_REACH: f32 = 1.0;
 // The field is exact to this depth inside the rock and reads no deeper: what is further off (a bed's cut, a block's, a
 // crack's wall) is not asked, and would step the field where it is left out. A crack's floor reads the rock below it,
-// and weathering lifts the deep rock by up to about a third of a metre, so this is that much past a crack's depth.
+// and this is past a crack's depth by much more than weathering lifts rock that deep, so a floor over held rock stays in
+// the rock.
 const DEEP: f32 = 1.2;
 // A block with no rock this near the surface is not broken out: its cut would only reach the surface through the rock
 // of its neighbours, leaving thin rock there.
@@ -375,8 +376,8 @@ impl Jointed {
         Face { normal: g, touch }
     }
 
-    // The rock before it cracks, and its bed.
-    fn solid(&self, p: Vec3, stage: Stage) -> (f32, usize) {
+    // The rock before it cracks, and its bed, asking for the cuts of blocks and beds out to `ask` metres off.
+    fn solid(&self, p: Vec3, stage: Stage, ask: f32) -> (f32, usize) {
         let mut d = self.stratified(p, stage);
         let layer = self.strata.layer_at(self.strata.coord(p)).0;
         if stage >= Stage::Structure {
@@ -399,9 +400,10 @@ impl Jointed {
                 let depth = self.facet_depth.min((top - bottom) / 3.0);
                 let beds = (bottom - bed).max(bed - self.strata.span(l + 1).1) / bed_slope;
                 let mut removed = f32::MAX;
-                // A block three over is always further off than DEEP.
-                for n in 0..25 {
-                    let cell = [own[0] + n % 5 - 2, own[1] + n / 5 - 2];
+                // A block k cells over lies at least k - 1 cells off.
+                let [r0, r1] = joint_slope.map(|slope| (1.0 + (ask + SEAM) * slope) as i32);
+                for cell in (-r0..=r0).flat_map(|a| (-r1..=r1).map(move |b| [a, b])) {
+                    let cell = [own[0] + cell[0], own[1] + cell[1]];
                     let outside = [0, 1]
                         .map(|j| {
                             let m = cell[j] as f32;
@@ -409,7 +411,7 @@ impl Jointed {
                         })
                         .into_iter()
                         .fold(beds, f32::max);
-                    if outside > DEEP {
+                    if outside > ask {
                         continue;
                     }
                     let ids = [l as i32, cell[0], cell[1]];
@@ -425,7 +427,7 @@ impl Jointed {
             };
             // A bed's cut ends at the top of the bed above, and every bed whose cut comes near is asked, so the field does
             // not depend on which bed p is in.
-            for l in self.beds_near(bed, bed_slope, DEEP) {
+            for l in self.beds_near(bed, bed_slope, ask) {
                 face(l);
             }
             d = d.max(-DEEP);
@@ -449,13 +451,13 @@ impl Jointed {
     // run along the surface, beneath it, it would leave a skin of rock over the gap. A crack along a joint ends at the
     // partings of its bed. Cracks open last, so the apron's debris raises their floors toward the ground rather than
     // closing their lips.
-    fn cut(&self, p: Vec3, stage: Stage) -> Cut {
-        let (mut d, layer) = self.solid(p, stage);
+    fn cut(&self, p: Vec3, stage: Stage, ask: f32) -> Cut {
+        let (mut d, layer) = self.solid(p, stage, ask);
         if stage < Stage::Structure {
             return Cut { d, layer, crack: 1.0 };
         }
         let mut surface: Option<Vec3> = None;
-        let width = |h: u32| CRACK_HALF + 0.3 * self.crack_gap * (0.5 + unit(h));
+        let width = |u: f32| CRACK_HALF + 0.3 * self.crack_gap * (0.5 + u);
         // A crack shallows toward the ground, so it cuts no block off from it.
         let ground = smoothstep(0.3, 1.2, p.y);
         let bed = self.strata.coord(p);
@@ -471,20 +473,22 @@ impl Jointed {
             }
             let surface = *surface.get_or_insert_with(|| gradient(&|q| self.mass(q), p, LIP_REACH));
             let depth = CRACK_DEPTH * ground * across(surface, normal, LIP_COS, LIP_COS);
-            let floor = self.solid(p - normal * at, stage).0 + depth;
+            let floor = self.solid(p - normal * at, stage, ask).0 + depth;
             open = open.max((gap - at.abs()).min(floor).min(bound));
         };
         let [bed_slope, j0, j1] = self.planes(p);
         let bed_slope = bed_slope.length().max(1e-3);
-        for l in self.beds_near(bed, bed_slope, DEEP) {
+        for l in self.beds_near(bed, bed_slope, ask) {
             let (bottom, top) = self.strata.span(l);
             let inside = (bed - bottom).min(top - bed) / bed_slope;
             for (j, slope) in [(0, j0), (1, j1)] {
                 let s = self.joint(p, l, j);
-                for k in [s.floor() - 1.0, s.floor(), s.floor() + 1.0, s.floor() + 2.0] {
+                // A wall further off than a crack's widest half and `ask` opens nothing the hold at DEEP keeps.
+                let reach = (width(1.0) + ask) * slope.length();
+                for k in ((s - reach).ceil() as i32..=(s + reach).floor() as i32).map(|k| k as f32) {
                     let h = hash(l as i32, k as i32, j as i32, self.nseed ^ 0x0be4);
                     if unit(h) < self.crack_persistence {
-                        wall(s - k, slope, width(h >> 3), inside);
+                        wall(s - k, slope, width(unit(h >> 3)), inside);
                         if l == layer {
                             nearest = nearest.min((s - k).abs() / slope.length());
                         }
@@ -510,11 +514,11 @@ fn across(g: Vec3, axis: Vec3, cos: f32, width: f32) -> f32 {
 
 impl Body for Jointed {
     fn carve(&self, p: Vec3, stage: Stage) -> f32 {
-        self.cut(p, stage).d
+        self.cut(p, stage, DEEP).d
     }
 
     fn surface(&self, p: Vec3, n: Vec3) -> Surface {
-        let cut = self.cut(p, Stage::Weathering);
+        let cut = self.cut(p, Stage::Weathering, DEEP);
         let soft = self.strata.softness(cut.layer);
         let mut c = self.strata.banded(p, cut.layer);
         let streak = perlin(Vec3::new(p.x * 2.5, p.y * 0.25, p.z * 2.5), self.nseed ^ 31);
@@ -549,5 +553,47 @@ impl Body for Jointed {
                 color: &|r| self.strata.random_color(r),
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rayon::prelude::*;
+
+    // The field asks for beds, blocks and crack walls only out to the depth it is held at. Asking out to four metres
+    // instead gives the same field, to the bit, at the structure and finished stages, at points through the rock and up
+    // to half a metre outside it: a part left out that could still matter would step the field there.
+    #[test]
+    fn jointed_fields_ignore_what_lies_past_their_hold() {
+        const DRAWS: u64 = 12_000;
+        const LEAST: usize = 5_000;
+        let mut failures = Vec::new();
+        for kind in [Kind::Butte, Kind::Cuesta, Kind::Tor] {
+            for stage in [Stage::Structure, Stage::Weathering] {
+                let (mut kept, mut differ) = (0, Vec::new());
+                for seed in 0..5u64 {
+                    let (mut r, nseed) = crate::stream(seed);
+                    let rock = Jointed::new(kind, seed, nseed, &mut r);
+                    let (reach, top) = rock.extent();
+                    let found: Vec<(Vec3, f32, f32)> = (0..DRAWS)
+                        .into_par_iter()
+                        .filter_map(|i| {
+                            let mut r = Rng((seed << 48) ^ i);
+                            let p = Vec3::new(r.range(-reach, reach), r.range(-0.5, top), r.range(-reach, reach));
+                            let v = rock.carve(p, stage);
+                            (v <= 0.5).then(|| (p, v, rock.cut(p, stage, 4.0).d))
+                        })
+                        .collect();
+                    kept += found.iter().filter(|f| f.1 > -DEEP).count();
+                    differ.extend(found.into_iter().filter(|f| f.1 != f.2).map(|f| (seed, f)));
+                }
+                println!("{kind:?} {stage:?}: {} points differ; {kept} lie above the hold", differ.len());
+                if kept < LEAST || !differ.is_empty() {
+                    failures.push(format!("{kind:?} {stage:?}: {kept} points, differing {:?}", &differ[..differ.len().min(5)]));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
     }
 }

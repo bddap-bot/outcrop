@@ -142,13 +142,16 @@ square to its sheet rather than a wedge thinner than a cell.
 A straight-flanked karst blade stands at its full height for 0.1 m either side of its line, and its flanks fall more
 steeply to keep its footprint, so its crest is not a knife edge the break above would take off.
 
-The field of butte, cuesta and tor has no jumps large enough to show as serrated walls or crack floors wherever the grid
-happened to sample them. Each bed's cut ends at the top of the bed above it, and every bed near a point is asked, so
-the field does not change where a point crosses into another bed. A bed's softness is eased across its partings, flutes
-follow the mass rather than each block, and a crack's depth follows the surface's direction averaged over a metre,
-which cannot change abruptly within a cell. The field is exact to 1.2 m inside the rock and held there below: the beds,
-blocks and cracks further off are not asked, and would make it jump where they are left out, under the crack floors
-that read it. A scree block is asked wherever it could change the field, so it never appears abruptly.
+The field of butte, cuesta and tor is built not to jump, since a jump shows as a serrated wall or crack floor wherever
+the grid happened to sample it. Each bed's cut ends at the top of the bed above it, and every bed near a point is
+asked, so the field does not jump where a point crosses into another bed. A bed's softness is eased across its
+partings, flutes follow the mass rather than each block, and a crack's depth follows the surface's direction averaged
+over a metre, which turns too slowly to jump within a cell. Below 1.2 m inside the rock the field is held at that
+depth, so it asks only for the beds, blocks and crack walls within 1.2 m of a point: a crack's floor reads the rock
+below it, and one left out that could still matter would make the floor jump. The test
+`jointed_fields_ignore_what_lies_past_their_hold` checks that asking out to 4 m instead gives the same field, to the
+bit, at points drawn through the rock and up to half a metre outside it, seeds 0 to 4, at least 5,000 per kind and
+stage. A scree block is asked wherever it could change the field.
 
 The test `jointed_fields_have_no_steps` draws, for seeds 0 to 4 at the structure and finished (weathering) stages, at
 least 200,000 points per kind and stage within 15 cm of the exposed surface (above the ground, scree included), and
@@ -206,7 +209,7 @@ outcrop = { git = "https://github.com/bddap-bot/outcrop", default-features = fal
 ## Speed
 
 Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the best of three runs on 16 threads of
-a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 48 to 65 through the run), so an
+a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 47 to 65 through the run), so an
 idle machine is faster than this. Every row here was measured in the same run:
 
 | kind | triangles | field | meshing | shading | total |

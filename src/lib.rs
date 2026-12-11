@@ -100,6 +100,12 @@ pub struct Formation {
     bounds: (Vec3, Vec3),
 }
 
+fn stream(seed: u64) -> (Rng, u32) {
+    let mut r = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ 0x5eed);
+    let nseed = r.next() as u32;
+    (r, nseed)
+}
+
 // Seeds of one kind step through this one entry at a time, so neighbouring entries are far apart.
 const PROPORTIONS: [f32; 7] = [1.0, 1.3, 0.8, 1.22, 0.72, 1.12, 0.86];
 // Room below the ground and above the rock.
@@ -111,8 +117,7 @@ impl Formation {
     }
 
     pub fn of_kind(kind: Kind, seed: u64) -> Self {
-        let mut r = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ 0x5eed);
-        let nseed = r.next() as u32;
+        let (mut r, nseed) = stream(seed);
         let body: Box<dyn Body> = match kind {
             Kind::Butte | Kind::Cuesta | Kind::Tor => Box::new(kinds::jointed::Jointed::new(kind, seed, nseed, &mut r)),
             Kind::Columns => Box::new(kinds::columns::Columns::new(seed, nseed, &mut r)),
