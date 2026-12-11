@@ -151,9 +151,8 @@ depth, so it asks only for the beds, blocks and crack walls within 1.2 m of a po
 below it, and one left out that could still matter would make the floor jump. The test
 `jointed_fields_ignore_what_lies_past_their_hold` checks that asking out to 4 m instead gives the same field, to the
 bit, at points drawn through the rock and just outside it (where the field is at most 0.5), seeds 0 to 4, with at
-least 5,000 per kind and stage above the hold. It guards butte and cuesta. In tor it found no point the hold acts on: over
-seeds 0 to 19, 200,000 draws per seed, the lowest a tor's field fell was -1.03, and asking only out to 1 m left every
-tor point the test draws unchanged too. A scree block is asked wherever it could change the field.
+least 5,000 per kind and stage above the hold. It guards butte and cuesta: none of the tor points it draws lies deep
+enough for the hold to act (the lowest is at -0.86). A scree block is asked wherever it could change the field.
 
 The test `jointed_fields_have_no_steps` draws, for seeds 0 to 4 at the structure and finished (weathering) stages, at
 least 200,000 points per kind and stage within 15 cm of the exposed surface (above the ground, scree included), and
