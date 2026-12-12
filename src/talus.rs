@@ -1,0 +1,358 @@
+use crate::noise::{fbm, hash, perlin, unit};
+use crate::shape::{hex_prism, rounded_box, smax, smin, smoothstep, Rng, GROUND};
+use glam::{Mat3, Vec2, Vec3};
+
+/// The shape a kind's rock breaks into when it falls.
+#[derive(Clone, Copy)]
+pub enum Lump {
+    /// Angular blocks, bounded by joints and partings.
+    Block,
+    /// Corestones, rounded before they were bared.
+    Boulder,
+    /// Lengths of cooling column, lying down.
+    Prism,
+}
+
+/// What a kind sheds: how high its talus banks against it, as a fraction of its height, how steeply in degrees, in what
+/// pieces, in how many sizes of them, each half the one before, and how much of the fine stuff between them is the
+/// plain's soil rather than the rock's own grit.
+#[derive(Clone, Copy)]
+pub struct Debris {
+    pub height: (f32, f32),
+    pub slope: (f32, f32),
+    pub lump: Lump,
+    pub sizes: usize,
+    pub soil: f32,
+}
+
+/// A cliff's talus: as steep as loose rock lies, banked a third to a half of the way up the cliff.
+pub const TALUS: Debris = Debris { height: (0.38, 0.5), slope: (32.0, 38.0), lump: Lump::Block, sizes: 3, soil: 0.15 };
+/// Rock that stands in its own bedrock rises from a low swell of weathered ground, with its broken pieces half sunk.
+pub const SWELL: Debris = Debris { height: (0.1, 0.18), slope: (12.0, 18.0), lump: Lump::Boulder, sizes: 2, soil: 0.4 };
+
+// The footprint grid's cell, and the heights its mask is taken at, as fractions of the talus's height.
+const CELL: f32 = 0.25;
+const LEVELS: [f32; 4] = [0.0, 0.33, 0.66, 1.0];
+// How far a piece's centre may stray from the middle of its cell, and the most its half extent reaches from its centre,
+// as fractions of the cell: a piece two cells over lies at least `1.5 - STRAY - REACH` cells off, less its noise.
+const STRAY: f32 = 0.35;
+const REACH: f32 = 0.5;
+const PIECE_NOISE: f32 = 0.03;
+// The coarsest pieces' cell, as a fraction of the formation's height, and its least and greatest; each finer size
+// halves it.
+const COARSEST: (f32, f32, f32) = (0.3, 1.4, 3.0);
+const LUMPS: f32 = 0.04;
+const LUMP_FREQ: f32 = 2.0;
+// How far the cone's height falls and rises around the foot, and how fast.
+const WANDER: f32 = 0.45;
+const WANDER_FREQ: f32 = 0.18;
+const PERLIN_SLOPE: f32 = 3.75;
+
+struct Footprint {
+    origin: Vec2,
+    n: usize,
+    /// Metres from each node to the nearest node under rock.
+    dist: Vec<f32>,
+}
+
+impl Footprint {
+    fn at(&self, q: Vec2) -> f32 {
+        let g = (q - self.origin) / CELL;
+        let last = (self.n - 1) as f32;
+        let c = g.clamp(Vec2::ZERO, Vec2::splat(last - 1e-3));
+        let outside = (g - c).length() * CELL;
+        let (i, j) = (c.x as usize, c.y as usize);
+        let (fx, fy) = (c.x - i as f32, c.y - j as f32);
+        let v = |a: usize, b: usize| self.dist[b * self.n + a];
+        let lo = v(i, j) + (v(i + 1, j) - v(i, j)) * fx;
+        let hi = v(i, j + 1) + (v(i + 1, j + 1) - v(i, j + 1)) * fx;
+        lo + (hi - lo) * fy + outside
+    }
+}
+
+struct Piece {
+    center: Vec3,
+    half: Vec3,
+    rot: Mat3,
+    color: Vec3,
+}
+
+/// The slope of fallen rock banked against a formation's foot: a cone at the angle of repose, its height a fraction of
+/// the formation's that wanders around the foot, of fine debris studded with half-buried pieces in the cliff's own
+/// colours, the biggest against the cliff and smaller further out.
+pub struct Talus {
+    footprint: Footprint,
+    nseed: u32,
+    lump: Lump,
+    sizes: usize,
+    height: f32,
+    slope: f32,
+    /// How far out the pieces lie, past the foot.
+    spread: f32,
+    coarsest: f32,
+    /// The most the slab's field grows per metre before it is scaled down to grow no faster than distance.
+    steepest: f32,
+    colors: Vec<Vec3>,
+    fines: Vec3,
+}
+
+impl Talus {
+    /// `rock` is the formation's mass, negative inside; `top` the highest it may reach and `reach` the furthest from
+    /// its axis; `color` the rock's colour at a point on it.
+    pub fn new(debris: Debris, r: &mut Rng, nseed: u32, reach: f32, top: f32, rock: impl Fn(Vec3) -> f32, color: impl Fn(Vec3) -> Vec3) -> Self {
+        assert!(debris.sizes > 0, "debris of no size");
+        let mut tallest = 0.0f32;
+        let coarse = 0.6;
+        let steps = (reach / coarse).ceil() as i32;
+        for i in -steps..=steps {
+            for k in -steps..=steps {
+                let mut y = top;
+                while y > tallest {
+                    if rock(Vec3::new(i as f32 * coarse, y, k as f32 * coarse)) < 0.0 {
+                        tallest = y;
+                    }
+                    y -= 0.25;
+                }
+            }
+        }
+        let height = tallest * r.range(debris.height.0, debris.height.1);
+        let slope = r.range(debris.slope.0, debris.slope.1).to_radians().tan();
+        let coarsest = (tallest * COARSEST.0).clamp(COARSEST.1, COARSEST.2);
+        let spread = (height / slope).max(tallest * 0.6);
+        let outer = reach + spread * 1.3 + coarsest + 1.0;
+        let n = (2.0 * outer / CELL).ceil() as usize + 1;
+        let origin = Vec2::splat(-outer);
+        let node = |i: usize, j: usize| origin + Vec2::new(i as f32, j as f32) * CELL;
+        let inside: Vec<bool> = (0..n * n)
+            .map(|idx| {
+                let q = node(idx % n, idx / n);
+                q.length() <= reach && LEVELS.iter().any(|l| rock(Vec3::new(q.x, 0.2 + l * (height - 0.2).max(0.0), q.y)) < 0.0)
+            })
+            .collect();
+        let dist = distance_transform(&inside, n).into_iter().map(|d| d.sqrt() * CELL).collect();
+        let footprint = Footprint { origin, n, dist };
+
+        let edge: Vec<Vec2> = (0..n * n)
+            .filter(|&idx| {
+                let (i, j) = (idx % n, idx / n);
+                inside[idx]
+                    && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(a, b): &(isize, isize)| {
+                        let (x, y) = (i as isize + a, j as isize + b);
+                        x >= 0 && y >= 0 && (x as usize) < n && (y as usize) < n && !inside[y as usize * n + x as usize]
+                    })
+            })
+            .map(|idx| node(idx % n, idx / n))
+            .collect();
+        let mut colors = Vec::new();
+        for _ in 0..48 {
+            if edge.is_empty() {
+                break;
+            }
+            let q = edge[r.below(edge.len() as u32) as usize];
+            let p = Vec3::new(q.x, r.range(0.3, tallest.max(0.4)), q.y);
+            if rock(p) < 0.3 {
+                colors.push(color(p));
+            }
+        }
+        if colors.is_empty() {
+            colors.push(GROUND);
+        }
+        let mean = colors.iter().sum::<Vec3>() / colors.len() as f32;
+        let fines = mean.lerp(GROUND, debris.soil) * 0.9;
+        // The footprint's distance is exact at its nodes and interpolated between them, which can steepen it to √2.
+        let wander = height * WANDER * 0.5 * PERLIN_SLOPE * WANDER_FREQ;
+        let steepest = (1.0 + (slope * std::f32::consts::SQRT_2 + wander).powi(2)).sqrt() + LUMPS * LUMP_FREQ * PERLIN_SLOPE;
+        Talus { footprint, nseed, lump: debris.lump, sizes: debris.sizes, height, slope, spread, coarsest, steepest, colors, fines }
+    }
+
+    pub fn reach(&self) -> f32 {
+        -self.footprint.origin.x
+    }
+
+    /// The least the field grows per metre away from it.
+    pub fn scale(&self) -> f32 {
+        1.0 / self.steepest
+    }
+
+    fn foot(&self, q: Vec2) -> f32 {
+        self.footprint.at(q)
+    }
+
+    // Where the steep cone meets the plain it eases out into a gentler toe, as fans of fine debris do.
+    fn surface(&self, q: Vec2) -> f32 {
+        let wander = 1.0 - WANDER * (0.5 + 0.5 * perlin(Vec3::new(q.x, 0.0, q.y) * WANDER_FREQ, self.nseed ^ 0x7a1));
+        let cone = self.height * wander - self.slope * self.foot(q);
+        smax(cone, 0.35 * cone, 0.25 * self.height)
+    }
+
+    fn slab(&self, p: Vec3) -> f32 {
+        let q = Vec2::new(p.x, p.z);
+        (p.y - self.surface(q) + LUMPS * fbm(p * LUMP_FREQ, 2, self.nseed ^ 0x7a3)) / self.steepest
+    }
+
+    // The piece of size `s` in cell `cell`, if one lies there: more of them near the foot for the big sizes, and the
+    // small ones further out.
+    fn piece(&self, s: usize, cell: [i32; 2]) -> Option<Piece> {
+        let size = self.coarsest / (1 << s) as f32;
+        let h = |k: u32| unit(hash(cell[0], cell[1], (s as i32) * 16 + k as i32, self.nseed ^ 0x7a15));
+        let at = Vec2::new(cell[0] as f32 + 0.5 + STRAY * (2.0 * h(0) - 1.0), cell[1] as f32 + 0.5 + STRAY * (2.0 * h(1) - 1.0)) * size;
+        let foot = self.foot(at);
+        // A piece lies against the rock, not in it: one dropped among standing rock would wedge between it.
+        if foot < size * 0.5 {
+            return None;
+        }
+        let t = foot / self.spread;
+        let density = match s {
+            0 => 0.8 * smoothstep(0.8, 0.1, t),
+            1 => 0.8 * smoothstep(1.1, 0.3, t),
+            _ => 0.75 * smoothstep(1.35, 0.5, t),
+        };
+        if h(2) >= density {
+            return None;
+        }
+        let across = size * (0.18 + 0.1 * h(3));
+        let half = match self.lump {
+            Lump::Block | Lump::Boulder => Vec3::new(across * (0.8 + 0.3 * h(4)), across * (0.45 + 0.35 * h(5)), across * (0.8 + 0.3 * h(6))),
+            Lump::Prism => Vec3::new(across * 0.55, across * (0.9 + 0.4 * h(4)), across * 0.55),
+        };
+        let yaw = h(7) * std::f32::consts::TAU;
+        let rot = match self.lump {
+            Lump::Prism => Mat3::from_euler(glam::EulerRot::YXZ, yaw, std::f32::consts::FRAC_PI_2 + 0.5 * (h(8) - 0.5), 0.0),
+            _ => Mat3::from_euler(glam::EulerRot::YXZ, yaw, 0.6 * (h(8) - 0.5), 0.6 * (h(9) - 0.5)),
+        };
+        let ground = self.surface(at).max(0.0);
+        let center = Vec3::new(at.x, ground - half.y * (0.2 + 0.5 * h(10)), at.y);
+        let color = self.colors[(h(11) * self.colors.len() as f32) as usize % self.colors.len()];
+        Some(Piece { center, half, rot, color })
+    }
+
+    fn distance(&self, piece: &Piece, p: Vec3, salt: u32) -> f32 {
+        let local = piece.rot.transpose() * (p - piece.center);
+        let shape = match self.lump {
+            Lump::Block => rounded_box(local, piece.half, piece.half.min_element() * 0.35),
+            Lump::Boulder => rounded_box(local, piece.half, piece.half.min_element() * 0.85),
+            Lump::Prism => hex_prism(local, piece.half.x, piece.half.y) - 0.02,
+        };
+        shape + PIECE_NOISE * perlin(p * 4.0, self.nseed.wrapping_add(salt))
+    }
+
+    // The nearest piece of size `s` and how far it is, exact within `bound` of it. A piece outside the nine cells around
+    // `p` lies at least `bound` off, so the field does not step where those cells change.
+    fn nearest(&self, s: usize, p: Vec3) -> (f32, Option<Piece>) {
+        let size = self.coarsest / (1 << s) as f32;
+        let bound = size * (1.5 - STRAY - REACH) - PIECE_NOISE;
+        // No piece rises above the cone's top, nor lies further out than where the sizes thin to nothing.
+        let above = p.y - (self.height + size * REACH) - PIECE_NOISE;
+        let beyond = (self.foot(Vec2::new(p.x, p.z)) - self.spread * 1.35 - size) / 1.5;
+        let floor = above.max(beyond);
+        if floor >= bound {
+            return (floor, None);
+        }
+        let own = [(p.x / size).floor() as i32, (p.z / size).floor() as i32];
+        let mut best = (bound, None);
+        for a in -1..=1 {
+            for b in -1..=1 {
+                let cell = [own[0] + a, own[1] + b];
+                if let Some(piece) = self.piece(s, cell) {
+                    let d = self.distance(&piece, p, hash(cell[0], cell[1], s as i32, 0x9e7) & 0xff);
+                    if d < best.0 {
+                        best = (d, Some(piece));
+                    }
+                }
+            }
+        }
+        (best.0.max(floor), best.1)
+    }
+
+    fn pieces(&self, p: Vec3) -> (f32, Option<Piece>) {
+        (0..self.sizes).map(|s| self.nearest(s, p)).fold((f32::MAX, None), |a, b| if b.0 < a.0 { b } else { a })
+    }
+
+    /// The rock's field `d` with the talus banked against it.
+    pub fn add(&self, d: f32, p: Vec3) -> f32 {
+        d.min(smin(self.slab(p), self.pieces(p).0, 0.04))
+    }
+
+    /// The colour at `p` where the talus, not the rock (whose field is `d`), is nearest, and whether it is a fallen
+    /// piece rather than the fine debris between.
+    pub fn color_at(&self, d: f32, p: Vec3) -> Option<(Vec3, bool)> {
+        let (piece_d, piece) = self.pieces(p);
+        let slab = self.slab(p);
+        if let Some(piece) = piece.filter(|_| piece_d < d && piece_d < slab) {
+            return Some((piece.color * (0.85 + 0.15 * perlin(p * 2.0, self.nseed ^ 9)), true));
+        }
+        (slab < d).then(|| (self.fines * (0.9 + 0.1 * perlin(p * 3.0, self.nseed ^ 13)), false))
+    }
+}
+
+// Squared distances, in cells, from every node of an n × n grid to the nearest node set in `inside` (Felzenszwalb and
+// Huttenlocher's two passes of lower envelopes of parabolas).
+fn distance_transform(inside: &[bool], n: usize) -> Vec<f32> {
+    const FAR: f64 = 1e12;
+    let mut g: Vec<f64> = inside.iter().map(|&i| if i { 0.0 } else { FAR }).collect();
+    let mut line = vec![0.0; n];
+    let mut out = vec![0.0; n];
+    for pass in 0..2 {
+        for a in 0..n {
+            let idx = |b: usize| if pass == 0 { b * n + a } else { a * n + b };
+            for (b, l) in line.iter_mut().enumerate() {
+                *l = g[idx(b)];
+            }
+            envelope(&line, &mut out);
+            for (b, o) in out.iter().enumerate() {
+                g[idx(b)] = *o;
+            }
+        }
+    }
+    g.into_iter().map(|v| v as f32).collect()
+}
+
+fn envelope(f: &[f64], d: &mut [f64]) {
+    let n = f.len();
+    let mut v = vec![0usize; n];
+    let mut z = vec![0.0f64; n + 1];
+    let mut k = 0;
+    z[0] = f64::MIN;
+    z[1] = f64::MAX;
+    let cross = |q: usize, p: usize| ((f[q] + (q * q) as f64) - (f[p] + (p * p) as f64)) / (2.0 * (q as f64 - p as f64));
+    for q in 1..n {
+        let mut s = cross(q, v[k]);
+        while s <= z[k] {
+            k -= 1;
+            s = cross(q, v[k]);
+        }
+        k += 1;
+        v[k] = q;
+        z[k] = s;
+        z[k + 1] = f64::MAX;
+    }
+    k = 0;
+    for (q, out) in d.iter_mut().enumerate() {
+        while z[k + 1] < q as f64 {
+            k += 1;
+        }
+        let dq = q as f64 - v[k] as f64;
+        *out = dq * dq + f[v[k]];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distance_transform_measures_to_the_nearest_set_node() {
+        let n = 9;
+        let mut inside = vec![false; n * n];
+        inside[4 * n + 4] = true;
+        inside[n + 7] = true;
+        let d = distance_transform(&inside, n);
+        for j in 0..n {
+            for i in 0..n {
+                let want =
+                    [(4, 4), (7, 1)].iter().map(|&(a, b)| (i as f32 - a as f32).powi(2) + (j as f32 - b as f32).powi(2)).fold(f32::MAX, f32::min);
+                assert_eq!(d[j * n + i], want, "node {i},{j}");
+            }
+        }
+    }
+}

@@ -1,6 +1,7 @@
 use crate::cover::{Coats, WATER};
 use crate::noise::{perlin, worley};
-use crate::shape::{apron, by_seed, ellipsoid, grain, smax, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata, TETRAHEDRON};
+use crate::shape::{by_seed, ellipsoid, grain, smax, smoothstep, warp, Rng, Strata, TETRAHEDRON};
+use crate::talus::{Debris, SWELL};
 use crate::{Body, Stage, Surface};
 use glam::{Mat3, Vec3};
 
@@ -109,7 +110,6 @@ impl Dome {
             let top = self.center.y + self.radii.y;
             let pits = smoothstep(0.55, 0.9, p.y / top) * smoothstep(0.45, 0.05, worley(p * 0.7, self.nseed ^ 71));
             d += 0.16 * pits + 0.012 * grain(p, self.nseed);
-            d = apron(d, p, 1.0);
         }
         (d * SLOPE, outer)
     }
@@ -152,20 +152,7 @@ impl Body for Dome {
         SLOPE * self.radii.min_element() / self.radii.max_element()
     }
 
-    fn scree(&self, r: &mut Rng, reach: f32) -> Scree {
-        let count = 8 + r.below(10);
-        Scree::scatter(
-            r,
-            self.nseed,
-            Scatter {
-                lump: Lump::Block,
-                count,
-                size: (0.2, 0.7),
-                spread: 2.0,
-                reach,
-                inside: &|p| self.mass(p) < 0.0,
-                color: &|r| self.base * r.range(0.8, 1.1),
-            },
-        )
+    fn debris(&self) -> Option<Debris> {
+        Some(SWELL)
     }
 }

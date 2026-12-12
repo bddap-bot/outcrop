@@ -1,6 +1,7 @@
 use crate::cover::{Coats, VARNISH};
 use crate::noise::{perlin, worley};
-use crate::shape::{apron, by_seed, grain, rounded_box, smax, smin, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata};
+use crate::shape::{by_seed, grain, rounded_box, smax, smin, smoothstep, warp, Rng, Strata};
+use crate::talus::{Debris, Lump, SWELL};
 use crate::{Body, Stage, Surface};
 use glam::{Mat3, Vec2, Vec3};
 
@@ -119,7 +120,6 @@ impl Body for Arch {
         }
         if stage >= Stage::Weathering {
             d += 0.02 * grain(p, self.nseed);
-            d = apron(d, p, 1.1);
         }
         d
     }
@@ -141,20 +141,7 @@ impl Body for Arch {
         (self.half.x + 2.7 + WARP + 1.5, self.half.y * 2.0 + WARP)
     }
 
-    fn scree(&self, r: &mut Rng, reach: f32) -> Scree {
-        let count = 6 + r.below(8);
-        Scree::scatter(
-            r,
-            self.nseed,
-            Scatter {
-                lump: Lump::Block,
-                count,
-                size: (0.12, 0.4),
-                spread: 1.5,
-                reach,
-                inside: &|p| self.mass(p) < 0.0,
-                color: &|r| self.strata.random_color(r),
-            },
-        )
+    fn debris(&self) -> Option<Debris> {
+        Some(Debris { lump: Lump::Block, ..SWELL })
     }
 }

@@ -1,6 +1,7 @@
 use crate::cover::{Coats, VARNISH, WATER};
 use crate::noise::{hash, perlin, unit, voronoi, Cell};
-use crate::shape::{apron, by_seed, grain, sink, smoothstep, xz, Lump, Rng, Scatter, Scree, Strata};
+use crate::shape::{by_seed, grain, sink, smoothstep, xz, Rng, Strata};
+use crate::talus::{Debris, Lump, TALUS};
 use crate::{Body, Stage, Surface};
 use glam::{Vec2, Vec3};
 
@@ -141,12 +142,9 @@ impl Body for Columns {
         if stage < Stage::Strata {
             return (p.y - sink(self.hull(xz(p)))) * self.scale(stage);
         }
-        let (mut d, c) = self.solid(p, stage);
-        // Where neither this cell nor the one across its nearest edge holds a column there is no rock to bank talus
-        // against, and an apron there would spread a slab under the whole plain.
-        if stage >= Stage::Weathering && (c.top >= 0.0 || c.neighbour_top >= 0.0) {
-            d += 0.01 * grain(p, self.nseed);
-            d = apron(d, p, 0.5);
+        let d = self.solid(p, stage).0;
+        if stage >= Stage::Weathering {
+            return d + 0.01 * grain(p, self.nseed);
         }
         d
     }
@@ -193,20 +191,7 @@ impl Body for Columns {
         }
     }
 
-    fn scree(&self, r: &mut Rng, reach: f32) -> Scree {
-        let count = 14 + r.below(14);
-        Scree::scatter(
-            r,
-            self.nseed,
-            Scatter {
-                lump: Lump::Prism,
-                count,
-                size: (self.width * 0.38, self.width * 0.5),
-                spread: 2.2,
-                reach,
-                inside: &|p| p.y < self.hull(xz(p)),
-                color: &|r| self.base * r.range(0.8, 1.2),
-            },
-        )
+    fn debris(&self) -> Option<Debris> {
+        Some(Debris { lump: Lump::Prism, ..TALUS })
     }
 }

@@ -1,5 +1,5 @@
 use crate::noise::{fbm, perlin};
-use glam::{Mat3, Vec2, Vec3};
+use glam::{Vec2, Vec3};
 
 pub struct Rng(pub u64);
 
@@ -190,10 +190,6 @@ impl Strata {
         }
     }
 
-    pub fn random_color(&self, r: &mut Rng) -> Vec3 {
-        self.layers[r.below(self.layers.len() as u32) as usize].color
-    }
-
     pub fn banded(&self, p: Vec3, layer: usize) -> Vec3 {
         self.layers[layer].color * self.mottle(p) * (1.0 - 0.05 * (self.coord(p) * 35.0).sin().abs())
     }
@@ -208,104 +204,6 @@ impl Strata {
     }
 }
 
-#[derive(Clone, Copy)]
-pub enum Lump {
-    Block,
-    Prism,
-}
-
-struct Piece {
-    center: Vec3,
-    half: Vec3,
-    rot: Mat3,
-    color: Vec3,
-}
-
-pub struct Scree {
-    lump: Lump,
-    nseed: u32,
-    pieces: Vec<Piece>,
-}
-
-pub struct Scatter<'a> {
-    pub lump: Lump,
-    pub count: u32,
-    pub size: (f32, f32),
-    pub spread: f32,
-    pub reach: f32,
-    pub inside: &'a dyn Fn(Vec3) -> bool,
-    pub color: &'a dyn Fn(&mut Rng) -> Vec3,
-}
-
-impl Scree {
-    pub fn none() -> Self {
-        Scree { lump: Lump::Block, nseed: 0, pieces: Vec::new() }
-    }
-
-    /// Pieces lie where they would have fallen: just outside the rock, found by walking in along a ray from `reach`.
-    pub fn scatter(r: &mut Rng, nseed: u32, s: Scatter) -> Self {
-        let mut pieces = Vec::new();
-        for _ in 0..s.count {
-            let a = r.angle();
-            let dir = Vec3::new(a.cos(), 0.0, a.sin());
-            let mut t = s.reach;
-            while t > 0.0 && !(s.inside)(dir * t + Vec3::Y * 0.4) {
-                t -= 0.1;
-            }
-            let size = r.range(s.size.0, s.size.1);
-            let (half, rot, low) = match s.lump {
-                Lump::Block => {
-                    let half = Vec3::new(size * r.range(0.7, 1.3), size * r.range(0.4, 0.9), size * r.range(0.7, 1.3));
-                    (half, Mat3::from_euler(glam::EulerRot::XYZ, r.range(-0.4, 0.4), r.angle(), r.range(-0.4, 0.4)), half.y * 0.4)
-                }
-                Lump::Prism => {
-                    let half = Vec3::new(size, size * r.range(0.8, 2.2), size);
-                    (half, Mat3::from_euler(glam::EulerRot::YXZ, r.angle(), std::f32::consts::FRAC_PI_2 + r.range(-0.25, 0.25), 0.0), size * 0.7)
-                }
-            };
-            pieces.push(Piece { center: dir * (t + r.range(0.1, s.spread)) + Vec3::Y * low, half, rot, color: (s.color)(r) });
-        }
-        Scree { lump: s.lump, nseed, pieces }
-    }
-
-    pub fn reach(&self) -> f32 {
-        self.pieces.iter().map(|p| xz(p.center).length() + p.half.max_element() * 2.0).fold(0.0, f32::max)
-    }
-
-    // The nearest piece that comes within `reach` of `p`. A piece is passed over only where it could not come that
-    // near, so the field never jumps where one starts to count.
-    fn nearest(&self, p: Vec3, reach: f32) -> Option<(f32, &Piece)> {
-        let mut best: Option<(f32, &Piece)> = None;
-        for (i, piece) in self.pieces.iter().enumerate() {
-            let rel = p - piece.center;
-            // A box lies within its half extent of its centre and a hexagonal prism within 1.155 times it (its corners
-            // against its apothem); the noise moves either by under 0.05.
-            if rel.length() - piece.half.length() * 1.16 - 0.05 > reach.min(best.map_or(f32::MAX, |b| b.0)) {
-                continue;
-            }
-            let local = piece.rot.transpose() * rel;
-            let shape = match self.lump {
-                Lump::Block => rounded_box(local, piece.half, piece.half.min_element() * 0.45),
-                Lump::Prism => hex_prism(local, piece.half.x - 0.03, piece.half.y - 0.03) - 0.03,
-            };
-            let d = shape + 0.04 * perlin(p * 5.0, self.nseed.wrapping_add(i as u32));
-            if best.is_none_or(|(b, _)| d < b) {
-                best = Some((d, piece));
-            }
-        }
-        best
-    }
-
-    pub fn add(&self, d: f32, p: Vec3) -> f32 {
-        self.nearest(p, d + 0.03).map_or(d, |(distance, _)| smin(d, distance, 0.03))
-    }
-
-    pub fn color_at(&self, d: f32, p: Vec3) -> Option<Vec3> {
-        let (distance, piece) = self.nearest(p, d)?;
-        (distance < d).then(|| piece.color * (0.85 + 0.15 * perlin(p * 2.0, self.nseed ^ 9)))
-    }
-}
-
 pub const GROUND: Vec3 = Vec3::new(0.55, 0.47, 0.37);
 
 pub const TETRAHEDRON: [Vec3; 4] = [Vec3::new(1.0, -1.0, -1.0), Vec3::new(-1.0, -1.0, 1.0), Vec3::new(-1.0, 1.0, -1.0), Vec3::new(1.0, 1.0, 1.0)];
@@ -313,11 +211,6 @@ pub const TETRAHEDRON: [Vec3; 4] = [Vec3::new(1.0, -1.0, -1.0), Vec3::new(-1.0, 
 pub fn warp(p: Vec3, freq: f32, seed: u32) -> Vec3 {
     let q = p * freq;
     Vec3::new(fbm(q, 2, seed ^ 11), fbm(q, 2, seed ^ 23), fbm(q, 2, seed ^ 37))
-}
-
-pub fn apron(d: f32, p: Vec3, k: f32) -> f32 {
-    let ground = p.y + k * 0.25 + 0.06 + 0.04 * fbm(p * Vec3::new(0.6, 0.0, 0.6), 2, 3);
-    smin(d, ground, k).max(d - k * 2.0)
 }
 
 pub fn ground_tint(c: Vec3, p: Vec3) -> Vec3 {

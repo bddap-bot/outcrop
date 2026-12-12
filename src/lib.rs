@@ -3,13 +3,15 @@ mod kinds;
 mod mesh;
 mod noise;
 mod shape;
+mod talus;
 mod thin;
 
 use cover::{Coats, Cover, Exposure};
 pub use cover::{Layer, Layers, NO_VEIN};
 use glam::Vec3;
 pub use mesh::{generate, squeeze, write_obj, Mesh, Squeeze, Timings, Vertex};
-use shape::{bury, Rng, Scree, Strata};
+use shape::{bury, Rng, Strata};
+use talus::{Debris, Talus};
 pub use thin::{narrow_patches, thin_patches};
 
 /// WGSL for what lies below the mesh cell. `detail(position, normal, vertex_detail, bed_normal, footprint)` takes a
@@ -90,7 +92,8 @@ trait Body: Send + Sync {
     fn strata(&self) -> Option<&Strata>;
     /// How far the rock reaches from the vertical axis, and how high.
     fn extent(&self) -> (f32, f32);
-    fn scree(&self, r: &mut Rng, reach: f32) -> Scree;
+    /// What it sheds at its foot; nothing for rock that stands in its own bedrock with no cliff to fall from.
+    fn debris(&self) -> Option<Debris>;
     /// The least the field grows per metre away from the rock. Under 1 for kinds that scale a steep field down: there
     /// it is the growth above level rock, while steep walls still grow at about 1.
     fn scale(&self, _: Stage) -> f32 {
@@ -105,7 +108,7 @@ pub struct Formation {
     /// How much taller than its kind's own proportions the rock stands. Only the height scales, so what is vertical
     /// (joints, columns, cliff faces) stays vertical.
     proportion: f32,
-    scree: Scree,
+    talus: Option<Talus>,
     bounds: (Vec3, Vec3),
     cover: Cover,
 }
@@ -120,8 +123,13 @@ fn stream(seed: u64) -> (Rng, u32) {
 const PROPORTIONS: [f32; 7] = [1.0, 1.3, 0.8, 1.22, 0.72, 1.12, 0.86];
 // How fresh a fallen block's faces are: it broke off lately, but has lain a while.
 const FALLEN: f32 = 0.7;
+// The fine debris between them is turned over by every fall and every storm.
+const FINES: f32 = 0.4;
 // Room below the ground and above the rock.
 const PAD: f32 = 0.6;
+// The talus widens the bounds by whole steps of this, which the default cell and the tests' cell divide, so the grid's nodes fall on
+// the rock where they would without it: rock the grid only just holds is held or lost by where its nodes fall.
+const LATTICE: f32 = 0.3;
 
 impl Formation {
     pub fn new(seed: u64) -> Self {
@@ -140,11 +148,16 @@ impl Formation {
         };
         let proportion = shape::by_seed(seed, &PROPORTIONS);
         let (reach, top) = body.extent();
-        let scree = body.scree(&mut r, reach);
-        let reach = reach.max(scree.reach()) + PAD;
+        let unstretched = |p: Vec3| Vec3::new(p.x, p.y / proportion, p.z);
+        let talus = body.debris().map(|debris| {
+            let rock = |p: Vec3| body.carve(unstretched(p), Stage::Mass);
+            Talus::new(debris, &mut r, nseed, reach, top * proportion, rock, |p| body.surface(unstretched(p)).color)
+        });
+        let beyond = talus.as_ref().map_or(0.0, |t| (t.reach() - reach).max(0.0));
+        let reach = reach + PAD + (beyond / LATTICE).ceil() * LATTICE;
         let bounds = (Vec3::new(-reach, -PAD, -reach), Vec3::new(reach, top * proportion + PAD, reach));
         let cover = Cover::new(body.coats(), seed, bounds.0, Vec3::new(reach, top * proportion, reach));
-        Formation { seed, kind, body, proportion, scree, bounds, cover }
+        Formation { seed, kind, body, proportion, talus, bounds, cover }
     }
 
     /// The same rock carrying only `layers` (all of them unless set).
@@ -169,11 +182,12 @@ impl Formation {
     /// Negative inside the rock, positive outside, growing by between `scale` and 1 per metre away from it.
     pub fn eval(&self, p: Vec3, stage: Stage) -> f32 {
         let d = self.carve(p, stage);
-        bury(if stage >= Stage::Weathering { self.scree.add(d, p) } else { d }, p)
+        bury(self.talus.as_ref().filter(|_| stage >= Stage::Weathering).map_or(d, |t| t.add(d, p)), p)
     }
 
     pub fn scale(&self, stage: Stage) -> f32 {
-        self.body.scale(stage) * self.proportion.min(1.0 / self.proportion)
+        let rock = self.body.scale(stage) * self.proportion.min(1.0 / self.proportion);
+        self.talus.as_ref().filter(|_| stage >= Stage::Weathering).map_or(rock, |t| rock.min(t.scale()))
     }
 
     pub fn bounds(&self) -> (Vec3, Vec3) {
@@ -200,14 +214,21 @@ impl Formation {
 
     fn surface(&self, p: Vec3, n: Vec3, e: &Exposure) -> (Surface, [f32; 4]) {
         let mut s = self.body.surface(self.unstretched(p));
-        let fallen = self.scree.color_at(self.carve(p, Stage::Weathering), p);
-        if let Some(c) = fallen {
+        let fallen = self.talus.as_ref().and_then(|t| t.color_at(self.carve(p, Stage::Weathering), p));
+        if let Some((c, piece)) = fallen {
             s.color = c;
-            s.fresh = FALLEN;
+            s.fresh = if piece { FALLEN } else { FINES };
+            if !piece {
+                (s.lamination, s.grain, s.cracks) = (0.0, 1.0, 0.0);
+            }
         }
         let (color, mut cover) = self.cover.apply(s.color, s.fresh, p, n, e);
-        if fallen.is_some() {
+        if let Some((_, piece)) = fallen {
             cover[3] = NO_VEIN;
+            if !piece {
+                // Loose debris is the dust, and is turned over too often to grow moss.
+                (cover[0], cover[2]) = (-1.0, -1.0);
+            }
         }
         s.color = shape::ground_tint(color, p);
         (s, cover)

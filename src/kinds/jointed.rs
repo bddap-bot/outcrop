@@ -1,6 +1,7 @@
 use crate::cover::{Coats, VARNISH, WATER};
 use crate::noise::{hash, perlin, ridged, unit};
-use crate::shape::{apron, by_seed, grain, rounded_box, smin, smoothstep, warp, Lump, Rng, Scatter, Scree, Strata, TETRAHEDRON};
+use crate::shape::{by_seed, grain, rounded_box, smin, smoothstep, warp, Rng, Strata, TETRAHEDRON};
+use crate::talus::{Debris, SWELL, TALUS};
 use crate::{Body, Kind, Stage, Surface};
 use glam::{Mat3, Vec3};
 use std::cell::RefCell;
@@ -74,8 +75,6 @@ pub struct Jointed {
     crack_gap: f32,
     crack_persistence: f32,
     flute_amp: f32,
-    apron_k: f32,
-    scree_count: (u32, u32),
     coats: Coats,
     /// Granite has no beds to show, only the cuts that shaped it.
     bedded: bool,
@@ -250,14 +249,12 @@ impl Jointed {
                 Kind::Cuesta => 0.0,
                 _ => 0.1,
             },
-            apron_k: if kind == Kind::Tor { 0.6 } else { 1.4 },
             coats: match kind {
                 Kind::Tor => {
                     Coats { dust: 0.45, spalls: 1.0, lichen: 1.4, moss: 0.9, streaks: 1.2, stain: WATER, veins: 1.0, vein_width: (0.01, 0.045) }
                 }
                 _ => Coats { dust: 1.0, spalls: 0.7, lichen: 0.45, moss: 0.25, streaks: 0.9, stain: VARNISH, veins: 0.35, vein_width: (0.006, 0.02) },
             },
-            scree_count: if kind == Kind::Tor { (10, 10) } else { (25, 25) },
             bedded: kind != Kind::Tor,
         }
     }
@@ -451,7 +448,6 @@ impl Jointed {
             d += self.flute_amp * flute * smoothstep(0.3, 1.5, p.y) * upright;
             d += GRAIN * (0.6 + 0.8 * soft) * grain(p, self.nseed);
             d += 0.12 * soft * smoothstep(0.35, 0.7, perlin(p * 1.7, self.nseed ^ 1234));
-            d = apron(d, p, self.apron_k);
         }
         (d, layer)
     }
@@ -548,26 +544,13 @@ impl Body for Jointed {
     }
 
     fn extent(&self) -> (f32, f32) {
-        let pad = self.apron_k * 1.6 + 0.5;
+        let pad = 1.0;
         let reach = self.blobs.iter().map(|b| (b.center * Vec3::new(1.0, 0.0, 1.0)).length() + b.half.length()).fold(0.0, f32::max);
         (reach + pad, self.blobs.iter().map(|b| b.center.y + b.half.length()).fold(0.0, f32::max))
     }
 
-    fn scree(&self, r: &mut Rng, reach: f32) -> Scree {
-        let count = self.scree_count.0 + r.below(self.scree_count.1);
-        Scree::scatter(
-            r,
-            self.nseed,
-            Scatter {
-                lump: Lump::Block,
-                count,
-                size: (0.12, 0.55),
-                spread: 1.8 + self.apron_k * 0.5,
-                reach,
-                inside: &|p| self.mass(p) < 0.0,
-                color: &|r| self.strata.random_color(r),
-            },
-        )
+    fn debris(&self) -> Option<Debris> {
+        Some(if self.bedded { TALUS } else { SWELL })
     }
 }
 

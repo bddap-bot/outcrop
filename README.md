@@ -80,13 +80,38 @@ formed. What a stage does depends on the kind:
 3. Structure. What breaks the rock up: joints for butte, cuesta and tor, snapped-off heights for
    columns, fluting and gullies for hoodoos, blades and clefts for karst, cavities for an arch, joints
    cutting down through a dome.
-4. Weathering. Grain, and for most kinds a talus apron (the fan of debris at the foot) and fallen
-   pieces; pits where water stands on a dome. Then colour, and what lies on the rock (see [Materials](#materials)).
+4. Weathering. Grain, and for every kind but karst the debris banked against its foot (see [Talus](#talus)); pits
+   where water stands on a dome. Then colour, and what lies on the rock (see [Materials](#materials)).
 
 The field is sampled on a coarse grid, then at full resolution only near the surface. Dual
 contouring, a meshing method, turns the samples into triangles (see [Crisp edges](#crisp-edges)). Normals come from the
 field's gradient, ambient occlusion from the field itself, and colour from what the rock is made of at each vertex.
 Pieces that end up touching nothing are removed: rock does not float.
+
+## Talus
+
+Rock that stands above a plain stands on what has fallen from it. Every kind but karst has a slope of debris banked
+against its foot, as part of its own field. Under butte, cuesta, columns and hoodoos it is talus at the angle of
+repose (32° to 38°), banked a seeded third to a half of the way up the rock (hoodoos a little less). Tor, dome and
+arch stand in their own bedrock, so they rise from a low swell of weathered ground instead: a tenth to a fifth of
+their height, at 12° to 18°. The slope's height is measured from the rock's footprint (the distance from each point
+of the ground to the rock's mass, at the heights the slope reaches); it rises and falls around the foot, and where it
+meets the plain it eases out into a gentler toe.
+
+The slope is fine debris in the colours of the cliff above it, studded with fallen pieces in two or three sizes, each
+half the one before: the biggest lie against the foot, and further out there are fewer pieces and only the smaller
+ones. Each piece is sunk a fifth to seven tenths of its height, takes the colour of a point on the rock it fell from,
+and has the shape that rock breaks into: angular blocks from bedded rock, rounded corestones from granite, lengths of
+column lying on their sides. Karst stands in its bedrock with nothing fallen.
+
+![a butte on its talus beside a real one, and a tor in its swell of ground beside a real one](docs/talus.jpg)
+
+Left, butte seed 1 and tor seed 1 from the default camera. Right,
+[West Mitten Butte, Monument Valley](https://commons.wikimedia.org/wiki/File:West_Mitten_Butte,_Monument_Valley,_Arizona.jpg)
+by Christian David, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), and
+[Haytor, Dartmoor](https://commons.wikimedia.org/wiki/File:Haytor,_May_2011_2.jpg) by Nilfanion,
+[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), each cropped to the renders' shape
+(`docs/butte-photo.jpg`, `docs/tor-ground-photo.jpg`; every photograph here is listed in `docs/CREDITS.md`).
 
 ## Crisp edges
 
@@ -152,10 +177,11 @@ below it, and one left out that could still matter would make the floor jump. Th
 `jointed_fields_ignore_what_lies_past_their_hold` checks that asking out to 4 m instead gives the same field, to the
 bit, at points drawn through the rock and just outside it (where the field is at most 0.5), seeds 0 to 4, with at
 least 5,000 per kind and stage above the hold. It guards butte and cuesta: none of the tor points it draws lies deep
-enough for the hold to act (the lowest is at -0.86). A scree block is asked wherever it could change the field.
+enough for the hold to act (the lowest is at -0.86). A point asks for the talus's pieces only in the nine cells of their grid around it, and the field there is never more
+than the least distance a piece in any other cell could lie at, so it does not step where those cells change.
 
 The test `jointed_fields_have_no_steps` draws, for seeds 0 to 4 at the structure and finished (weathering) stages, at
-least 200,000 points per kind and stage within 15 cm of the exposed surface (above the ground, scree included), and
+least 200,000 points per kind and stage within 15 cm of the exposed surface (above the ground, talus included), and
 finds none whose field differs by more than 2 cm from a point 2 mm away, or by more than 6 cm from one 12 mm (a fifth
 of a cell) away. Being a sample, it bounds how often a step can occur rather than proving there is none.
 
@@ -233,10 +259,9 @@ cargo run --release -- bench --seed 7 --voxel 0.15
 arguments lists every option. `docs/render.sh` regenerates the pictures on this page but `camera.jpg` and `edges.jpg`.
 
 The default shot is a person's: the eye 1.7 m above the ground, 1.2 formation heights out from the near side
-of the rock and its scree (further when the formation would not fit the frame), looking at 45% of its height.
+of the rock and its talus (further when the formation would not fit the frame), looking at 45% of its height.
 `--az` walks around it, `--zoom` scales the default camera's distance from that near side, and `--eye` with
-`--look` place the camera anywhere. The sky deepens overhead and pales and warms toward the horizon and the sun,
-and distant rock and ground fade into it.
+`--look` place the camera anywhere. The sky deepens overhead and pales toward the horizon.
 
 ![a tor from slightly above and further back, the same tor from standing height, and a real tor](docs/camera.jpg)
 

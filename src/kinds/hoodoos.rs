@@ -1,6 +1,7 @@
 use crate::cover::{Coats, VARNISH};
 use crate::noise::{perlin, ridged};
-use crate::shape::{apron, by_seed, ellipsoid, grain, smax, smin, smoothstep, xz, Lump, Rng, Scatter, Scree, Strata};
+use crate::shape::{by_seed, ellipsoid, grain, smax, smin, smoothstep, xz, Rng, Strata};
+use crate::talus::{Debris, TALUS};
 use crate::{Body, Stage, Surface};
 use glam::{Vec2, Vec3};
 
@@ -169,7 +170,6 @@ impl Body for Hoodoos {
         let mut d = self.mass(p, stage);
         if stage >= Stage::Weathering {
             d += 0.035 * grain(p, self.nseed);
-            d = apron(d, p, 1.5);
         }
         d
     }
@@ -205,20 +205,7 @@ impl Body for Hoodoos {
         SLOPE
     }
 
-    fn scree(&self, r: &mut Rng, reach: f32) -> Scree {
-        let count = 10 + r.below(14);
-        Scree::scatter(
-            r,
-            self.nseed,
-            Scatter {
-                lump: Lump::Block,
-                count,
-                size: (0.1, 0.32),
-                spread: 2.5,
-                reach,
-                inside: &|p| self.mass(p, Stage::Mass) < 0.0,
-                color: &|r| self.strata.random_color(r),
-            },
-        )
+    fn debris(&self) -> Option<Debris> {
+        Some(Debris { height: (0.3, 0.42), ..TALUS })
     }
 }

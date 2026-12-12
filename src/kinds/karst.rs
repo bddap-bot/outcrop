@@ -1,6 +1,7 @@
 use crate::cover::{Coats, WATER};
 use crate::noise::{hash, perlin, ridged, unit};
-use crate::shape::{by_seed, grain, sink, smoothstep, xz, Rng, Scree, Strata};
+use crate::shape::{by_seed, grain, sink, smoothstep, xz, Rng, Strata};
+use crate::talus::Debris;
 use crate::{Body, Stage, Surface};
 use glam::{Vec2, Vec3};
 
@@ -171,7 +172,7 @@ impl Body for Karst {
         }
     }
 
-    fn scree(&self, _: &mut Rng, _: f32) -> Scree {
-        Scree::none()
+    fn debris(&self) -> Option<Debris> {
+        None
     }
 }
