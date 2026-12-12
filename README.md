@@ -9,7 +9,7 @@ normals, colour and ambient occlusion, plus the parameters a shader needs to dra
 ## Kinds
 
 A seed picks one of eight kinds, or you name one with `--kind`. Each has its own way of forming, and each comes in
-three forms (a dome, for example, as a whaleback, a round bornhardt or a low rounded knob), five palettes and seven proportions
+three forms (a dome, for example, as a whaleback, a round bornhardt or a rounded knob), five palettes and seven proportions
 (see [Variety](#variety)).
 
 ### columns
@@ -35,9 +35,9 @@ stepped tower under its cap.
 
 ![hoodoos](docs/hoodoos.jpg)
 
-![a row of hoodoos beside real ones](docs/spires.jpg)
+![hoodoos beside real ones](docs/spires.jpg)
 
-Left, hoodoos seed 4 from standing height. Right,
+Left, hoodoos seed 4, two fins with the back one lower, from standing height. Right,
 [backlit hoodoos in Bryce Canyon, Utah](https://commons.wikimedia.org/wiki/File:Backlit_hoodoos_-_Bryce_Canyon,_Utah_(26270818442).jpg)
 by Jon Gudorf Photography, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/), cropped
 (`docs/hoodoos-photo.jpg`).
@@ -61,8 +61,8 @@ Granite that swelled as the rock above it wore away and shed curved sheets paral
 A dome is wider than it is tall, and its skin is sixteen sheets, each 10 to 15 cm thick. How many have come off
 follows broad lobes, fewer on the crown than down the flanks, so an outer sheet mostly ends upslope of the one beneath
 it, its broken edge facing down the slope like a slate's; where each sheet ends wanders on its own, so they break into
-separate pieces whose edges step in low arcs over the dome. Left to right: a whaleback, a round bornhardt and a low
-rounded knob.
+separate pieces whose edges step in low arcs over the dome. Left to right: a whaleback, a round bornhardt and a
+narrower rounded knob.
 
 ![whaleback, bornhardt and knob](docs/dome.jpg)
 
