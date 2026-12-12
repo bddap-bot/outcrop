@@ -1,4 +1,3 @@
-use crate::mesh::Side;
 use crate::Mesh;
 use glam::{IVec3, Vec3};
 use rayon::prelude::*;
@@ -13,17 +12,6 @@ const MIN_PATCH_CELLS: f32 = 4.0;
 /// one; so is a wedge sharper than about 45° beyond its apex at vertices about a cell apart, since the normal from either
 /// face of a right-angled edge runs along the other face and never meets it.
 pub fn thin_patches(mesh: &Mesh, cell: f32) -> Vec<f32> {
-    patches(mesh, cell, Side::Rock, cell)
-}
-
-/// Air narrower than two cells: each patch of the surface at least four cells² in area whose outward normal meets the
-/// mesh again within two cells, returned as its area in m². A crack or a contact between blocks that narrows below two
-/// cells is one, and so is a re-entrant corner sharper than about 60°; a right-angled one is not.
-pub fn narrow_patches(mesh: &Mesh, cell: f32) -> Vec<f32> {
-    patches(mesh, cell, Side::Air, 2.0 * cell)
-}
-
-fn patches(mesh: &Mesh, cell: f32, side: Side, reach: f32) -> Vec<f32> {
     let (pos, tris) = welded(mesh);
     let mut normal = vec![Vec3::ZERO; pos.len()];
     for t in &tris {
@@ -53,18 +41,15 @@ fn patches(mesh: &Mesh, cell: f32, side: Side, reach: f32) -> Vec<f32> {
             if pos[i].y < ABOVE_GROUND || n == Vec3::ZERO {
                 return false;
             }
-            let dir = match side {
-                Side::Rock => -n,
-                Side::Air => n,
-            };
+            let dir = -n;
             let from = pos[i] + dir * (0.03 * cell);
-            let (lo, hi) = (key(from.min(from + dir * reach)), key(from.max(from + dir * reach)));
+            let (lo, hi) = (key(from.min(from + dir * cell)), key(from.max(from + dir * cell)));
             (lo.x..=hi.x).any(|x| {
                 (lo.y..=hi.y).any(|y| {
                     (lo.z..=hi.z).any(|z| {
                         buckets.get(&IVec3::new(x, y, z)).is_some_and(|ts| {
                             ts.iter().any(|&t| {
-                                !tris[t].contains(&(i as u32)) && hit(tris[t].map(|k| pos[k as usize]), from, dir).is_some_and(|d| d < reach)
+                                !tris[t].contains(&(i as u32)) && hit(tris[t].map(|k| pos[k as usize]), from, dir).is_some_and(|d| d < cell)
                             })
                         })
                     })

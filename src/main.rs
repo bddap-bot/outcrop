@@ -1,7 +1,5 @@
 use glam::{Mat4, Vec3};
-use outcrop::{
-    generate, narrow_patches, squeeze, thin_patches, write_obj, Formation, Kind, Layer, Layers, Mesh, Stage, Vertex, GROUND_COLOR, NO_VEIN,
-};
+use outcrop::{generate, write_obj, Formation, Kind, Layer, Layers, Mesh, Stage, Vertex, GROUND_COLOR, NO_VEIN};
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 
@@ -42,7 +40,6 @@ struct Renderer {
     depth_view: wgpu::TextureView,
     resolve: wgpu::Texture,
     resolve_view: wgpu::TextureView,
-    timestamps: Option<(wgpu::QuerySet, wgpu::Buffer, wgpu::Buffer)>,
 }
 
 const SAMPLES: u32 = 4;
@@ -59,11 +56,9 @@ impl Renderer {
         }))
         .expect("no Vulkan adapter");
         let adapter_name = adapter.get_info().name;
-        let want = wgpu::Features::TIMESTAMP_QUERY;
-        let features = adapter.features() & want;
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: None,
-            required_features: features,
+            required_features: wgpu::Features::empty(),
             required_limits: wgpu::Limits::default(),
             memory_hints: wgpu::MemoryHints::Performance,
             trace: wgpu::Trace::Off,
@@ -229,22 +224,6 @@ impl Renderer {
             layout: &shadow_bgl,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }],
         });
-        let timestamps = features.contains(wgpu::Features::TIMESTAMP_QUERY).then(|| {
-            let qs = device.create_query_set(&wgpu::QuerySetDescriptor { label: None, ty: wgpu::QueryType::Timestamp, count: 2 });
-            let rb = device.create_buffer(&wgpu::BufferDescriptor {
-                label: None,
-                size: 16,
-                usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: false,
-            });
-            let mb = device.create_buffer(&wgpu::BufferDescriptor {
-                label: None,
-                size: 16,
-                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            (qs, rb, mb)
-        });
         Renderer {
             device,
             queue,
@@ -262,7 +241,6 @@ impl Renderer {
             depth_view,
             resolve,
             resolve_view,
-            timestamps,
         }
     }
 
@@ -280,16 +258,9 @@ impl Renderer {
         GpuMesh { vb, ib, count: i.len() as u32 }
     }
 
-    fn frame(&self, meshes: &[&GpuMesh], u: &Uniforms) -> Option<f64> {
+    fn frame(&self, meshes: &[&GpuMesh], u: &Uniforms) {
         self.queue.write_buffer(&self.ubuf, 0, bytemuck::bytes_of(u));
         let mut enc = self.device.create_command_encoder(&Default::default());
-        let ts = |i: Option<u32>, j: Option<u32>| {
-            self.timestamps.as_ref().map(|(qs, _, _)| wgpu::RenderPassTimestampWrites {
-                query_set: qs,
-                beginning_of_pass_write_index: i,
-                end_of_pass_write_index: j,
-            })
-        };
         {
             let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: None,
@@ -299,7 +270,7 @@ impl Renderer {
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: ts(Some(0), None),
+                timestamp_writes: None,
                 occlusion_query_set: None,
             });
             rp.set_pipeline(&self.shadow_pipe);
@@ -323,7 +294,7 @@ impl Renderer {
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: ts(None, Some(1)),
+                timestamp_writes: None,
                 occlusion_query_set: None,
             });
             rp.set_pipeline(&self.pipe);
@@ -336,18 +307,7 @@ impl Renderer {
             rp.set_pipeline(&self.sky_pipe);
             rp.draw(0..3, 0..1);
         }
-        if let Some((qs, rb, mb)) = &self.timestamps {
-            enc.resolve_query_set(qs, 0..2, rb, 0);
-            enc.copy_buffer_to_buffer(rb, 0, mb, 0, 16);
-        }
         self.queue.submit([enc.finish()]);
-        let (_, _, mb) = self.timestamps.as_ref()?;
-        let slice = mb.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |_| {});
-        self.device.poll(wgpu::PollType::Wait).unwrap();
-        let t: [u64; 2] = *bytemuck::from_bytes(&slice.get_mapped_range()[..16]);
-        mb.unmap();
-        Some(t[1].wrapping_sub(t[0]) as f64 * self.queue.get_timestamp_period() as f64 / 1e6)
     }
 
     fn save_png(&self, path: &str, ss: u32) {
@@ -545,23 +505,10 @@ fn build(args: &[String]) -> (Formation, Mesh) {
     (f, mesh)
 }
 
-fn survey(args: &[String]) -> (f32, Vec<Kind>, Vec<u64>, Stage) {
-    let voxel: f32 = arg(args, "--voxel", 0.06);
-    let kind: String = arg(args, "--kind", String::new());
-    let kinds = match Kind::named(&kind) {
-        Some(k) => vec![k],
-        None if kind.is_empty() => Kind::FRACTURED.to_vec(),
-        None => panic!("unknown kind {kind}; one of {:?}", Kind::ALL.map(Kind::name)),
-    };
-    let seeds: Vec<u64> = if args.iter().any(|a| a == "--seed") { vec![arg(args, "--seed", 0)] } else { (0..5).collect() };
-    let stage = Stage::numbered(arg(args, "--stage", 4)).expect("--stage is 1 to 4");
-    (voxel, kinds, seeds, stage)
-}
-
 fn usage() -> String {
     format!(
-        "usage: outcrop <gen|render|turntable|bench|thin|squeeze> [--seed N] [--kind {}]
-  [--voxel metres] [--stage 1-4] [--obj path] [--reps n]
+        "usage: outcrop <gen|render|turntable> [--seed N] [--kind {}]
+  [--voxel metres] [--stage 1-4] [--obj path]
   [--w px --h px --ss n] [--az deg --zoom x] [--eye x,y,z --look x,y,z] [--sun-az deg --sun-el deg]
   [--detail 0|1] [--layers all|none|dust,lichen,moss,streaks,veins] [--out png] [--dir d --frames n]",
         Kind::ALL.map(Kind::name).join("|")
@@ -590,55 +537,10 @@ fn main() {
     };
     match cmd {
         "gen" => {
-            for _ in 0..arg(&args, "--reps", 1usize) {
-                let (_, mesh) = build(&args);
-                let obj: String = arg(&args, "--obj", String::new());
-                if !obj.is_empty() {
-                    write_obj(&mesh, std::path::Path::new(&obj)).unwrap();
-                }
-            }
-        }
-        "thin" => {
-            let (voxel, kinds, seeds, stage) = survey(&args);
-            for kind in kinds {
-                let mut total = [0; 3];
-                for &seed in &seeds {
-                    let (mesh, t) = generate(&Formation::of_kind(kind, seed), voxel, stage);
-                    let (thin, narrow) = (thin_patches(&mesh, voxel), narrow_patches(&mesh, voxel));
-                    println!(
-                        "{} seed {seed}: {} patches thinner than a cell ({:.3} m²), {} narrower than two cells ({:.3} m²), {} nodes broken",
-                        kind.name(),
-                        thin.len(),
-                        thin.iter().sum::<f32>().max(0.0),
-                        narrow.len(),
-                        narrow.iter().sum::<f32>().max(0.0),
-                        t.broken
-                    );
-                    for (sum, n) in total.iter_mut().zip([thin.len(), narrow.len(), t.broken]) {
-                        *sum += n;
-                    }
-                }
-                println!("{}: {} thin, {} narrow, {} broken over seeds {seeds:?}", kind.name(), total[0], total[1], total[2]);
-            }
-        }
-        "squeeze" => {
-            let (voxel, kinds, seeds, stage) = survey(&args);
-            for kind in kinds {
-                let mut total = [0; 3];
-                for &seed in &seeds {
-                    let s = squeeze(&Formation::of_kind(kind, seed), voxel, stage);
-                    println!(
-                        "{} seed {seed}: {} of {} nodes the wedge break removes lie next to air too narrow to hold ({} such air nodes)",
-                        kind.name(),
-                        s.beside,
-                        s.removed,
-                        s.narrow
-                    );
-                    for (sum, n) in total.iter_mut().zip([s.beside, s.removed, s.narrow]) {
-                        *sum += n;
-                    }
-                }
-                println!("{}: {} of {} beside narrow air ({} narrow) over seeds {seeds:?}", kind.name(), total[0], total[1], total[2]);
+            let (_, mesh) = build(&args);
+            let obj: String = arg(&args, "--obj", String::new());
+            if !obj.is_empty() {
+                write_obj(&mesh, std::path::Path::new(&obj)).unwrap();
             }
         }
         "render" => {
@@ -664,35 +566,6 @@ fn main() {
                 r.frame(&[&rock, &g], &uniforms(&f, &shot, out, at(i), w, h));
                 r.save_png(&format!("{dir}/{i:04}.png"), ss);
             }
-        }
-        "bench" => {
-            let frames: u32 = arg(&args, "--frames", 600);
-            let (f, mesh) = build(&args);
-            let r = Renderer::new(w, h);
-            let [rock, g] = scene(&r, &mesh);
-            let mut gpu = Vec::new();
-            let at = |i: u32| az + i as f32 * 0.6;
-            let out = standoff(&f, &mesh, &shot, (0..frames).map(|i| at(i).to_radians()), aspect);
-            for i in 0..frames {
-                let ms = r.frame(&[&rock, &g], &uniforms(&f, &shot, out, at(i), w, h));
-                if i >= 30 {
-                    gpu.extend(ms);
-                }
-            }
-            if gpu.is_empty() {
-                println!("adapter {} gave no timings: it has no timestamp queries, or --frames is under the 30 of warm-up", r.adapter_name);
-                return;
-            }
-            gpu.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            println!(
-                "adapter {} {w}x{h} {SAMPLES}xMSAA + {SHADOW}^2 shadow map, {} tris drawn twice: GPU mean {:.3} ms p50 {:.3} p99 {:.3} ({} frames)",
-                r.adapter_name,
-                mesh.triangles(),
-                gpu.iter().sum::<f64>() / gpu.len() as f64,
-                gpu[gpu.len() / 2],
-                gpu[gpu.len() * 99 / 100],
-                gpu.len()
-            );
         }
         _ => eprintln!("{}", usage()),
     }

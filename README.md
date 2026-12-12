@@ -187,18 +187,6 @@ least 200,000 points per kind and stage within 15 cm of the exposed surface (abo
 finds none whose field differs by more than 2 cm from a point 2 mm away, or by more than 6 cm from one 12 mm (a fifth
 of a cell) away. Being a sample, it bounds how often a step can occur rather than proving there is none.
 
-What is still thinner than a cell is counted by `outcrop thin`
-per kind, as patches of at least four cells² where the inward normal comes out of the mesh again within a cell,
-for seeds 0 to 4 at the default cell (`--kind`, `--seed`, `--stage` and `--voxel` narrow it). It also counts air
-narrower than two cells (patches where the outward normal meets the mesh again within two cells: a crack or a contact
-between blocks that narrows, or a re-entrant corner sharper than about 60°) and the nodes the wedge break turned to air.
-The test `fractured_rock_gains_no_rock_thinner_than_a_cell` holds each kind to the count it names.
-
-`outcrop squeeze` counts the nodes the wedge break removes that lie next to (among their 26 neighbours) air the
-break's own rule would close: air narrower than two cells between faces closing sharper than 55° (a slot's faces close
-at 0°), judged on the field as sampled. There the grid holds neither the rock nor the air. `--kind`, `--seed`,
-`--stage` and `--voxel` narrow it, as for `outcrop thin`.
-
 Butte seed 4 from two places, cuesta seed 2, tor seed 0, columns seed 6 and dome seed 0 at `--voxel 0.06`: left at
 commit `637d536`, right at the commit that added this picture. The fields of the jointed kinds, columns and dome changed
 since, so their blocks and cracks are laid out differently:
@@ -246,14 +234,13 @@ bottom:
 
 ## Run it
 
-Needs Rust; `nix-shell` provides the toolchain. `render`, `turntable` and `bench` draw with
+Needs Rust; `nix-shell` provides the toolchain. `render` and `turntable` draw with
 Vulkan and need a driver for it. `gen` only generates and reports timings.
 
 ```
 cargo run --release -- render --kind hoodoos --seed 4 --out rock.png
 cargo run --release -- render --seed 7 --eye 4.3,4,1.8 --look 0,3.6,0
 cargo run --release -- gen --seed 7 --voxel 0.15 --obj rock.obj
-cargo run --release -- bench --seed 7 --voxel 0.15
 ```
 
 `--voxel` is the cell size in metres: 0.06 for close-up detail, 0.15 for a light mesh.

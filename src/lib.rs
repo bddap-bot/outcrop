@@ -4,15 +4,15 @@ mod mesh;
 mod noise;
 mod shape;
 mod talus;
+#[cfg(test)]
 mod thin;
 
 use cover::{Coats, Cover, Exposure};
 pub use cover::{Layer, Layers, NO_VEIN};
 use glam::Vec3;
-pub use mesh::{generate, squeeze, write_obj, Mesh, Squeeze, Timings, Vertex};
+pub use mesh::{generate, write_obj, Mesh, Timings, Vertex};
 use shape::{bury, Rng, Strata};
 use talus::{Debris, Fallen, Talus};
-pub use thin::{narrow_patches, thin_patches};
 
 /// WGSL for what lies below the mesh cell. `detail(position, normal, vertex_detail, bed_normal, footprint)` takes a
 /// fragment's world position, geometric normal and interpolated `Vertex::detail`, `Formation::bed_normal`, and the
@@ -38,8 +38,6 @@ pub enum Kind {
 
 impl Kind {
     pub const ALL: [Kind; 8] = [Kind::Butte, Kind::Cuesta, Kind::Tor, Kind::Columns, Kind::Arch, Kind::Hoodoos, Kind::Karst, Kind::Dome];
-    /// The kinds whose faces are breaks: joint blocks, cooling columns and exfoliation sheets.
-    pub const FRACTURED: [Kind; 5] = [Kind::Butte, Kind::Cuesta, Kind::Tor, Kind::Columns, Kind::Dome];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -166,10 +164,6 @@ impl Formation {
     pub fn with_layers(mut self, layers: Layers) -> Self {
         self.cover.layers = layers;
         self
-    }
-
-    pub fn layers(&self) -> Layers {
-        self.cover.layers
     }
 
     fn unstretched(&self, p: Vec3) -> Vec3 {

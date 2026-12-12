@@ -110,7 +110,6 @@ impl Talus {
     /// `rock` is the formation's mass, negative inside; `top` the highest it may reach and `reach` the furthest from
     /// its axis; `color` the rock's colour at a point on it.
     pub fn new(debris: Debris, r: &mut Rng, nseed: u32, reach: f32, top: f32, rock: impl Fn(Vec3) -> f32, color: impl Fn(Vec3) -> Vec3) -> Self {
-        assert!(debris.sizes > 0, "debris of no size");
         let mut tallest = 0.0f32;
         let coarse = 0.6;
         let steps = (reach / coarse).ceil() as i32;
