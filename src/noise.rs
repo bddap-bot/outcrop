@@ -44,13 +44,21 @@ pub fn perlin(p: Vec3, seed: u32) -> f32 {
     let (ix, iy, iz) = (f.x as i32, f.y as i32, f.z as i32);
     let d = p - f;
     let (u, v, w) = (fade(d.x), fade(d.y), fade(d.z));
-    let c = |i: i32, j: i32, k: i32| grad(hash(ix + i, iy + j, iz + k, seed), d.x - i as f32, d.y - j as f32, d.z - k as f32);
-    let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
-    let x00 = lerp(c(0, 0, 0), c(1, 0, 0), u);
-    let x10 = lerp(c(0, 1, 0), c(1, 1, 0), u);
-    let x01 = lerp(c(0, 0, 1), c(1, 0, 1), u);
-    let x11 = lerp(c(0, 1, 1), c(1, 1, 1), u);
-    lerp(lerp(x00, x10, v), lerp(x01, x11, v), w)
+    let c = |i: usize, j: usize, k: usize| {
+        let (i, j, k) = (i as i32, j as i32, k as i32);
+        grad(hash(ix + i, iy + j, iz + k, seed), d.x - i as f32, d.y - j as f32, d.z - k as f32)
+    };
+    trilinear(c, Vec3::new(u, v, w))
+}
+
+/// The value at `f` within a cell from its corners' values `c(dx, dy, dz)`.
+pub fn trilinear(c: impl Fn(usize, usize, usize) -> f32, f: Vec3) -> f32 {
+    let l = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    l(
+        l(l(c(0, 0, 0), c(1, 0, 0), f.x), l(c(0, 1, 0), c(1, 1, 0), f.x), f.y),
+        l(l(c(0, 0, 1), c(1, 0, 1), f.x), l(c(0, 1, 1), c(1, 1, 1), f.x), f.y),
+        f.z,
+    )
 }
 
 pub fn fbm(p: Vec3, octaves: u32, seed: u32) -> f32 {

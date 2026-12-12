@@ -443,7 +443,7 @@ impl Jointed {
         if stage >= Stage::Weathering {
             // Eased across partings as the soft beds' recess is, so weathering steps nowhere a bed meets a bed.
             let soft = self.strata.blended(self.strata.coord(p), |_| 0.12, |i| self.strata.softness(i));
-            let upright = across(gradient(|q| self.mass(q), p, 0.5) / 2.0, Vec3::Y, 0.85, 0.35);
+            let upright = across(gradient(|q| self.mass(q), p, 0.5) / (4.0 * 0.5), Vec3::Y, 0.85, 0.35);
             let flute = ridged(Vec3::new(p.x * 1.1, p.y * 0.12, p.z * 1.1), 3, self.nseed ^ 99);
             d += self.flute_amp * flute * smoothstep(0.3, 1.5, p.y) * upright;
             d += GRAIN * (0.6 + 0.8 * soft) * grain(p, self.nseed);

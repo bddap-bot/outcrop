@@ -1,4 +1,5 @@
 use crate::cover::{Exposure, NO_VEIN};
+use crate::noise::trilinear;
 use crate::shape::{gradient, smoothstep};
 use crate::{Formation, Stage, Surface};
 use glam::Vec3;
@@ -207,16 +208,6 @@ fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32, 
     surface_nodes.dedup();
     t.field_ms = t0.elapsed().as_secs_f64() * 1e3;
     Grid { n, field, surface: surface_nodes }
-}
-
-// The value at `f` within a cell from its corners' values `c(dx, dy, dz)`.
-fn trilinear(c: impl Fn(usize, usize, usize) -> f32, f: Vec3) -> f32 {
-    let l = |a: f32, b: f32, t: f32| a + (b - a) * t;
-    l(
-        l(l(c(0, 0, 0), c(1, 0, 0), f.x), l(c(0, 1, 0), c(1, 1, 0), f.x), f.y),
-        l(l(c(0, 0, 1), c(1, 0, 1), f.x), l(c(0, 1, 1), c(1, 1, 1), f.x), f.y),
-        f.z,
-    )
 }
 
 /// Breaks off rock thinner than the grid holds and cleans up what is thinner than a cell. Returns, sorted by node, each
