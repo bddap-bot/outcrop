@@ -94,7 +94,7 @@ Rock that stands above a plain stands on what has fallen from it. Every kind but
 against its foot, as part of its own field. Under butte, cuesta and columns it is talus at the angle of repose (32° to
 38°), banked 38% to 50% of the way up the rock, the share drawn from the seed; under hoodoos 30% to 42%. Tor, dome and
 arch stand in their own bedrock, so they rise from a low swell of weathered ground instead: 10% to 18% of their
-height, at 12° to 18°. The slope falls away from the rock by how far each point of the ground lies from the rock's
+height, at 12° to 18°, with what broke off them strewn past it. The slope falls away from the rock by how far each point of the ground lies from the rock's
 outline, the outline being where the rock stands at any height the slope reaches. Its height rises and falls by up to
 30% around the foot, and where it meets the plain its fall flattens to a third as steep.
 

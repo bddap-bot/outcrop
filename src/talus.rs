@@ -14,8 +14,8 @@ pub enum Lump {
 }
 
 /// What a kind sheds: how high its talus banks against it, as a fraction of its height, how steeply in degrees, in what
-/// pieces, in how many sizes of them, each half the one before, and how much of the fine stuff between them is the
-/// plain's soil rather than the rock's own grit.
+/// pieces, in how many sizes of them, each half the one before, how much of the fine stuff between them is the
+/// plain's soil rather than the rock's own grit, and how far past the slope its pieces scatter.
 #[derive(Clone, Copy)]
 pub struct Debris {
     pub height: (f32, f32),
@@ -23,12 +23,14 @@ pub struct Debris {
     pub lump: Lump,
     pub sizes: usize,
     pub soil: f32,
+    pub scatter: f32,
 }
 
 /// A cliff's talus: as steep as loose rock lies, banked two fifths to a half of the way up the cliff.
-pub const TALUS: Debris = Debris { height: (0.38, 0.5), slope: (32.0, 38.0), lump: Lump::Block, sizes: 3, soil: 0.15 };
-/// Rock that stands in its own bedrock rises from a low swell of weathered ground, with its broken pieces half sunk.
-pub const SWELL: Debris = Debris { height: (0.1, 0.18), slope: (12.0, 18.0), lump: Lump::Boulder, sizes: 2, soil: 0.4 };
+pub const TALUS: Debris = Debris { height: (0.38, 0.5), slope: (32.0, 38.0), lump: Lump::Block, sizes: 3, soil: 0.15, scatter: 1.0 };
+/// Rock that stands in its own bedrock rises from a low swell of weathered ground; what broke off it has lain long
+/// enough to be strewn well past the swell.
+pub const SWELL: Debris = Debris { height: (0.1, 0.18), slope: (12.0, 18.0), lump: Lump::Boulder, sizes: 2, soil: 0.4, scatter: 1.6 };
 
 // The footprint grid's cell, and the heights its mask is taken at, as fractions of the talus's height.
 const CELL: f32 = 0.25;
@@ -126,7 +128,7 @@ impl Talus {
         let height = tallest * r.range(debris.height.0, debris.height.1);
         let slope = r.range(debris.slope.0, debris.slope.1).to_radians().tan();
         let coarsest = (tallest * COARSEST.0).clamp(COARSEST.1, COARSEST.2);
-        let spread = (height / slope).max(tallest * 0.6);
+        let spread = (height / slope).max(tallest * 0.6) * debris.scatter;
         let outer = reach + spread * 1.3 + coarsest + 1.0;
         let n = (2.0 * outer / CELL).ceil() as usize + 1;
         let origin = Vec2::splat(-outer);

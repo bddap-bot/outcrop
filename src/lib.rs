@@ -121,8 +121,9 @@ fn stream(seed: u64) -> (Rng, u32) {
 
 // Seeds of one kind step through this one entry at a time, so neighbouring entries are far apart.
 const PROPORTIONS: [f32; 7] = [1.0, 1.3, 0.8, 1.22, 0.72, 1.12, 0.86];
-// How fresh a fallen block's faces are: it broke off lately, but has lain a while.
-const FALLEN: f32 = 0.7;
+// How fresh a fallen block's faces are: it broke off lately, but has lain long enough to weather nearly as dark as the
+// cliff it came from.
+const FALLEN: f32 = 0.3;
 // The fine debris between fallen pieces is turned over by every fall and every storm.
 const FINES: f32 = 0.1;
 // Room below the ground and above the rock.
