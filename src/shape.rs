@@ -29,14 +29,7 @@ impl Rng {
 }
 
 /// A kind's form and palette are chosen by the seed itself, so that seeds of one kind side by side never share either.
-/// Seeds of one kind come `Kind::ALL.len()` apart; a list whose length shares no factor with that still steps through
-/// every entry before it repeats.
 pub fn by_seed<T: Copy>(seed: u64, items: &[T]) -> T {
-    let (mut a, mut b) = (items.len(), crate::Kind::ALL.len());
-    while b != 0 {
-        (a, b) = (b, a % b);
-    }
-    assert_eq!(a, 1, "{} choices repeat for seeds {} apart", items.len(), crate::Kind::ALL.len());
     items[(seed % items.len() as u64) as usize]
 }
 
@@ -235,20 +228,4 @@ pub fn bury(d: f32, p: Vec3) -> f32 {
 /// Lowers a height map's empty surroundings below the ground plane, so the two never share a surface.
 pub fn sink(h: f32) -> f32 {
     h - 0.4 * smoothstep(0.6, 0.0, h)
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn neighbouring_seeds_of_a_kind_never_share_a_form_or_palette() {
-        let n = crate::Kind::ALL.len() as u64;
-        for len in [3, 5] {
-            let items: Vec<usize> = (0..len).collect();
-            for first in 0..n {
-                let mut picks: Vec<usize> = (0..len as u64).map(|j| super::by_seed(first + n * j, &items)).collect();
-                picks.sort_unstable();
-                assert_eq!(picks, items, "{len} choices for seeds {first} + {n}k");
-            }
-        }
-    }
 }

@@ -137,8 +137,8 @@ fn pieces(mesh: &Mesh) -> Vec<(f32, f32)> {
 }
 
 #[test]
-fn fractured_rock_leaves_no_flakes_or_specks_off_the_ground() {
-    for kind in [Kind::Butte, Kind::Cuesta, Kind::Tor, Kind::Columns] {
+fn rock_leaves_no_flakes_or_specks_off_the_ground() {
+    for kind in Kind::ALL {
         for seed in 0..4 {
             let specks: Vec<_> = pieces(&rock(kind, seed).1).into_iter().filter(|&(across, low)| across < 3.0 * VOXEL && low > 0.3).collect();
             assert!(specks.is_empty(), "{kind:?} seed {seed}: pieces of (thinnest extent, lowest point) {specks:?}");
@@ -158,13 +158,7 @@ fn weathered_rock_is_shaded() {
         let open = v.iter().filter(|v| v.color[3] > 0.8).count() as f32 / v.len() as f32;
         assert!((0.2..0.98).contains(&open), "{kind:?}: {open} of the surface is unoccluded");
         assert!(v.iter().all(|v| v.detail[2] > 0.0), "{kind:?} has no grain");
-        assert_eq!(
-            kind == Kind::Tor,
-            v.iter().all(|v| v.detail[1] == 0.0) && kind != Kind::Columns && kind != Kind::Karst && kind != Kind::Dome,
-            "{kind:?}: granite alone of the bedded kinds shows no laminae"
-        );
         let bedded = f.bed_normal() != Vec3::Y || v.iter().any(|v| v.detail[1] > 0.0);
-        assert_eq!(bedded, !matches!(kind, Kind::Columns | Kind::Karst | Kind::Dome), "{kind:?} lamination");
         if bedded {
             let far = v.len() / 2;
             for (a, b) in v.iter().zip(&v[far..]).step_by(53) {

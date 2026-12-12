@@ -490,7 +490,8 @@ fn build(args: &[String]) -> (Formation, Mesh) {
     let (mesh, tm) = generate(&f, voxel, stage);
     let total = t.elapsed().as_secs_f64() * 1e3;
     println!(
-        "seed {seed} kind {} stage {:?} voxel {voxel} m: {} tris {} verts, {} field samples, {} floating pieces dropped; setup {setup:.1} ms field {:.1} ms mesh {:.1} ms shade {:.1} ms total {total:.1} ms (threads {})",
+        "seed {} kind {} stage {:?} voxel {voxel} m: {} tris {} verts, {} field samples, {} floating pieces dropped; setup {setup:.1} ms field {:.1} ms mesh {:.1} ms shade {:.1} ms total {total:.1} ms (threads {})",
+        f.seed,
         f.kind.name(),
         stage,
         mesh.triangles(),

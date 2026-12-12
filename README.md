@@ -55,12 +55,12 @@ dome whose sheer side is where a sheet as tall as the dome fell, and a sugarloaf
 
 ## Variety
 
-Without `--kind`, the kind is the seed modulo 8, so seeds of one kind come eight apart. The seed then chooses the
-kind's form by the seed modulo 3, its palette modulo 5 and its proportion (how far its height is scaled) modulo 7,
-rather than at random. As 8 shares no factor with 3, 5 or 7, a kind's seeds step through each list in turn: among
-any five neighbouring seeds of a kind no two share a palette or a proportion, and two share a form only when they
-are a multiple of 24 apart. Everything else (how many blocks, spires or blades, and where) is drawn from the seed's
-random stream. These are seeds 0 to 35, eight to a row, so each column is one kind:
+Without `--kind`, seeds take the kinds in turn: seed 17 is the second kind's seed 2 (17 is 2 × 8 + 1), the same rock
+as `--kind cuesta --seed 2`. A kind's seed chooses its form by the seed modulo 3, its palette modulo 5 and its
+proportion (how far its height is scaled) modulo 7, rather than at random, so neighbouring seeds of a kind step
+through each list in turn: among any five of them no two share a palette or a proportion, and among any three no
+two share a form. Everything else (how many blocks, spires or blades, and where) is drawn from the seed's random
+stream. These are seeds 0 to 35, eight to a row, so each column is one kind:
 
 ![seeds 0 to 35](docs/seeds.jpg)
 
@@ -239,8 +239,8 @@ Vulkan and need a driver for it. `gen` only generates and reports timings.
 
 ```
 cargo run --release -- render --kind hoodoos --seed 4 --out rock.png
-cargo run --release -- render --seed 7 --eye 4.3,4,1.8 --look 0,3.6,0
-cargo run --release -- gen --seed 7 --voxel 0.15 --obj rock.obj
+cargo run --release -- render --kind dome --seed 7 --eye 4.3,4,1.8 --look 0,3.6,0
+cargo run --release -- gen --kind dome --seed 7 --voxel 0.15 --obj rock.obj
 ```
 
 `--voxel` is the cell size in metres: 0.06 for close-up detail, 0.15 for a light mesh.
