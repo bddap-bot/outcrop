@@ -1,21 +1,37 @@
 use crate::cover::{Coats, WATER};
 use crate::noise::{perlin, worley};
-use crate::shape::{by_seed, ellipsoid, gradient, grain, smax, smoothstep, warp, Rng};
+use crate::shape::{by_seed, ellipsoid, gradient, grain, smoothstep, warp, Rng};
 use crate::talus::{Debris, SWELL};
 use crate::{Body, Stage, Surface};
 use glam::{Mat3, Vec3};
 
 const PALETTES: [[f32; 3]; 5] = [[0.66, 0.65, 0.62], [0.76, 0.58, 0.52], [0.80, 0.72, 0.50], [0.42, 0.42, 0.44], [0.60, 0.44, 0.32]];
-const SHELLS: usize = 3;
+// More than the flanks are ever stripped (`FLANK`'s top, 6 of noise and `STRAY`), so the deepest sheet is never bared.
+const SHEETS: usize = 16;
+const FLANK: (f32, f32) = (3.5, 6.0);
 const WARP: f32 = 0.7;
 // Grooves and pits make the field steeper than distance; this brings it back under.
 const SLOPE: f32 = 0.4;
+// The most a sheet's edge strays, in sheets, from where the stripping alone would end it.
+const STRAY: f32 = 2.0;
+// How fast the field grows across a broken edge, per metre along the surface. Under 1: deep under a curved flank a metre
+// along the surface is less than a metre through the rock.
+const EDGE: f32 = 0.6;
+// The steepest the stripping is taken to change, in sheets per metre, so a sheet's edge lies at least
+// `EDGE / STEEPEST` metres off per sheet of stripping beyond it.
+const STEEPEST: f32 = 4.0;
+// How deep sheets come off, as a share of the dome's tightest radius of curvature: deeper, the surface's normals cross
+// and a point inside no longer has one nearest point on it.
+const DEEPEST: f32 = 0.7;
+// A broken edge leans back by the arctangent of this from square to its sheet, for at most one sheet's depth: a square
+// edge leaves a crease at its foot that meshes as a row of teeth. Its lip closes at 63°, wider than the mesher's 55° break.
+const BEVEL: f32 = 0.5;
 
 #[derive(Clone, Copy)]
 enum Form {
     Whaleback,
-    HalfDome,
-    Sugarloaf,
+    Bornhardt,
+    Knob,
 }
 
 pub struct Dome {
@@ -23,8 +39,10 @@ pub struct Dome {
     rot: Mat3,
     center: Vec3,
     radii: Vec3,
-    cut: Option<f32>,
-    sheet: f32,
+    thickness: f32,
+    crown: f32,
+    flank: f32,
+    deepest: f32,
     joints: Vec<(Vec3, f32)>,
     base: Vec3,
     stain: Vec3,
@@ -32,28 +50,30 @@ pub struct Dome {
 
 impl Dome {
     pub fn new(seed: u64, nseed: u32, r: &mut Rng) -> Self {
-        let form = by_seed(seed, &[Form::Whaleback, Form::HalfDome, Form::Sugarloaf]);
+        let form = by_seed(seed, &[Form::Whaleback, Form::Bornhardt, Form::Knob]);
         let radii = match form {
-            Form::Whaleback => Vec3::new(r.range(7.0, 9.0), r.range(4.0, 5.0), r.range(4.0, 5.2)),
-            Form::HalfDome => Vec3::new(r.range(5.0, 6.5), r.range(6.5, 8.0), r.range(5.0, 6.5)),
-            Form::Sugarloaf => Vec3::new(r.range(3.2, 4.0), r.range(8.0, 9.5), r.range(3.0, 3.8)),
+            Form::Whaleback => Vec3::new(r.range(9.5, 10.5), r.range(3.9, 4.3), r.range(5.0, 6.0)),
+            Form::Bornhardt => Vec3::new(r.range(6.6, 7.6), r.range(4.2, 5.0), r.range(6.0, 7.0)),
+            Form::Knob => Vec3::new(r.range(5.2, 5.8), r.range(4.8, 5.4), r.range(5.0, 5.6)),
         };
-        let center = Vec3::new(0.0, -radii.y * r.range(0.1, 0.2), 0.0);
-        // A half dome is what is left when a sheet as tall as the dome falls from one side: a sheer face, curved like the rest.
-        let cut = matches!(form, Form::HalfDome).then(|| radii.x * r.range(0.05, 0.3));
+        let center = Vec3::new(0.0, -radii.y * r.range(0.12, 0.22), 0.0);
         let mut joints = Vec::new();
         for _ in 0..1 + r.below(3) {
             let a = r.angle();
             joints.push((Vec3::new(a.cos(), 0.0, a.sin()), r.range(-0.6, 0.6) * radii.x.min(radii.z)));
         }
         let base = Vec3::from(by_seed(seed, &PALETTES)) * r.range(0.92, 1.06);
+        let thickness = r.range(0.1, 0.15);
+        let deepest = DEEPEST * radii.min_element().powi(2) / radii.max_element() / thickness;
         Dome {
             nseed,
             rot: Mat3::from_rotation_y(r.angle()),
             center,
             radii,
-            cut,
-            sheet: r.range(0.35, 0.6),
+            thickness,
+            crown: r.range(0.0, 1.5),
+            flank: r.range(FLANK.0, FLANK.1).min(deepest - 1.5),
+            deepest,
             joints,
             base,
             stain: Vec3::new(0.62, 0.42, 0.26).lerp(Vec3::new(0.36, 0.33, 0.30), r.f()),
@@ -65,40 +85,62 @@ impl Dome {
     }
 
     fn mass(&self, p: Vec3) -> f32 {
-        let q = self.local(p);
-        let mut d = ellipsoid(q, self.radii);
-        if let Some(off) = self.cut {
-            // The rim where the sheer face meets the curved back is worn round at the dome's own scale.
-            d = smax(d, q.x - off, 0.6);
-        }
-        d
+        ellipsoid(self.local(p), self.radii)
     }
 
-    /// Sheets parallel to the surface, the outer ones broken away in patches: a ledge wherever one ends.
-    fn sheeted(&self, p: Vec3) -> (f32, usize) {
+    /// How many sheets have come off at a point of the surface: few on the crown, more down the steepening flanks, so
+    /// an outer sheet ends upslope of the one beneath it, its broken edge facing down the slope.
+    fn stripping(&self, s: Vec3) -> f32 {
+        let up = (s.y - self.center.y) / self.radii.y;
+        let stripped = self.crown
+            + (self.flank - self.crown) * smoothstep(0.8, 0.0, up)
+            + 4.0 * perlin(s * 0.09, self.nseed ^ 40)
+            + 2.0 * perlin(s * 0.25, self.nseed ^ 41);
+        stripped.min(self.deepest)
+    }
+
+    /// How far sheet `k`'s edge strays from the stripping's, within `STRAY`: smooth arcs, kinked where the second
+    /// term's crease turns them, as a sheet breaks.
+    fn stray(&self, s: Vec3, k: usize) -> f32 {
+        let n = self.nseed ^ (100 + k as u32);
+        STRAY * (0.85 * perlin(s * 0.4, n) + 0.15 * (1.0 - 2.0 * perlin(s * 0.8, n ^ 7).abs()))
+    }
+
+    /// Thin sheets parallel to the surface, stripped in arcs: a low step wherever one ends. Also which sheet is bared,
+    /// and the stripping around it.
+    fn sheeted(&self, p: Vec3) -> (f32, usize, f32) {
         let m = self.mass(p);
-        let mut d = m + self.sheet * SHELLS as f32;
-        let mut outer = SHELLS;
-        // Where a sheet broke away is decided on the surface and carried inward along its normal, so each
-        // broken edge is a wall square to its sheet. Decided in space, the wall met the sheet at any angle, often a
-        // grazing one, leaving an edge thinner than a cell that meshed as a row of teeth.
+        // Where a sheet broke away is decided on the surface and carried inward along its normal, so each broken edge
+        // stands across its sheet rather than meeting it at a grazing angle in rock thinner than a cell.
         let g = gradient(|q| self.mass(q), p, 0.05);
-        let on_surface = p - g.normalize_or_zero() * m;
-        for k in (0..SHELLS).rev() {
-            let gone = -0.15 - 0.15 * k as f32 - perlin(on_surface * 0.16, self.nseed ^ (40 + k as u32));
-            let shell = (m + self.sheet * k as f32).max(gone * 2.0);
+        let s = p - g.normalize_or_zero() * m;
+        let e = self.stripping(s);
+        // Below this window a sheet's edge lies at least 1.4 sheets of stripping off (`stray` reaches 4% past `STRAY`),
+        // further than its bevel reaches, so leaving it out changes the field only away from the surface; above it
+        // sheets are whole.
+        let first = ((e - STRAY - 1.0).floor().max(0.0) as usize).min(SHEETS);
+        let last = ((e + STRAY).ceil().max(0.0) as usize).min(SHEETS);
+        let mut d = m + self.thickness * last as f32;
+        let mut bared = last;
+        for k in first..last {
+            let face = m + self.thickness * k as f32;
+            let beyond = |q: Vec3| self.stripping(q) + self.stray(q, k) - k as f32 - 0.5;
+            let slope = gradient(beyond, s, 0.05).length() / 0.2;
+            let past = EDGE * beyond(s) / slope.clamp(0.5, STEEPEST);
+            let shell = face.max((past + BEVEL * face.max(-self.thickness)) / (1.0 + BEVEL * BEVEL).sqrt());
             if shell < d {
-                outer = k;
+                bared = k;
             }
             d = d.min(shell);
         }
-        (d, outer)
+        (d, bared, e)
     }
 
-    fn field(&self, p: Vec3, stage: Stage) -> (f32, usize) {
-        let (mut d, mut outer) = (self.mass(p), 0);
+    fn field(&self, p: Vec3, stage: Stage) -> (f32, f32) {
+        let (mut d, mut lag) = (self.mass(p), 0.0);
         if stage >= Stage::Strata {
-            (d, outer) = self.sheeted(p);
+            let (sheeted, bared, stripping) = self.sheeted(p);
+            (d, lag) = (sheeted, bared as f32 - stripping);
         }
         if stage >= Stage::Structure {
             for (i, (n, off)) in self.joints.iter().enumerate() {
@@ -111,7 +153,7 @@ impl Dome {
             let pits = smoothstep(0.55, 0.9, p.y / top) * smoothstep(0.45, 0.05, worley(p * 0.7, self.nseed ^ 71));
             d += 0.16 * pits + 0.012 * grain(p, self.nseed);
         }
-        (d * SLOPE, outer)
+        (d * SLOPE, lag)
     }
 }
 
@@ -121,10 +163,11 @@ impl Body for Dome {
     }
 
     fn surface(&self, p: Vec3) -> Surface {
-        let (_, outer) = self.field(p, Stage::Weathering);
+        let (_, lag) = self.field(p, Stage::Weathering);
         let c = self.base * (0.88 + 0.2 * perlin(p * 0.5, self.nseed ^ 17));
-        // The outermost sheet has weathered longest; a sheet below it was bared when the one above it fell.
-        Surface { color: c, lamination: 0.0, grain: 0.45, cracks: 0.3, fresh: outer as f32 / SHELLS as f32 }
+        // A sheet bared deeper than the stripping around it fell lately; one still standing proud has weathered longest.
+        let fresh = 0.5 * smoothstep(-1.0, STRAY, lag);
+        Surface { color: c, lamination: 0.0, grain: 0.45, cracks: 0.3, fresh }
     }
 
     fn coats(&self) -> Coats {
@@ -133,7 +176,7 @@ impl Body for Dome {
             spalls: 0.3,
             lichen: 0.9,
             moss: 0.6,
-            streaks: 1.0,
+            streaks: 0.35,
             stain: WATER.lerp(self.stain * 0.5, 0.35),
             veins: 1.0,
             vein_width: (0.015, 0.06),
@@ -150,5 +193,134 @@ impl Body for Dome {
 
     fn debris(&self) -> Option<Debris> {
         Some(SWELL)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Formation, Kind};
+
+    struct Hit {
+        y: f32,
+        sheet: Option<usize>,
+    }
+
+    /// Rays from the dome's centre, 2° apart in azimuth and 1° in elevation, each to where it leaves the dome's mass:
+    /// the sheet bared there, or none where the ground or the swell at its foot covers it.
+    fn survey(seed: u64) -> (Dome, Vec<Vec<Hit>>) {
+        let (mut r, nseed) = crate::stream(seed);
+        let dome = Dome::new(seed, nseed, &mut r);
+        let f = Formation::of_kind(Kind::Dome, seed);
+        let hits = (0..180)
+            .map(|a| {
+                let az = (a as f32 * 2.0).to_radians();
+                (0..89)
+                    .map(|e| {
+                        let el = (e as f32).to_radians();
+                        let dir = Vec3::new(el.cos() * az.cos(), el.sin(), el.cos() * az.sin());
+                        let (mut inside, mut t) = (0.0, 0.1);
+                        while dome.mass(dome.center + dir * t) < 0.0 {
+                            inside = t;
+                            t += 0.1;
+                        }
+                        for _ in 0..12 {
+                            let mid = 0.5 * (inside + t);
+                            if dome.mass(dome.center + dir * mid) < 0.0 {
+                                inside = mid;
+                            } else {
+                                t = mid;
+                            }
+                        }
+                        let s = dome.center + dir * inside;
+                        let n = gradient(|q| dome.mass(q), s, 0.01).normalize();
+                        let sheet = dome.sheeted(s - n * 0.5 * dome.thickness).1;
+                        let bared = s - n * dome.thickness * sheet as f32 + n * 0.08;
+                        let open = bared.y > 0.0 && f.eval(Vec3::new(bared.x, bared.y * f.proportion, bared.z), Stage::Weathering) > 0.0;
+                        Hit { y: s.y, sheet: open.then_some(sheet) }
+                    })
+                    .collect()
+            })
+            .collect();
+        (dome, hits)
+    }
+
+    /// Pieces of one sheet each, of at least 8 rays, that no ray of the same sheet joins.
+    fn patches(hits: &[Vec<Hit>]) -> usize {
+        let (na, ne) = (hits.len(), hits[0].len());
+        let mut seen = vec![false; na * ne];
+        let mut count = 0;
+        for start in 0..na * ne {
+            let Some(k) = hits[start / ne][start % ne].sheet else { continue };
+            if seen[start] {
+                continue;
+            }
+            seen[start] = true;
+            let (mut stack, mut size) = (vec![start], 0);
+            while let Some(i) = stack.pop() {
+                size += 1;
+                let (a, e) = (i / ne, i % ne);
+                let next = [((a + 1) % na, e), ((a + na - 1) % na, e), (a, e + 1), (a, e.wrapping_sub(1))];
+                for (b, f) in next.into_iter().filter(|&(_, f)| f < ne) {
+                    let j = b * ne + f;
+                    if !seen[j] && hits[b][f].sheet == Some(k) {
+                        seen[j] = true;
+                        stack.push(j);
+                    }
+                }
+            }
+            count += usize::from(size >= 8);
+        }
+        count
+    }
+
+    // A dome bares many separate sheets at several depths, each thin beside the dome; their broken edges reach nearly
+    // every side and height of it, the lowest third included, so its swell does not bury them; and on its flanks an
+    // outer sheet ends upslope of the one beneath it, its edge facing down the slope, far more often than the other way.
+    #[test]
+    fn a_dome_bares_many_thin_sheets_lapped_like_slates() {
+        for seed in 0..5 {
+            let (dome, hits) = survey(seed);
+            let top = dome.center.y + dome.radii.y;
+            let mut sheets: Vec<usize> = hits.iter().flatten().filter_map(|h| h.sheet).collect();
+            sheets.sort_unstable();
+            sheets.dedup();
+            let mut regions = [[0usize; 4]; 3];
+            let (mut down, mut up) = (0, 0);
+            for (a, column) in hits.iter().enumerate() {
+                for (e, h) in column.iter().enumerate() {
+                    let Some(k) = h.sheet else { continue };
+                    let band = ((h.y / top * 3.0) as usize).min(2);
+                    let mut edge = |other: &Hit| {
+                        if other.sheet.is_some_and(|o| o != k) {
+                            regions[band][a * 4 / hits.len()] += 1;
+                        }
+                    };
+                    edge(&hits[(a + 1) % hits.len()][e]);
+                    if let Some(above) = column.get(e + 1) {
+                        edge(above);
+                        // On the crown, nearly level, an edge faces no way in particular.
+                        match above.sheet.filter(|_| band < 2) {
+                            Some(o) if o < k => down += 1,
+                            Some(o) if o > k => up += 1,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            let lapped = down as f32 / (down + up) as f32;
+            let patches = patches(&hits);
+            eprintln!(
+                "dome seed {seed}: {patches} sheets bared at {} depths, each {:.2} m of a {top:.2} m dome; edges by third of its height (low to high) and quarter: {regions:?}; {:.0}% of those on its flanks lap downslope",
+                sheets.len(),
+                dome.thickness,
+                lapped * 100.0
+            );
+            assert!(patches >= 10 && sheets.len() >= 3, "seed {seed}: {patches} sheets bared at {} depths", sheets.len());
+            assert!(dome.thickness < top / 12.0, "seed {seed}: sheets {} m thick on a dome {top} m high", dome.thickness);
+            assert!(regions[0].iter().all(|&n| n > 0), "seed {seed}: the swell hides the low edges on a side: {regions:?}");
+            assert!(regions.iter().flatten().filter(|&&n| n > 0).count() >= 10, "seed {seed}: edges reach too few sides and heights: {regions:?}");
+            assert!(lapped > 0.6, "seed {seed}: only {lapped} of edges lap downslope");
+        }
     }
 }
