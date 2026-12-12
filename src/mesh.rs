@@ -1,5 +1,5 @@
 use crate::cover::{Exposure, NO_VEIN};
-use crate::shape::{smoothstep, TETRAHEDRON};
+use crate::shape::{gradient, smoothstep};
 use crate::{Formation, Stage, Surface};
 use glam::Vec3;
 use rayon::prelude::*;
@@ -56,7 +56,7 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Timings) {
     let shaded: Vec<Vertex> = positions
         .par_iter()
         .map(|&p| {
-            let g = gradient(&|q| f.eval(q, stage), p, h);
+            let g = gradient(|q| f.eval(q, stage), p, h);
             let nrm = g.try_normalize().unwrap_or(Vec3::Y);
             // Occlusion reads the field as distance. A scaled-down field is rescaled by its slope here, never below the
             // kind's own factor: in a sharp crease the probes straddle two faces and report a slope that is too small.
@@ -165,13 +165,7 @@ fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32, 
             let (bx, by, bz) = ((x / BLOCK).min(nb[0] - 1), (y / BLOCK).min(nb[1] - 1), (z / BLOCK).min(nb[2] - 1));
             let (fx, fy, fz) =
                 ((x - bx * BLOCK) as f32 / BLOCK as f32, (y - by * BLOCK) as f32 / BLOCK as f32, (z - bz * BLOCK) as f32 / BLOCK as f32);
-            let c = |dx, dy, dz| coarse[cidx(bx + dx, by + dy, bz + dz)];
-            let l = |a: f32, b: f32, t: f32| a + (b - a) * t;
-            l(
-                l(l(c(0, 0, 0), c(1, 0, 0), fx), l(c(0, 1, 0), c(1, 1, 0), fx), fy),
-                l(l(c(0, 0, 1), c(1, 0, 1), fx), l(c(0, 1, 1), c(1, 1, 1), fx), fy),
-                fz,
-            )
+            trilinear(|dx, dy, dz| coarse[cidx(bx + dx, by + dy, bz + dz)], Vec3::new(fx, fy, fz))
         })
         .collect();
     let exact: Vec<Vec<f32>> = near
@@ -213,6 +207,16 @@ fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32, 
     surface_nodes.dedup();
     t.field_ms = t0.elapsed().as_secs_f64() * 1e3;
     Grid { n, field, surface: surface_nodes }
+}
+
+// The value at `f` within a cell from its corners' values `c(dx, dy, dz)`.
+fn trilinear(c: impl Fn(usize, usize, usize) -> f32, f: Vec3) -> f32 {
+    let l = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    l(
+        l(l(c(0, 0, 0), c(1, 0, 0), f.x), l(c(0, 1, 0), c(1, 1, 0), f.x), f.y),
+        l(l(c(0, 0, 1), c(1, 0, 1), f.x), l(c(0, 1, 1), c(1, 1, 1), f.x), f.y),
+        f.z,
+    )
 }
 
 /// Breaks off rock thinner than the grid holds and cleans up what is thinner than a cell. Returns, sorted by node, each
@@ -494,13 +498,7 @@ fn break_wedges(
         }
         let f = g - base;
         let b = [base.x as usize, base.y as usize, base.z as usize];
-        let v = |dx: usize, dy: usize, dz: usize| field[((b[2] + dz) * n[1] + b[1] + dy) * n[0] + b[0] + dx];
-        let l = |a: f32, b: f32, t: f32| a + (b - a) * t;
-        Some(l(
-            l(l(v(0, 0, 0), v(1, 0, 0), f.x), l(v(0, 1, 0), v(1, 1, 0), f.x), f.y),
-            l(l(v(0, 0, 1), v(1, 0, 1), f.x), l(v(0, 1, 1), v(1, 1, 1), f.x), f.y),
-            f.z,
-        ))
+        Some(trilinear(|dx, dy, dz| field[((b[2] + dz) * n[1] + b[1] + dy) * n[0] + b[0] + dx], f))
     };
     let directions: Vec<Vec3> =
         (14..27).map(|k| Vec3::new((k % 3) as f32 - 1.0, ((k / 3) % 3) as f32 - 1.0, (k / 9) as f32 - 1.0).normalize()).collect();
@@ -654,9 +652,9 @@ fn keep_support(
 }
 
 // Rock this low, in metres, stands on the ground.
-const GROUNDED: f32 = 0.3;
+pub(crate) const GROUNDED: f32 = 0.3;
 
-fn find(p: &mut [u32], mut x: u32) -> u32 {
+pub(crate) fn find(p: &mut [u32], mut x: u32) -> u32 {
     while p[x as usize] != x {
         p[x as usize] = p[p[x as usize] as usize];
         x = p[x as usize];
@@ -699,11 +697,6 @@ fn crossing_along(eval: &(impl Fn(Vec3) -> f32 + Sync), from: Vec3, dir: Vec3, s
         }
     }
     from + dir * (t0 + (t1 - t0) * f0 / (f0 - f1))
-}
-
-/// Four times the step times the gradient, from four samples.
-fn gradient(eval: &(impl Fn(Vec3) -> f32 + Sync), p: Vec3, h: f32) -> Vec3 {
-    TETRAHEDRON.iter().fold(Vec3::ZERO, |acc, &o| acc + o * eval(p + o * h))
 }
 
 /// Dual contouring: the vertex goes to the point nearest every tangent plane through the edge crossings, so in a cell
@@ -1075,24 +1068,7 @@ mod tests {
 
     // The nearest hit along the line from `from` in `dir`.
     fn cast(positions: &[Vec3], indices: &[u32], from: Vec3, dir: Vec3) -> Option<f32> {
-        indices
-            .chunks(3)
-            .filter_map(|t| {
-                let [a, b, c] = [0, 1, 2].map(|k| positions[t[k] as usize]);
-                let (e1, e2) = (b - a, c - a);
-                let pv = dir.cross(e2);
-                let det = e1.dot(pv);
-                if det.abs() < 1e-9 {
-                    return None;
-                }
-                let tv = from - a;
-                let u = tv.dot(pv) / det;
-                let qv = tv.cross(e1);
-                let v = dir.dot(qv) / det;
-                let d = e2.dot(qv) / det;
-                ((0.0..=1.0).contains(&u) && v >= 0.0 && u + v <= 1.0 && d >= 0.0).then_some(d)
-            })
-            .min_by(f32::total_cmp)
+        indices.chunks(3).filter_map(|t| crate::thin::hit([0, 1, 2].map(|k| positions[t[k] as usize]), from, dir)).min_by(f32::total_cmp)
     }
 
     #[test]

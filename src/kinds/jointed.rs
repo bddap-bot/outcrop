@@ -1,6 +1,6 @@
 use crate::cover::{Coats, VARNISH, WATER};
 use crate::noise::{hash, perlin, ridged, unit};
-use crate::shape::{by_seed, grain, rounded_box, smin, smoothstep, warp, Rng, Strata, TETRAHEDRON};
+use crate::shape::{by_seed, gradient, grain, rounded_box, smin, smoothstep, warp, Rng, Strata};
 use crate::talus::{Debris, SWELL, TALUS};
 use crate::{Body, Kind, Stage, Surface};
 use glam::{Mat3, Vec3};
@@ -284,7 +284,8 @@ impl Jointed {
     // The gradients of the bed's and the two joints' coordinates at `p`, the same in every bed.
     fn planes(&self, p: Vec3) -> [Vec3; 3] {
         const H: f32 = 0.05;
-        [gradient(&|q| self.strata.coord(q), p, H), gradient(&|q| self.joint(q, 0, 0), p, H), gradient(&|q| self.joint(q, 0, 1), p, H)]
+        let g = |f: &dyn Fn(Vec3) -> f32| gradient(f, p, H) / (4.0 * H);
+        [g(&|q| self.strata.coord(q)), g(&|q| self.joint(q, 0, 0)), g(&|q| self.joint(q, 0, 1))]
     }
 
     // The beds whose cut, which runs on through the bed above, comes within `reach` metres of bed coordinate `bed`.
@@ -359,8 +360,7 @@ impl Jointed {
         if rock.iter().all(|r| r.1 <= -SKIN) {
             return Face { normal: Vec3::Y, touch: None };
         }
-        let probe = TETRAHEDRON.map(|o| self.stratified(c + o * 0.15, stage));
-        let g = TETRAHEDRON.iter().zip(probe).fold(Vec3::ZERO, |acc, (o, v)| acc + *o * v).try_normalize().unwrap_or(Vec3::Y);
+        let g = gradient(|q| self.stratified(q, stage), c, 0.15).try_normalize().unwrap_or(Vec3::Y);
         let jitter =
             Vec3::new(unit(hash(ids[0], ids[1], ids[2], 1)), unit(hash(ids[0], ids[1], ids[2], 2)), unit(hash(ids[0], ids[1], ids[2], 3))) - 0.5;
         let g = (g + jitter * 0.15).normalize();
@@ -443,7 +443,7 @@ impl Jointed {
         if stage >= Stage::Weathering {
             // Eased across partings as the soft beds' recess is, so weathering steps nowhere a bed meets a bed.
             let soft = self.strata.blended(self.strata.coord(p), |_| 0.12, |i| self.strata.softness(i));
-            let upright = across(gradient(&|q| self.mass(q), p, 0.5), Vec3::Y, 0.85, 0.35);
+            let upright = across(gradient(|q| self.mass(q), p, 0.5) / 2.0, Vec3::Y, 0.85, 0.35);
             let flute = ridged(Vec3::new(p.x * 1.1, p.y * 0.12, p.z * 1.1), 3, self.nseed ^ 99);
             d += self.flute_amp * flute * smoothstep(0.3, 1.5, p.y) * upright;
             d += GRAIN * (0.6 + 0.8 * soft) * grain(p, self.nseed);
@@ -477,7 +477,7 @@ impl Jointed {
             if (gap - at.abs()).min(bound) <= d.max(open) {
                 return;
             }
-            let surface = *surface.get_or_insert_with(|| gradient(&|q| self.mass(q), p, LIP_REACH));
+            let surface = *surface.get_or_insert_with(|| gradient(|q| self.mass(q), p, LIP_REACH) / (4.0 * LIP_REACH));
             let depth = CRACK_DEPTH * ground * across(surface, normal, LIP_COS, LIP_COS);
             let floor = self.solid(p - normal * at, stage, ask).0 + depth;
             open = open.max((gap - at.abs()).min(floor).min(bound));
@@ -505,10 +505,6 @@ impl Jointed {
         d = d.max(open).max(-DEEP);
         Cut { d, layer, crack: (nearest / (self.crack_gap * 3.0)).min(1.0) }
     }
-}
-
-fn gradient(f: &dyn Fn(Vec3) -> f32, p: Vec3, h: f32) -> Vec3 {
-    TETRAHEDRON.iter().fold(Vec3::ZERO, |acc, o| acc + *o * f(p + *o * h)) / (4.0 * h)
 }
 
 // 0 where `g` is within acos(`cos`) of `axis` either way, rising to 1 where its component along `axis` is `width` below

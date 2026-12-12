@@ -1,6 +1,6 @@
 use crate::cover::{Coats, WATER};
 use crate::noise::{perlin, worley};
-use crate::shape::{by_seed, ellipsoid, grain, smax, smoothstep, warp, Rng, Strata, TETRAHEDRON};
+use crate::shape::{by_seed, ellipsoid, gradient, grain, smax, smoothstep, warp, Rng, Strata};
 use crate::talus::{Debris, SWELL};
 use crate::{Body, Stage, Surface};
 use glam::{Mat3, Vec3};
@@ -82,7 +82,7 @@ impl Dome {
         // Where a sheet broke away is decided on the surface and carried inward along its normal, so each
         // broken edge is a wall square to its sheet. Decided in space, the wall met the sheet at any angle, often a
         // grazing one, leaving an edge thinner than a cell that meshed as a row of teeth.
-        let g = TETRAHEDRON.iter().fold(Vec3::ZERO, |acc, o| acc + *o * self.mass(p + *o * 0.05));
+        let g = gradient(|q| self.mass(q), p, 0.05);
         let on_surface = p - g.normalize_or_zero() * m;
         for k in (0..SHELLS).rev() {
             let gone = -0.15 - 0.15 * k as f32 - perlin(on_surface * 0.16, self.nseed ^ (40 + k as u32));

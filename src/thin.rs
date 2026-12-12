@@ -1,10 +1,9 @@
+use crate::mesh::{find, GROUNDED};
 use crate::Mesh;
 use glam::{IVec3, Vec3};
 use rayon::prelude::*;
 use std::collections::HashMap;
 
-// Near the ground the rock meets the plain at a grazing angle, which is the contact, not a wedge.
-const ABOVE_GROUND: f32 = 0.3;
 const MIN_PATCH_CELLS: f32 = 4.0;
 
 /// Rock thinner than a cell where it is not an edge: each patch of the surface at least four cells² in area whose
@@ -38,7 +37,8 @@ pub fn thin_patches(mesh: &Mesh, cell: f32) -> Vec<f32> {
         .into_par_iter()
         .map(|i| {
             let n = normal[i].normalize_or_zero();
-            if pos[i].y < ABOVE_GROUND || n == Vec3::ZERO {
+            // Near the ground the rock meets the plain at a grazing angle, which is the contact, not a wedge.
+            if pos[i].y < GROUNDED || n == Vec3::ZERO {
                 return false;
             }
             let dir = -n;
@@ -57,33 +57,25 @@ pub fn thin_patches(mesh: &Mesh, cell: f32) -> Vec<f32> {
             })
         })
         .collect();
-    let mut parent: Vec<usize> = (0..pos.len()).collect();
+    let mut parent: Vec<u32> = (0..pos.len() as u32).collect();
     for t in &tris {
         for k in 0..3 {
-            let (a, b) = (t[k] as usize, t[(k + 1) % 3] as usize);
-            if thin[a] && thin[b] {
-                let (ra, rb) = (root(&mut parent, a), root(&mut parent, b));
-                parent[ra] = rb;
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            if thin[a as usize] && thin[b as usize] {
+                let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
+                parent[ra as usize] = rb;
             }
         }
     }
-    let mut area: HashMap<usize, f32> = HashMap::new();
+    let mut area: HashMap<u32, f32> = HashMap::new();
     for t in &tris {
         let [a, b, c] = t.map(|i| pos[i as usize]);
         let share = (b - a).cross(c - a).length() / 6.0;
         for &i in t.iter().filter(|&&i| thin[i as usize]) {
-            *area.entry(root(&mut parent, i as usize)).or_default() += share;
+            *area.entry(find(&mut parent, i)).or_default() += share;
         }
     }
     area.into_values().filter(|&a| a >= MIN_PATCH_CELLS * cell * cell).collect()
-}
-
-fn root(parent: &mut [usize], mut x: usize) -> usize {
-    while parent[x] != x {
-        parent[x] = parent[parent[x]];
-        x = parent[x];
-    }
-    x
 }
 
 // An edge's vertices are split, one for each face, so the surface is joined up by position first.
@@ -104,7 +96,7 @@ fn welded(mesh: &Mesh) -> (Vec<Vec3>, Vec<[u32; 3]>) {
     (pos, tris)
 }
 
-fn hit([a, b, c]: [Vec3; 3], from: Vec3, dir: Vec3) -> Option<f32> {
+pub fn hit([a, b, c]: [Vec3; 3], from: Vec3, dir: Vec3) -> Option<f32> {
     let (e1, e2) = (b - a, c - a);
     let p = dir.cross(e2);
     let det = e1.dot(p);

@@ -206,7 +206,12 @@ impl Strata {
 
 pub const GROUND: Vec3 = Vec3::new(0.55, 0.47, 0.37);
 
-pub const TETRAHEDRON: [Vec3; 4] = [Vec3::new(1.0, -1.0, -1.0), Vec3::new(-1.0, -1.0, 1.0), Vec3::new(-1.0, 1.0, -1.0), Vec3::new(1.0, 1.0, 1.0)];
+const TETRAHEDRON: [Vec3; 4] = [Vec3::new(1.0, -1.0, -1.0), Vec3::new(-1.0, -1.0, 1.0), Vec3::new(-1.0, 1.0, -1.0), Vec3::new(1.0, 1.0, 1.0)];
+
+/// Four times the step times the gradient, from four samples.
+pub fn gradient(f: impl Fn(Vec3) -> f32, p: Vec3, h: f32) -> Vec3 {
+    TETRAHEDRON.iter().fold(Vec3::ZERO, |acc, &o| acc + o * f(p + o * h))
+}
 
 pub fn warp(p: Vec3, freq: f32, seed: u32) -> Vec3 {
     let q = p * freq;
