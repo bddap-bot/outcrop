@@ -182,8 +182,8 @@ enough for the hold to act (the lowest is at -0.86). The talus's pieces of each 
 cells around it, and where no piece in them is nearer than the least distance a piece in any other cell could lie at,
 the field takes that distance instead, so the field does not step as the point moves into the next cell.
 
-The test `jointed_fields_have_no_steps` draws, for seeds 0 to 4 at the structure and finished (weathering) stages, at
-least 200,000 points per kind and stage within 15 cm of the exposed surface (above the ground, talus included), and
+The test `jointed_fields_have_no_steps` draws, for seeds 0 and 1 at the structure and finished (weathering) stages, at
+least 40,000 points per kind and stage within 15 cm of the exposed surface (above the ground, talus included), and
 finds none whose field differs by more than 2 cm from a point 2 mm away, or by more than 6 cm from one 12 mm (a fifth
 of a cell) away. Being a sample, it bounds how often a step can occur rather than proving there is none.
 

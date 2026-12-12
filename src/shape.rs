@@ -236,3 +236,19 @@ pub fn bury(d: f32, p: Vec3) -> f32 {
 pub fn sink(h: f32) -> f32 {
     h - 0.4 * smoothstep(0.6, 0.0, h)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn neighbouring_seeds_of_a_kind_never_share_a_form_or_palette() {
+        let n = crate::Kind::ALL.len() as u64;
+        for len in [3, 5] {
+            let items: Vec<usize> = (0..len).collect();
+            for first in 0..n {
+                let mut picks: Vec<usize> = (0..len as u64).map(|j| super::by_seed(first + n * j, &items)).collect();
+                picks.sort_unstable();
+                assert_eq!(picks, items, "{len} choices for seeds {first} + {n}k");
+            }
+        }
+    }
+}
