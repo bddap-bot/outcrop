@@ -1,6 +1,6 @@
 use crate::cover::{Coats, WATER};
 use crate::noise::{hash, perlin, ridged, unit};
-use crate::shape::{by_seed, grain, sink, smoothstep, xz, Rng, Strata};
+use crate::shape::{by_seed, grain, sink, smoothstep, xz, Rng};
 use crate::talus::Debris;
 use crate::{Body, Stage, Surface};
 use glam::{Vec2, Vec3};
@@ -153,10 +153,6 @@ impl Body for Karst {
 
     fn coats(&self) -> Coats {
         Coats { dust: 0.3, spalls: 0.5, lichen: 0.9, moss: 0.6, streaks: 1.4, stain: WATER, veins: 1.0, vein_width: (0.005, 0.025) }
-    }
-
-    fn strata(&self) -> Option<&Strata> {
-        None
     }
 
     fn extent(&self) -> (f32, f32) {

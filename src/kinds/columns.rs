@@ -1,6 +1,6 @@
 use crate::cover::{Coats, VARNISH, WATER};
 use crate::noise::{hash, perlin, unit, voronoi, Cell};
-use crate::shape::{by_seed, grain, sink, smoothstep, xz, Rng, Strata};
+use crate::shape::{by_seed, grain, sink, smoothstep, xz, Rng};
 use crate::talus::{Debris, Lump, TALUS};
 use crate::{Body, Stage, Surface};
 use glam::{Vec2, Vec3};
@@ -169,10 +169,6 @@ impl Body for Columns {
             veins: 0.25,
             vein_width: (0.005, 0.015),
         }
-    }
-
-    fn strata(&self) -> Option<&Strata> {
-        None
     }
 
     fn extent(&self) -> (f32, f32) {

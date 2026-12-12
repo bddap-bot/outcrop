@@ -1,6 +1,6 @@
 use crate::cover::{Coats, WATER};
 use crate::noise::{perlin, worley};
-use crate::shape::{by_seed, ellipsoid, gradient, grain, smax, smoothstep, warp, Rng, Strata};
+use crate::shape::{by_seed, ellipsoid, gradient, grain, smax, smoothstep, warp, Rng};
 use crate::talus::{Debris, SWELL};
 use crate::{Body, Stage, Surface};
 use glam::{Mat3, Vec3};
@@ -138,10 +138,6 @@ impl Body for Dome {
             veins: 1.0,
             vein_width: (0.015, 0.06),
         }
-    }
-
-    fn strata(&self) -> Option<&Strata> {
-        None
     }
 
     fn extent(&self) -> (f32, f32) {

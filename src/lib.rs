@@ -87,7 +87,9 @@ trait Body: Send + Sync {
     /// Only asked of the finished rock: colour is the last thing weathering does.
     fn surface(&self, p: Vec3) -> Surface;
     fn coats(&self) -> Coats;
-    fn strata(&self) -> Option<&Strata>;
+    fn strata(&self) -> Option<&Strata> {
+        None
+    }
     /// How far the rock reaches from the vertical axis, and how high.
     fn extent(&self) -> (f32, f32);
     /// What it sheds at its foot; nothing for rock that stands in its own bedrock with no cliff to fall from.
