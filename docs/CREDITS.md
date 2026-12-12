@@ -8,5 +8,6 @@ scaled; nothing else is changed.
 | `tor-photo.jpg` | [Bowerman's Nose, Dartmoor](https://commons.wikimedia.org/wiki/File:Bowerman%27s_Nose_-_panoramio.jpg) | Mark A Coleman | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | `butte-photo.jpg` | [West Mitten Butte, Monument Valley, Arizona](https://commons.wikimedia.org/wiki/File:West_Mitten_Butte,_Monument_Valley,_Arizona.jpg) | Christian David | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 | `tor-ground-photo.jpg` | [Haytor, May 2011](https://commons.wikimedia.org/wiki/File:Haytor,_May_2011_2.jpg) | Nilfanion | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| `dome-photo.jpg` | [Enchanted Rock, Texas](https://commons.wikimedia.org/wiki/File:Enchanted_Rock_(50753440137).jpg) | G. Lamar | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
 
-The rendered halves of `camera.jpg` and `talus.jpg` are this project's own.
+The rendered halves of `camera.jpg`, `talus.jpg` and `sheets.jpg` are this project's own.

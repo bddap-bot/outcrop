@@ -28,11 +28,14 @@ magick \( "$tmp/columns.png" "$tmp/arch.png" +append \) \( "$tmp/hoodoos.png" "$
 magick \( "$tmp/butte.png" "$tmp/cuesta.png" "$tmp/tor.png" +append \) -resize 2400x -quality 88 jointed.jpg
 magick "$tmp"/dome[0-2].png +append -resize 2400x -quality 88 dome.jpg
 
+shot dome-sheets --kind dome --seed 13 --az 125 --zoom 0.45
+magick "$tmp/dome-sheets.png" dome-photo.jpg +append -resize 2400x -quality 88 sheets.jpg
+
 shot talus-butte --kind butte --seed 1
 shot talus-tor --kind tor --seed 1
 magick \( "$tmp/talus-butte.png" butte-photo.jpg +append \) \( "$tmp/talus-tor.png" tor-ground-photo.jpg +append \) -append -resize 2400x -quality 88 talus.jpg
 
-close=(--kind butte --seed 3 --eye 4.6,3.0,2.6 --look 0,2.8,0 --sun-az -60 --sun-el 32)
+close=(--kind butte --seed 3 --eye 3.77,6.4,2.64 --look 1.88,6.2,1.32 --sun-az -60 --sun-el 32)
 shot detail-off "${close[@]}" --detail 0
 shot detail-on "${close[@]}" --detail 1
 magick "$tmp/detail-off.png" "$tmp/detail-on.png" +append -resize 2400x -quality 90 detail.jpg

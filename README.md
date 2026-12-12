@@ -9,7 +9,7 @@ normals, colour and ambient occlusion, plus the parameters a shader needs to dra
 ## Kinds
 
 A seed picks one of eight kinds, or you name one with `--kind`. Each has its own way of forming, and each comes in
-three forms (a dome, for example, as a whaleback, a half dome or a sugarloaf), five palettes and seven proportions
+three forms (a dome, for example, as a whaleback, a round bornhardt or a steep-sided knob), five palettes and seven proportions
 (see [Variety](#variety)).
 
 ### columns
@@ -48,10 +48,22 @@ steep-sided; a cuesta, the same beds tilted; a tor, a stack of granite blocks.
 ### dome
 
 Granite that swelled as the rock above it wore away and shed curved sheets parallel to its surface (exfoliation).
-Where a sheet has fallen it leaves a ledge. Left to right: a whaleback, a half
-dome whose sheer side is where a sheet as tall as the dome fell, and a sugarloaf.
+A dome is wider than it is tall, and its skin is sixteen sheets, each 7 to 20 cm thick. How many have come off
+follows broad lobes, fewer on the crown than down the flanks, so an outer sheet mostly ends upslope of the one beneath
+it, its broken edge facing down the slope like a slate's; where each sheet ends wanders on its own, so they break into
+separate pieces whose edges step in low arcs over the whole dome. Left to right: a whaleback, a round bornhardt and a
+steep-sided knob.
 
-![whaleback, half dome and sugarloaf](docs/dome.jpg)
+![whaleback, bornhardt and knob](docs/dome.jpg)
+
+![a dome of sheets beside a real one](docs/sheets.jpg)
+
+Left, dome seed 13 from standing height. Right,
+[Enchanted Rock, Texas](https://commons.wikimedia.org/wiki/File:Enchanted_Rock_(50753440137).jpg) by G. Lamar,
+[CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), cropped (`docs/dome-photo.jpg`). The test
+`a_dome_bares_many_thin_sheets_lapped_like_slates` casts rays over seeds 0 to 4 and measures how many separate sheets
+each bares, how thin they are beside the dome, where on it their broken edges fall (the low flanks included, where the
+dome rises from its swell) and which way the edges face.
 
 ## Variety
 
@@ -159,12 +171,12 @@ loose to hover over the gap. Its floor is square to its walls. Partings
 do not crack: a soft bed's recess shows them. Where rock broke, the
 field rounds nothing: block faces, crack walls, a cuesta's dip slope, the rims of columns and the edges of a dome's
 sheets meet in true creases, and the masses of bedded rock are cut square. What stays round is weathering: a soft bed
-worn back under a hard one, a tor's blocks (corestones, rounded underground before they were bared), the rim of a
-half dome's sheer face, and the blends between masses, which only fill the corners between them. A column's top rises
+worn back under a hard one, a tor's blocks (corestones, rounded underground before they were bared), and the blends between masses, which only fill the corners between them. A column's top rises
 or sinks from its rim in flat facets. A cuesta's beds are at least 50 cm thick; its dip slope runs along the beds through the middle of one, so it leaves no
 plate of a bed thinner than a cell; and its faces carry no flutes, which would notch the lip of every bed they cross.
-Where a dome's sheet broke away is decided on its surface and carried inward along the normal, so each broken edge is a wall
-square to its sheet rather than a wedge thinner than a cell.
+Where a dome's sheet broke away is decided on its surface and carried inward along the normal, so each broken edge stands
+across its sheet rather than as a wedge thinner than a cell. The edge leans 27° back from square to its sheet; a square
+edge leaves a crease at its foot that meshes as a row of teeth.
 A straight-flanked karst blade stands at its full height for 0.1 m either side of its line, and its flanks fall more
 steeply to keep its footprint, so its crest is not a knife edge the break above would take off.
 
@@ -178,9 +190,10 @@ below it, and one left out that could still matter would make the floor jump. Th
 `jointed_fields_ignore_what_lies_past_their_hold` checks that asking out to 4 m instead gives the same field, to the
 bit, at points drawn through the rock and just outside it (where the field is at most 0.5), seeds 0 to 4, with at
 least 5,000 per kind and stage above the hold. It guards butte and cuesta: none of the tor points it draws lies deep
-enough for the hold to act (the lowest is at -0.86). The talus's pieces of each size lie one at most to a cell of a grid as wide as that size. A point asks only the nine
+enough for the hold to act (the lowest is at -0.86). The talus's pieces of each size lie at most one to a cell of a grid as wide as that size. A point asks only the nine
 cells around it, and where no piece in them is nearer than the least distance a piece in any other cell could lie at,
-the field takes that distance instead, so the field does not step as the point moves into the next cell.
+the field takes that distance instead, so the field does not step as the point moves into the next cell. The test below
+checks this only for the pieces around butte, cuesta and tor.
 
 The test `jointed_fields_have_no_steps` draws, for seeds 0 and 1 at the structure and finished (weathering) stages, at
 least 40,000 points per kind and stage within 15 cm of the exposed surface (above the ground, talus included), and
@@ -199,8 +212,8 @@ The mesh stops at its cell size, 6 cm in these pictures. Below that the detail i
 pixel, in the fragment shader, from noise in the same world space: grain down to a couple of
 millimetres, laminae that follow the bedding, pock marks and hairline cracks. It shades as relief
 (a perturbed normal and darkened hollows), costs no triangles, and each octave fades out before it
-gets smaller than a pixel, so distant rock does not shimmer. Left is the mesh alone, right is the
-same view with the detail on, from about three metres:
+gets smaller than a pixel, so distant rock does not shimmer. A butte's cliff above its talus from about two metres,
+left the mesh alone, right with the detail on:
 
 ![the same close-up without and with per-pixel detail](docs/detail.jpg)
 
@@ -272,19 +285,19 @@ to include.
 ## Speed
 
 Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the faster of two runs on 16 threads of
-a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 60 to 64 through the runs), so an
+a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 38 to 44 through the runs), so an
 idle machine is faster than this. For every kind but karst, which stands in its own bedrock, most of the triangles are the talus:
 
 | kind | triangles | field | meshing | shading | total |
 |---|---|---|---|---|---|
-| butte | 72k | 2.37 s | 0.88 s | 1.36 s | 4.71 s |
-| cuesta | 83k | 4.34 s | 2.28 s | 2.30 s | 9.19 s |
-| tor | 34k | 1.30 s | 0.70 s | 0.97 s | 3.07 s |
-| columns | 107k | 6.23 s | 1.65 s | 1.08 s | 9.01 s |
-| arch | 87k | 1.62 s | 1.00 s | 0.85 s | 3.53 s |
-| hoodoos | 73k | 1.70 s | 1.10 s | 0.72 s | 3.54 s |
-| karst | 49k | 1.21 s | 0.53 s | 0.28 s | 2.03 s |
-| dome | 107k | 2.42 s | 1.07 s | 1.15 s | 4.67 s |
+| butte | 72k | 2.74 s | 1.13 s | 1.32 s | 5.30 s |
+| cuesta | 83k | 5.29 s | 2.18 s | 1.88 s | 10.32 s |
+| tor | 34k | 1.10 s | 0.54 s | 1.08 s | 2.84 s |
+| columns | 107k | 5.52 s | 1.79 s | 0.97 s | 8.37 s |
+| arch | 87k | 1.61 s | 1.24 s | 0.75 s | 3.76 s |
+| hoodoos | 73k | 3.26 s | 1.52 s | 0.80 s | 5.68 s |
+| karst | 49k | 0.94 s | 0.39 s | 0.28 s | 1.62 s |
+| dome | 94k | 4.29 s | 2.63 s | 2.63 s | 9.59 s |
 
 Evaluating the field is the slow part: sampling it, then again for the normal at every edge crossing and for shading
 each vertex (its normal, its occlusion and the rock above it), a few million evaluations of layered noise per formation.
