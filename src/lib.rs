@@ -9,7 +9,7 @@ mod thin;
 
 use cover::{Coats, Cover, Exposure};
 pub use cover::{Layer, Layers, NO_VEIN};
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 pub use mesh::{generate, write_obj, Mesh, Timings, Vertex};
 use shape::{bury, Rng, Strata};
 use talus::{Debris, Fallen, Talus};
@@ -97,6 +97,10 @@ trait Body: Send + Sync {
     fn scale(&self, _: Stage) -> f32 {
         1.0
     }
+    /// The least the finished field reaches past `extent`'s reach, for a field that stops growing out there.
+    fn floor(&self) -> f32 {
+        f32::INFINITY
+    }
 }
 
 pub struct Formation {
@@ -107,6 +111,8 @@ pub struct Formation {
     /// (joints, columns, cliff faces) stays vertical.
     proportion: f32,
     talus: Option<Talus>,
+    /// Past this distance from the vertical axis there is no rock.
+    clear: f32,
     bounds: (Vec3, Vec3),
     cover: Cover,
 }
@@ -154,10 +160,10 @@ impl Formation {
             Talus::new(debris, &mut r, nseed, reach, top * proportion, rock, |p| body.surface(unstretched(p)).color)
         });
         let beyond = talus.as_ref().map_or(0.0, |t| (t.outer() - reach).max(0.0));
-        let reach = reach + PAD + (beyond / LATTICE).ceil() * LATTICE;
-        let bounds = (Vec3::new(-reach, -PAD, -reach), Vec3::new(reach, top * proportion + PAD, reach));
-        let cover = Cover::new(body.coats(), seed, bounds.0, Vec3::new(reach, top * proportion, reach));
-        Formation { seed, kind, body, proportion, talus, bounds, cover }
+        let side = reach + PAD + (beyond / LATTICE).ceil() * LATTICE;
+        let bounds = (Vec3::new(-side, -PAD, -side), Vec3::new(side, top * proportion + PAD, side));
+        let cover = Cover::new(body.coats(), seed, bounds.0, Vec3::new(side, top * proportion, side));
+        Formation { seed, kind, body, proportion, talus, clear: reach + PAD, bounds, cover }
     }
 
     /// The same rock carrying only `layers` (all of them unless set).
@@ -177,12 +183,21 @@ impl Formation {
 
     /// Negative inside the rock, positive outside, growing by between `scale` and 1 per metre away from it.
     pub fn eval(&self, p: Vec3, stage: Stage) -> f32 {
-        let d = self.carve(p, stage);
-        bury(self.talus.as_ref().filter(|_| stage >= Stage::Weathering).map_or(d, |t| t.add(d, p)), p)
+        let Some(talus) = self.talus.as_ref().filter(|_| stage >= Stage::Weathering) else { return bury(self.carve(p, stage), p) };
+        let fallen = talus.field(p);
+        // Out on the talus the rock's field is at least its least growth times the distance to where rock can be, and where
+        // that is already above the talus's the rock is not asked.
+        let out = Vec2::new(p.x, p.z).length() - self.clear;
+        let least = (self.rock_scale(stage) * out).min(self.body.floor() * self.proportion.min(1.0));
+        bury(if out > 0.0 && fallen < least { fallen } else { self.carve(p, stage).min(fallen) }, p)
+    }
+
+    fn rock_scale(&self, stage: Stage) -> f32 {
+        self.body.scale(stage) * self.proportion.min(1.0 / self.proportion)
     }
 
     pub fn scale(&self, stage: Stage) -> f32 {
-        let rock = self.body.scale(stage) * self.proportion.min(1.0 / self.proportion);
+        let rock = self.rock_scale(stage);
         self.talus.as_ref().filter(|_| stage >= Stage::Weathering).map_or(rock, |t| rock.min(t.scale()))
     }
 

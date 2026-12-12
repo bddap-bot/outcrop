@@ -191,6 +191,11 @@ impl Body for Columns {
         }
     }
 
+    // Past the last column the field is the distance to the edge of an empty cell, plus its grain.
+    fn floor(&self) -> f32 {
+        GAP - 0.01
+    }
+
     fn debris(&self) -> Option<Debris> {
         Some(Debris { lump: Lump::Prism, ..TALUS })
     }

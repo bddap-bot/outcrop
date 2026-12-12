@@ -80,6 +80,7 @@ pub enum Fallen {
     Fines(Vec3),
 }
 
+#[derive(Clone, Copy)]
 struct Piece {
     center: Vec3,
     half: Vec3,
@@ -104,6 +105,23 @@ pub struct Talus {
     steepest: f32,
     colors: Vec<Vec3>,
     fines: Vec3,
+    /// Every piece of each size, laid out once: the field asks for each many thousands of times.
+    laid: Vec<Laid>,
+}
+
+// The pieces of one size on the cells from `lo`, `n` to a side.
+struct Laid {
+    lo: i32,
+    n: usize,
+    cells: Vec<Option<Piece>>,
+}
+
+impl Laid {
+    // No piece lies past the slope's outer edge, so a cell off the table holds none.
+    fn get(&self, cell: [i32; 2]) -> Option<Piece> {
+        let at = cell.map(|c| c - self.lo);
+        at.iter().all(|&a| a >= 0 && (a as usize) < self.n).then(|| self.cells[at[1] as usize * self.n + at[0] as usize]).flatten()
+    }
 }
 
 impl Talus {
@@ -169,7 +187,30 @@ impl Talus {
         // The footprint's distance is exact at its nodes and interpolated between them, which can steepen it to √2.
         let wander = height * WANDER * PERLIN_SLOPE * WANDER_FREQ;
         let steepest = (1.0 + (slope * std::f32::consts::SQRT_2 + wander).powi(2)).sqrt() + LUMPS * LUMP_FREQ * PERLIN_SLOPE;
-        Talus { footprint, nseed, lump: debris.lump, sizes: debris.sizes, height, slope, spread, coarsest, steepest, colors, fines }
+        let mut t = Talus {
+            footprint,
+            nseed,
+            lump: debris.lump,
+            sizes: debris.sizes,
+            height,
+            slope,
+            spread,
+            coarsest,
+            steepest,
+            colors,
+            fines,
+            laid: Vec::new(),
+        };
+        t.laid = (0..t.sizes)
+            .map(|s| {
+                let size = t.coarsest / (1 << s) as f32;
+                let lo = (-outer / size).floor() as i32 - 1;
+                let n = (2 * -lo + 1) as usize;
+                let cells = (0..n * n).map(|i| t.piece(s, size, [lo + (i % n) as i32, lo + (i / n) as i32])).collect();
+                Laid { lo, n, cells }
+            })
+            .collect();
+        t
     }
 
     /// How far from the axis the slope and its pieces reach.
@@ -279,7 +320,7 @@ impl Talus {
         for a in -1..=1 {
             for b in -1..=1 {
                 let cell = [own[0] + a, own[1] + b];
-                if let Some(piece) = self.piece(s, size, cell) {
+                if let Some(piece) = self.laid[s].get(cell) {
                     let d = self.distance(&piece, p, hash(cell[0], cell[1], s as i32, 0x9e7) & 0xff);
                     if d < best.0 {
                         best = (d, Some(piece));
@@ -294,9 +335,9 @@ impl Talus {
         (0..self.sizes).map(|s| self.nearest(s, p)).fold((f32::MAX, None), |a, b| if b.0 < a.0 { b } else { a })
     }
 
-    /// The rock's field `d` with the talus banked against it.
-    pub fn add(&self, d: f32, p: Vec3) -> f32 {
-        d.min(smin(self.slab(p), self.pieces(p).0, 0.04))
+    /// The talus's own field, to be taken with the rock's by `min`.
+    pub fn field(&self, p: Vec3) -> f32 {
+        smin(self.slab(p), self.pieces(p).0, 0.04)
     }
 
     /// What lies at `p` where the talus, not the rock (whose field is `d`), is nearest.
