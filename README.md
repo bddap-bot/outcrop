@@ -150,7 +150,7 @@ plane, so it meshes with crisp edges. A spire, thin in two directions square to 
 stays, and a break that would cut a block loose from the ground (a block on a thin stem) is undone. A cell whose faces
 close sharper than 55° would otherwise mesh as a spike narrower than a cell; its vertex goes to the middle of its
 crossings instead. At a 15 cm cell the break makes meshing 1.2 to 2.4 times slower (best of five runs each way; butte and
-tor are the worst); the butte, cuesta and tor timings under Speed include it, the others predate it.
+tor are the worst).
 
 In butte, cuesta and tor, each block's face is cut only inside the block's own cell between its joints, so the step between two blocks
 lies on the joint instead of wherever the grid happened to sample it. Joints run square to the bedding, and a joint cracks
@@ -271,33 +271,20 @@ to include.
 
 ## Speed
 
-Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the best of three runs on 16 threads of
-a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 62 to 69 through the run), so an
-idle machine is faster than this. Every row here was measured in the same run:
+Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the faster of two runs on 16 threads of
+a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 60 to 64 through the runs), so an
+idle machine is faster than this. For every kind but karst, which stands in its own bedrock, most of the triangles are the talus:
 
 | kind | triangles | field | meshing | shading | total |
 |---|---|---|---|---|---|
-| butte | 23k | 1.46 s | 2.09 s | 0.81 s | 4.36 s |
-| cuesta | 41k | 3.64 s | 3.10 s | 1.72 s | 8.47 s |
-| tor | 15k | 1.37 s | 1.13 s | 0.48 s | 2.97 s |
-| columns | 49k | 0.97 s | 0.67 s | 0.31 s | 1.95 s |
-| arch | 29k | 0.25 s | 0.48 s | 0.19 s | 0.92 s |
-| hoodoos | 28k | 0.91 s | 0.42 s | 0.40 s | 1.73 s |
-| karst | 49k | 1.46 s | 0.62 s | 0.36 s | 2.44 s |
-| dome | 48k | 1.89 s | 0.34 s | 0.34 s | 2.57 s |
-
-At `--voxel 0.08` the same seeds take:
-
-| kind | triangles | total |
-|---|---|---|
-| butte | 87k | 10.29 s |
-| cuesta | 162k | 17.85 s |
-| tor | 55k | 5.49 s |
-| columns | 184k | 7.81 s |
-| arch | 105k | 2.40 s |
-| hoodoos | 108k | 4.53 s |
-| karst | 208k | 8.12 s |
-| dome | 175k | 7.12 s |
+| butte | 72k | 2.37 s | 0.88 s | 1.36 s | 4.71 s |
+| cuesta | 83k | 4.34 s | 2.28 s | 2.30 s | 9.19 s |
+| tor | 34k | 1.30 s | 0.70 s | 0.97 s | 3.07 s |
+| columns | 107k | 6.23 s | 1.65 s | 1.08 s | 9.01 s |
+| arch | 87k | 1.62 s | 1.00 s | 0.85 s | 3.53 s |
+| hoodoos | 73k | 1.70 s | 1.10 s | 0.72 s | 3.54 s |
+| karst | 49k | 1.21 s | 0.53 s | 0.28 s | 2.03 s |
+| dome | 107k | 2.42 s | 1.07 s | 1.15 s | 4.67 s |
 
 Evaluating the field is the slow part: sampling it, then again for the normal at every edge crossing and for shading
 each vertex (its normal, its occlusion and the rock above it), a few million evaluations of layered noise per formation.
