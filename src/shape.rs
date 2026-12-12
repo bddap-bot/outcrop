@@ -90,7 +90,7 @@ pub fn xz(p: Vec3) -> Vec2 {
 const COORD_NOISE: f32 = 0.12;
 const COORD_NOISE_FREQ: f32 = 0.35;
 // The steepest `perlin` gets: twice the fade's slope at a cell's middle, 1.875.
-const PERLIN_SLOPE: f32 = 3.75;
+pub const PERLIN_SLOPE: f32 = 3.75;
 
 struct Layer {
     bottom: f32,

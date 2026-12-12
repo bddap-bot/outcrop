@@ -456,8 +456,7 @@ impl Jointed {
     // a floor that followed the surface would meet a crack running near parallel to it in a sliver. It opens only where
     // its plane meets the surface steeply enough for both lips to stay blunt, and shallows to nothing where it does not:
     // run along the surface, beneath it, it would leave a skin of rock over the gap. A crack along a joint ends at the
-    // partings of its bed. Cracks open last, so the apron's debris raises their floors toward the ground rather than
-    // closing their lips.
+    // partings of its bed.
     fn cut(&self, p: Vec3, stage: Stage, ask: f32) -> Cut {
         let (mut d, layer) = self.solid(p, stage, ask);
         if stage < Stage::Structure {
@@ -544,9 +543,9 @@ impl Body for Jointed {
     }
 
     fn extent(&self) -> (f32, f32) {
-        let pad = 1.0;
         let reach = self.blobs.iter().map(|b| (b.center * Vec3::new(1.0, 0.0, 1.0)).length() + b.half.length()).fold(0.0, f32::max);
-        (reach + pad, self.blobs.iter().map(|b| b.center.y + b.half.length()).fold(0.0, f32::max))
+        // The warp moves the surface by under a metre.
+        (reach + 1.0, self.blobs.iter().map(|b| b.center.y + b.half.length()).fold(0.0, f32::max))
     }
 
     fn debris(&self) -> Option<Debris> {

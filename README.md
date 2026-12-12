@@ -91,18 +91,19 @@ Pieces that end up touching nothing are removed: rock does not float.
 ## Talus
 
 Rock that stands above a plain stands on what has fallen from it. Every kind but karst has a slope of debris banked
-against its foot, as part of its own field. Under butte, cuesta, columns and hoodoos it is talus at the angle of
-repose (32° to 38°), banked a seeded third to a half of the way up the rock (hoodoos a little less). Tor, dome and
-arch stand in their own bedrock, so they rise from a low swell of weathered ground instead: a tenth to a fifth of
-their height, at 12° to 18°. The slope's height is measured from the rock's footprint (the distance from each point
-of the ground to the rock's mass, at the heights the slope reaches); it rises and falls around the foot, and where it
-meets the plain it eases out into a gentler toe.
+against its foot, as part of its own field. Under butte, cuesta and columns it is talus at the angle of repose (32° to
+38°), banked 38% to 50% of the way up the rock, the share drawn from the seed; under hoodoos 30% to 42%. Tor, dome and
+arch stand in their own bedrock, so they rise from a low swell of weathered ground instead: 10% to 18% of their
+height, at 12° to 18°. The slope falls away from the rock by how far each point of the ground lies from the rock's
+outline, the outline being where the rock stands at any height the slope reaches. Its height rises and falls by up to
+30% around the foot, and where it meets the plain its fall flattens to a third as steep.
 
-The slope is fine debris in the colours of the cliff above it, studded with fallen pieces in two or three sizes, each
-half the one before: the biggest lie against the foot, and further out there are fewer pieces and only the smaller
-ones. Each piece is sunk a fifth to seven tenths of its height, takes the colour of a point on the rock it fell from,
-and has the shape that rock breaks into: angular blocks from bedded rock, rounded corestones from granite, lengths of
-column lying on their sides. Karst stands in its bedrock with nothing fallen.
+The slope is fine debris of the cliff's colours with a little of the plain's sand in it, more toward the bottom,
+studded with fallen pieces in two or three sizes, each half the one before: the biggest lie against the foot, and
+further out there are fewer pieces and only the smaller ones, in drifts rather than evenly. Each piece settles into the
+slope, a block or a column more than half buried and a slab lying flat with its top showing, takes the colour of a point on the rock it fell from, and has the shape that
+rock breaks into: angular blocks from bedded rock, slabs from granite, lengths of column lying on their sides. Karst
+stands in its bedrock with nothing fallen.
 
 ![a butte on its talus beside a real one, and a tor in its swell of ground beside a real one](docs/talus.jpg)
 
@@ -177,8 +178,9 @@ below it, and one left out that could still matter would make the floor jump. Th
 `jointed_fields_ignore_what_lies_past_their_hold` checks that asking out to 4 m instead gives the same field, to the
 bit, at points drawn through the rock and just outside it (where the field is at most 0.5), seeds 0 to 4, with at
 least 5,000 per kind and stage above the hold. It guards butte and cuesta: none of the tor points it draws lies deep
-enough for the hold to act (the lowest is at -0.86). A point asks for the talus's pieces only in the nine cells of their grid around it, and the field there is never more
-than the least distance a piece in any other cell could lie at, so it does not step where those cells change.
+enough for the hold to act (the lowest is at -0.86). The talus's pieces of each size lie one at most to a cell of a grid as wide as that size. A point asks only the nine
+cells around it, and where no piece in them is nearer than the least distance a piece in any other cell could lie at,
+the field takes that distance instead, so the field does not step as the point moves into the next cell.
 
 The test `jointed_fields_have_no_steps` draws, for seeds 0 to 4 at the structure and finished (weathering) stages, at
 least 200,000 points per kind and stage within 15 cm of the exposed surface (above the ground, talus included), and
@@ -261,7 +263,8 @@ arguments lists every option. `docs/render.sh` regenerates the pictures on this 
 The default shot is a person's: the eye 1.7 m above the ground, 1.2 formation heights out from the near side
 of the rock and its talus (further when the formation would not fit the frame), looking at 45% of its height.
 `--az` walks around it, `--zoom` scales the default camera's distance from that near side, and `--eye` with
-`--look` place the camera anywhere. The sky deepens overhead and pales toward the horizon.
+`--look` place the camera anywhere. The sky deepens overhead and pales toward the horizon, and far ground is hazed
+toward the sky's colour.
 
 ![a tor from slightly above and further back, the same tor from standing height, and a real tor](docs/camera.jpg)
 

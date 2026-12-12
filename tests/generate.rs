@@ -257,8 +257,7 @@ fn seeds_of_one_kind_never_share_a_palette_and_vary_in_proportion() {
 }
 
 // Patches of wedge or plate thinner than a cell, seeds 0 to 4 at the default cell, as counted when this test was
-// written: sharp breaks and torn bed lips left these behind, and a change that adds to them fails here. Where the grid's
-// nodes fall moves a lip's count by a patch: cuesta's fifth is a lip on its top that the grid caught once the apron's margin left the bounds.
+// written: sharp breaks and torn bed lips left these behind, and a change that adds to them fails here.
 #[test]
 fn fractured_rock_gains_no_rock_thinner_than_a_cell() {
     let cell = 0.06;
@@ -285,6 +284,7 @@ fn jointed_fields_have_no_steps() {
     const CHUNKS: u64 = 64;
     const SEEDS: u64 = 5;
     const KEEP: usize = LEAST.div_ceil((SEEDS * CHUNKS) as usize);
+    const DRAWS: u64 = 60_000;
     const COARSE: f32 = 0.2;
     // The field grows by at most about 3 per metre, so the band lies within this field value of the surface.
     const STEEPEST: f32 = 3.0;
@@ -314,7 +314,7 @@ fn jointed_fields_have_no_steps() {
                     .into_par_iter()
                     .map(|chunk| {
                         let (mut kept, mut found) = (0, Vec::new());
-                        for i in 0.. {
+                        for i in 0..DRAWS {
                             if kept == KEEP {
                                 break;
                             }
@@ -450,7 +450,8 @@ fn layers_lie_by_slope_and_exposure() {
 fn a_tor_is_old_rock() {
     for seed in 0..4 {
         let m = rock(Kind::Tor, seed).1;
-        let open: Vec<&Vertex> = m.vertices.iter().filter(|x| x.pos[1] > 1.0 && x.normal[1] > 0.3 && x.color[3] > 0.8).collect();
+        let height = m.vertices.iter().map(|v| v.pos[1]).fold(0.0, f32::max);
+        let open: Vec<&Vertex> = m.vertices.iter().filter(|x| x.pos[1] > 0.25 * height && x.normal[1] > 0.3 && x.color[3] > 0.8).collect();
         let lichen = open.iter().filter(|x| covered(x, Layer::Lichen)).count() as f32 / open.len() as f32;
         println!("tor seed {seed}: lichen crusts {lichen} of {} open vertices", open.len());
         assert!(open.len() > 300 && lichen > 0.2, "seed {seed}: lichen crusts {lichen} of {} open vertices", open.len());

@@ -122,18 +122,18 @@ impl Columns {
         Column { cell, top, neighbour_top, inset }
     }
 
-    fn solid(&self, p: Vec3, stage: Stage) -> (f32, Column) {
+    fn solid(&self, p: Vec3, stage: Stage) -> f32 {
         let c = self.column(p, stage);
         let e = c.cell.edge * self.width;
         // The top rises or sinks from its rim in flat facets that meet in ridges or valleys, a pyramid on the cell, so
         // the rim is the only crease around it. A cell's centre is about half a cell from its nearest edge.
         let crown = 0.07 * (unit(hash(c.cell.id[0], c.cell.id[1], 2, self.nseed)) - 0.4) * c.cell.edge / 0.5;
         if c.top < 0.0 {
-            return (e + GAP, c);
+            return e + GAP;
         }
         let shaft = (GAP + c.inset - e).max(p.y - c.top - crown);
         let fill = p.y - (c.top.min(c.neighbour_top).max(0.0) - 0.14);
-        (shaft.min(fill), c)
+        shaft.min(fill)
     }
 }
 
@@ -142,7 +142,7 @@ impl Body for Columns {
         if stage < Stage::Strata {
             return (p.y - sink(self.hull(xz(p)))) * self.scale(stage);
         }
-        let d = self.solid(p, stage).0;
+        let d = self.solid(p, stage);
         if stage >= Stage::Weathering {
             return d + 0.01 * grain(p, self.nseed);
         }

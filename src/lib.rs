@@ -11,7 +11,7 @@ pub use cover::{Layer, Layers, NO_VEIN};
 use glam::Vec3;
 pub use mesh::{generate, squeeze, write_obj, Mesh, Squeeze, Timings, Vertex};
 use shape::{bury, Rng, Strata};
-use talus::{Debris, Talus};
+use talus::{Debris, Fallen, Talus};
 pub use thin::{narrow_patches, thin_patches};
 
 /// WGSL for what lies below the mesh cell. `detail(position, normal, vertex_detail, bed_normal, footprint)` takes a
@@ -123,12 +123,13 @@ fn stream(seed: u64) -> (Rng, u32) {
 const PROPORTIONS: [f32; 7] = [1.0, 1.3, 0.8, 1.22, 0.72, 1.12, 0.86];
 // How fresh a fallen block's faces are: it broke off lately, but has lain a while.
 const FALLEN: f32 = 0.7;
-// The fine debris between them is turned over by every fall and every storm.
-const FINES: f32 = 0.4;
+// The fine debris between fallen pieces is turned over by every fall and every storm.
+const FINES: f32 = 0.1;
 // Room below the ground and above the rock.
 const PAD: f32 = 0.6;
-// The talus widens the bounds by whole steps of this, which the default cell and the tests' cell divide, so the grid's nodes fall on
-// the rock where they would without it: rock the grid only just holds is held or lost by where its nodes fall.
+// The talus widens the bounds by whole steps of this, which the default cell and the tests' cell divide, so the rock is
+// sampled at the same points however far its talus reaches: rock the grid only just holds is kept or lost by where the
+// nodes fall.
 const LATTICE: f32 = 0.3;
 
 impl Formation {
@@ -153,7 +154,7 @@ impl Formation {
             let rock = |p: Vec3| body.carve(unstretched(p), Stage::Mass);
             Talus::new(debris, &mut r, nseed, reach, top * proportion, rock, |p| body.surface(unstretched(p)).color)
         });
-        let beyond = talus.as_ref().map_or(0.0, |t| (t.reach() - reach).max(0.0));
+        let beyond = talus.as_ref().map_or(0.0, |t| (t.outer() - reach).max(0.0));
         let reach = reach + PAD + (beyond / LATTICE).ceil() * LATTICE;
         let bounds = (Vec3::new(-reach, -PAD, -reach), Vec3::new(reach, top * proportion + PAD, reach));
         let cover = Cover::new(body.coats(), seed, bounds.0, Vec3::new(reach, top * proportion, reach));
@@ -214,21 +215,18 @@ impl Formation {
 
     fn surface(&self, p: Vec3, n: Vec3, e: &Exposure) -> (Surface, [f32; 4]) {
         let mut s = self.body.surface(self.unstretched(p));
-        let fallen = self.talus.as_ref().and_then(|t| t.color_at(self.carve(p, Stage::Weathering), p));
-        if let Some((c, piece)) = fallen {
-            s.color = c;
-            s.fresh = if piece { FALLEN } else { FINES };
-            if !piece {
-                (s.lamination, s.grain, s.cracks) = (0.0, 1.0, 0.0);
-            }
+        let fallen = self.talus.as_ref().and_then(|t| t.at(self.carve(p, Stage::Weathering), p));
+        match fallen {
+            Some(Fallen::Piece(c)) => (s.color, s.fresh) = (c, FALLEN),
+            Some(Fallen::Fines(c)) => (s.color, s.fresh, s.lamination, s.grain, s.cracks) = (c, FINES, 0.0, 1.0, 0.0),
+            None => {}
         }
         let (color, mut cover) = self.cover.apply(s.color, s.fresh, p, n, e);
-        if let Some((_, piece)) = fallen {
-            cover[3] = NO_VEIN;
-            if !piece {
-                // Loose debris is the dust, and is turned over too often to grow moss.
-                (cover[0], cover[2]) = (-1.0, -1.0);
-            }
+        match fallen {
+            Some(Fallen::Piece(_)) => cover[3] = NO_VEIN,
+            // Loose debris is the dust, and is turned over too often to grow moss.
+            Some(Fallen::Fines(_)) => cover = [-1.0, cover[1], -1.0, NO_VEIN],
+            None => {}
         }
         s.color = shape::ground_tint(color, p);
         (s, cover)
