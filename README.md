@@ -9,7 +9,7 @@ normals, colour and ambient occlusion, plus the parameters a shader needs to dra
 ## Kinds
 
 A seed picks one of eight kinds, or you name one with `--kind`. Each has its own way of forming, and each comes in
-three forms (a dome, for example, as a whaleback, a round bornhardt or a steep-sided knob), five palettes and seven proportions
+three forms (a dome, for example, as a whaleback, a round bornhardt or a low rounded knob), five palettes and seven proportions
 (see [Variety](#variety)).
 
 ### columns
@@ -27,10 +27,20 @@ into the softer beds.
 
 ### hoodoos
 
-Soft badland rock worn into spires. A cap of harder stone shelters most of them (one that lost its cap has worn
-to a point), and the beds line up from spire to spire.
+Soft bedded rock left standing as a fin, then cut down through by widened joints into a row of spires. Neighbours
+stand shoulder to shoulder and stay joined below where the slots between them reach. Every spire bulges at the hard
+beds and narrows at the soft ones, so the bulges line up all along the row. A cap of harder stone shelters most of
+them; a spire that lost its cap has worn lower and to a point. Some seeds give two fins side by side, some a single
+stepped tower under its cap.
 
 ![hoodoos](docs/hoodoos.jpg)
+
+![a row of hoodoos beside real ones](docs/spires.jpg)
+
+Left, hoodoos seed 4 from standing height. Right,
+[backlit hoodoos in Bryce Canyon, Utah](https://commons.wikimedia.org/wiki/File:Backlit_hoodoos_-_Bryce_Canyon,_Utah_(26270818442).jpg)
+by Jon Gudorf Photography, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/), cropped
+(`docs/hoodoos-photo.jpg`).
 
 ### karst
 
@@ -48,11 +58,11 @@ steep-sided; a cuesta, the same beds tilted; a tor, a stack of granite blocks.
 ### dome
 
 Granite that swelled as the rock above it wore away and shed curved sheets parallel to its surface (exfoliation).
-A dome is wider than it is tall, and its skin is sixteen sheets, each 7 to 20 cm thick. How many have come off
+A dome is wider than it is tall, and its skin is sixteen sheets, each 10 to 15 cm thick. How many have come off
 follows broad lobes, fewer on the crown than down the flanks, so an outer sheet mostly ends upslope of the one beneath
 it, its broken edge facing down the slope like a slate's; where each sheet ends wanders on its own, so they break into
-separate pieces whose edges step in low arcs over the whole dome. Left to right: a whaleback, a round bornhardt and a
-steep-sided knob.
+separate pieces whose edges step in low arcs over the dome. Left to right: a whaleback, a round bornhardt and a low
+rounded knob.
 
 ![whaleback, bornhardt and knob](docs/dome.jpg)
 
@@ -90,7 +100,7 @@ formed. What a stage does depends on the kind:
    Karst gets only faint level ledges. Columns have no beds: this is where their cooling cracks
    appear. A dome's layers are the sheets it sheds.
 3. Structure. What breaks the rock up: joints for butte, cuesta and tor, snapped-off heights for
-   columns, fluting and gullies for hoodoos, blades and clefts for karst, cavities for an arch, joints
+   columns, slots cut down through the fin and rills for hoodoos, blades and clefts for karst, cavities for an arch, joints
    cutting down through a dome.
 4. Weathering. Grain, and for every kind but karst the debris banked against its foot (see [Talus](#talus)); pits
    where water stands on a dome. Then colour, and what lies on the rock (see [Materials](#materials)).
@@ -104,7 +114,7 @@ Pieces that end up touching nothing are removed: rock does not float.
 
 Rock that stands above a plain stands on what has fallen from it. Every kind but karst has a slope of debris banked
 against its foot, as part of its own field. Under butte, cuesta and columns it is talus at the angle of repose (32° to
-38°), banked 38% to 50% of the way up the rock, the share drawn from the seed; under hoodoos 30% to 42%. Tor, dome and
+38°), banked 38% to 50% of the way up the rock, the share drawn from the seed; under hoodoos 18% to 28%. Tor, dome and
 arch stand in their own bedrock, so they rise from a low swell of weathered ground instead: 10% to 18% of their
 height, at 12° to 18°, with what broke off them strewn past it. The slope falls away from the rock by how far each point of the ground lies from the rock's
 outline, the outline being where the rock stands at any height the slope reaches. Its height rises and falls by up to
@@ -285,26 +295,26 @@ to include.
 ## Speed
 
 Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the faster of two runs on 16 threads of
-a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 38 to 44 through the runs), so an
+a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 27 to 30 through the runs), so an
 idle machine is faster than this. For every kind but karst, which stands in its own bedrock, most of the triangles are the talus:
 
 | kind | triangles | field | meshing | shading | total |
 |---|---|---|---|---|---|
-| butte | 72k | 2.74 s | 1.13 s | 1.32 s | 5.30 s |
-| cuesta | 83k | 5.29 s | 2.18 s | 1.88 s | 10.32 s |
-| tor | 34k | 1.10 s | 0.54 s | 1.08 s | 2.84 s |
-| columns | 107k | 5.52 s | 1.79 s | 0.97 s | 8.37 s |
-| arch | 87k | 1.61 s | 1.24 s | 0.75 s | 3.76 s |
-| hoodoos | 73k | 3.26 s | 1.52 s | 0.80 s | 5.68 s |
-| karst | 49k | 0.94 s | 0.39 s | 0.28 s | 1.62 s |
-| dome | 94k | 4.29 s | 2.63 s | 2.63 s | 9.59 s |
+| butte | 72k | 1.49 s | 0.63 s | 0.56 s | 2.77 s |
+| cuesta | 83k | 1.94 s | 1.12 s | 0.98 s | 4.28 s |
+| tor | 34k | 0.55 s | 0.35 s | 0.44 s | 1.43 s |
+| columns | 107k | 2.44 s | 0.54 s | 0.53 s | 3.54 s |
+| arch | 87k | 0.76 s | 0.48 s | 0.39 s | 1.68 s |
+| hoodoos | 74k | 0.98 s | 0.46 s | 0.35 s | 1.81 s |
+| karst | 49k | 0.55 s | 0.22 s | 0.18 s | 0.95 s |
+| dome | 123k | 3.83 s | 1.54 s | 2.43 s | 7.83 s |
 
 Evaluating the field is the slow part: sampling it, then again for the normal at every edge crossing and for shading
 each vertex (its normal, its occlusion and the rock above it), a few million evaluations of layered noise per formation.
 It is a pure function of position, which is what a GPU compute pass is good at; moving it there
 is the next step for speed.
 
-Drawing the mesh is cheap: hoodoos `--seed 2 --voxel 0.08`, 203 thousand triangles, takes 1.2 ms
+Drawing the mesh is cheap: a formation of 203 thousand triangles at `--voxel 0.08` takes 1.2 ms
 with its shadow pass and the layers drawn per pixel at 1920×1080 on an RTX 2080. The per-pixel detail is not: it adds
 about 5 ms at that size, measured
 while the GPU was shared, because every pixel evaluates the relief four times. That is fine on a

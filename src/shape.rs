@@ -33,6 +33,12 @@ pub fn by_seed<T: Copy>(seed: u64, items: &[T]) -> T {
     items[(seed % items.len() as u64) as usize]
 }
 
+pub fn rect(p: Vec2, half: Vec2, r: f32) -> f32 {
+    let r = r.min(half.min_element());
+    let q = p.abs() - (half - Vec2::splat(r));
+    q.max(Vec2::ZERO).length() + q.max_element().min(0.0) - r
+}
+
 pub fn rounded_box(p: Vec3, half: Vec3, r: f32) -> f32 {
     let q = p.abs() - (half - Vec3::splat(r));
     q.max(Vec3::ZERO).length() + q.x.max(q.y.max(q.z)).min(0.0) - r

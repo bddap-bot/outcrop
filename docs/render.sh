@@ -13,7 +13,7 @@ shot() {
 }
 shot columns --kind columns --seed 6
 shot arch --kind arch --seed 6
-shot hoodoos --kind hoodoos --seed 3
+shot hoodoos --kind hoodoos --seed 6
 shot karst --kind karst --seed 6
 shot butte --kind butte --seed 4
 shot cuesta --kind cuesta --seed 2
@@ -27,6 +27,9 @@ done
 magick \( "$tmp/columns.png" "$tmp/arch.png" +append \) \( "$tmp/hoodoos.png" "$tmp/karst.png" +append \) -append -resize 2400x -quality 88 modes.jpg
 magick \( "$tmp/butte.png" "$tmp/cuesta.png" "$tmp/tor.png" +append \) -resize 2400x -quality 88 jointed.jpg
 magick "$tmp"/dome[0-2].png +append -resize 2400x -quality 88 dome.jpg
+
+shot spires --kind hoodoos --seed 4
+magick "$tmp/spires.png" hoodoos-photo.jpg +append -resize 2400x -quality 88 spires.jpg
 
 shot dome-sheets --kind dome --seed 13 --az 125 --zoom 0.45
 magick "$tmp/dome-sheets.png" dome-photo.jpg +append -resize 2400x -quality 88 sheets.jpg
@@ -50,7 +53,7 @@ done
 magick \( "$tmp"/layers-{bare,dust,lichen}.png +append \) \( "$tmp"/layers-{moss,streaks,veins}.png +append \) -append -resize 2400x -quality 88 materials.jpg
 
 for s in 1 2 3 4; do
-  shot "stage$s" --kind hoodoos --seed 3 --stage "$s"
+  shot "stage$s" --kind hoodoos --seed 4 --stage "$s"
 done
 magick "$tmp"/stage[1-4].png +append -resize 2400x -quality 88 stages.jpg
 
