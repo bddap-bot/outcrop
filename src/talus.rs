@@ -189,9 +189,16 @@ impl Talus {
         smax(cone, (0.35 * cone).min(cone + TOE_DEPTH), 0.25 * self.height)
     }
 
+    // The toe runs on under the plain; past where the pieces end it is walled off, under the plain and inside the bounds.
     fn slab(&self, p: Vec3) -> f32 {
         let q = Vec2::new(p.x, p.z);
-        (p.y - self.surface(q) + LUMPS * fbm(p * LUMP_FREQ, 2, self.nseed ^ 0x7a3)) / self.steepest
+        let wall = (self.footprint.at(q) - self.edge()) / std::f32::consts::SQRT_2;
+        ((p.y - self.surface(q) + LUMPS * fbm(p * LUMP_FREQ, 2, self.nseed ^ 0x7a3)) / self.steepest).max(wall)
+    }
+
+    // How far past the foot the slope may reach: past the last pieces, where the cone has sunk under the plain.
+    fn edge(&self) -> f32 {
+        self.spread * 1.3 + self.coarsest + 0.5
     }
 
     // The piece of size `s` in cell `cell`, if one lies there: more of them near the foot for the big sizes, and the
