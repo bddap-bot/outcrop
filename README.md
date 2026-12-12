@@ -98,7 +98,7 @@ height, at 12° to 18°. The slope falls away from the rock by how far each poin
 outline, the outline being where the rock stands at any height the slope reaches. Its height rises and falls by up to
 30% around the foot, and where it meets the plain its fall flattens to a third as steep.
 
-The slope is fine debris of the cliff's colours with a little of the plain's sand in it, more toward the bottom,
+The slope is fine debris of the cliff's colours that grades into the plain's sand over its lowest third,
 studded with fallen pieces in two or three sizes, each half the one before: the biggest lie against the foot, and
 further out there are fewer pieces and only the smaller ones, in drifts rather than evenly. Each piece settles into the
 slope, a block or a column more than half buried and a slab lying flat with its top showing, takes the colour of a point on the rock it fell from, and has the shape that

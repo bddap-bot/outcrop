@@ -306,7 +306,7 @@ impl Talus {
             return Some(Fallen::Piece(piece.color * (0.85 + 0.15 * perlin(p * 2.0, self.nseed ^ 9))));
         }
         // Fines wash down and out onto the plain, and grade into its sand at the toe.
-        let fines = self.fines.lerp(GROUND, 0.4 * smoothstep(0.25 * self.height, 0.0, p.y));
+        let fines = self.fines.lerp(GROUND, smoothstep(0.35 * self.height, 0.0, p.y));
         (slab < d).then(|| Fallen::Fines(fines * (0.9 + 0.1 * perlin(p * 3.0, self.nseed ^ 13))))
     }
 }
