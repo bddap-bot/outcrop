@@ -246,45 +246,46 @@ pub(crate) fn contour(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, 
     let cell = |x: usize, y: usize, z: usize| (z * c[1] + y) * c[0] + x;
     let corner_off: [[usize; 3]; 8] = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
     let edges: [(usize, usize); 12] = [(0, 0), (2, 0), (4, 0), (6, 0), (0, 1), (1, 1), (4, 1), (5, 1), (0, 2), (1, 2), (2, 2), (3, 2)];
-    // Each edge the surface crosses is shared by four cells, so its crossing and the field's normal there are found
-    // once. The list comes out in node order, sorted by key.
-    let crossings: Vec<(usize, Vec3, Vec3)> = (0..n[2])
+    // Each grid edge the surface crosses, in node order: its first node, its axis, and both ends' coordinates.
+    let crossed: Vec<(usize, usize, [usize; 3], [usize; 3])> = (0..n[2])
         .into_par_iter()
         .flat_map_iter(|z| {
             let mut out = Vec::new();
             for y in 0..n[1] {
                 for x in 0..n[0] {
-                    let a = field[idx(x, y, z)];
                     for axis in 0..3 {
                         let mut q = [x, y, z];
                         q[axis] += 1;
-                        if q[axis] >= n[axis] {
-                            continue;
-                        }
-                        let b = field[idx(q[0], q[1], q[2])];
-                        if (a < 0.0) != (b < 0.0) {
-                            let (i, j) = (idx(x, y, z), idx(q[0], q[1], q[2]));
-                            let (pi, pj) = (node(x, y, z), node(q[0], q[1], q[2]));
-                            let broken = |k: usize| examined(k).filter(|b| b.1 > 0.0);
-                            // A crossing on a break lies where the thickness reaches the break, on its plane.
-                            let on_break = match (broken(i), broken(j)) {
-                                (Some(b), _) => Some((b, examined(j), pi, pj)),
-                                (_, Some(b)) => Some((b, examined(i), pj, pi)),
-                                _ => None,
-                            };
-                            if let Some((&(_, value, normal), kept, from, to)) = on_break {
-                                let kept = kept.map_or(DEEPEST, |b| b.1.min(0.0));
-                                out.push((i * 3 + axis, from.lerp(to, value / (value - kept)), normal));
-                                continue;
-                            }
-                            let refine = refine(i, j);
-                            let at = crossing_along(eval, pi, Vec3::AXES[axis], voxel, a, b, if refine { CROSSING_STEPS } else { 0 });
-                            out.push((i * 3 + axis, at, gradient(eval, at, voxel * GRADIENT_STEP).normalize_or_zero()));
+                        if q[axis] < n[axis] && (field[idx(x, y, z)] < 0.0) != (field[idx(q[0], q[1], q[2])] < 0.0) {
+                            out.push((idx(x, y, z), axis, [x, y, z], q));
                         }
                     }
                 }
             }
             out
+        })
+        .collect();
+    // Each edge the surface crosses is shared by four cells, so its crossing and the field's normal there are found
+    // once. The list comes out sorted by key.
+    let crossings: Vec<(usize, Vec3, Vec3)> = crossed
+        .par_iter()
+        .map(|&(i, axis, [x, y, z], q)| {
+            let j = idx(q[0], q[1], q[2]);
+            let (pi, pj) = (node(x, y, z), node(q[0], q[1], q[2]));
+            let broken = |k: usize| examined(k).filter(|b| b.1 > 0.0);
+            // A crossing on a break lies where the thickness reaches the break, on its plane.
+            let on_break = match (broken(i), broken(j)) {
+                (Some(b), _) => Some((b, examined(j), pi, pj)),
+                (_, Some(b)) => Some((b, examined(i), pj, pi)),
+                _ => None,
+            };
+            if let Some((&(_, value, normal), kept, from, to)) = on_break {
+                let kept = kept.map_or(DEEPEST, |b| b.1.min(0.0));
+                return (i * 3 + axis, from.lerp(to, value / (value - kept)), normal);
+            }
+            let steps = if refine(i, j) { CROSSING_STEPS } else { 0 };
+            let at = crossing_along(eval, pi, Vec3::AXES[axis], voxel, field[i], field[j], steps);
+            (i * 3 + axis, at, gradient(eval, at, voxel * GRADIENT_STEP).normalize_or_zero())
         })
         .collect();
     let crossing = |key: usize| crossings.binary_search_by_key(&key, |c| c.0).ok().map(|i| &crossings[i]);
@@ -325,66 +326,41 @@ pub(crate) fn contour(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, 
             sharpness.push(sharp);
         }
     }
-    let quads: Vec<Vec<u32>> = (0..n[2])
-        .into_par_iter()
-        .map(|z| {
-            let mut out = Vec::new();
-            for y in 0..n[1] {
-                for x in 0..n[0] {
-                    let a = field[idx(x, y, z)];
-                    for axis in 0..3 {
-                        let mut q = [x, y, z];
-                        q[axis] += 1;
-                        if q[axis] >= n[axis] {
-                            continue;
-                        }
-                        let b = field[idx(q[0], q[1], q[2])];
-                        if (a < 0.0) == (b < 0.0) {
-                            continue;
-                        }
-                        let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-                        let base = [x, y, z];
-                        if base[u] == 0 || base[v] == 0 || base[u] > c[u] || base[v] > c[v] {
-                            continue;
-                        }
-                        let mut ring = [0u32; 4];
-                        let mut ok = true;
-                        for (k, (du, dv)) in [(1, 1), (0, 1), (0, 0), (1, 0)].iter().enumerate() {
-                            let mut cc = base;
-                            cc[u] -= du;
-                            cc[v] -= dv;
-                            if cc[u] >= c[u] || cc[v] >= c[v] || cc[axis] >= c[axis] {
-                                ok = false;
-                                break;
-                            }
-                            let vi = cell_vert[cell(cc[0], cc[1], cc[2])];
-                            if vi == u32::MAX {
-                                ok = false;
-                                break;
-                            }
-                            ring[k] = vi;
-                        }
-                        if !ok {
-                            continue;
-                        }
-                        if a >= 0.0 {
-                            ring.reverse();
-                        }
-                        // An arête crosses a quad between two of its corners; cut along them, or the edge zigzags.
-                        let along = |a: usize, b: usize| sharpness[ring[a] as usize] + sharpness[ring[b] as usize];
-                        if along(1, 3) > along(0, 2) {
-                            out.extend_from_slice(&[ring[0], ring[1], ring[3], ring[1], ring[2], ring[3]]);
-                        } else {
-                            out.extend_from_slice(&[ring[0], ring[1], ring[2], ring[0], ring[2], ring[3]]);
-                        }
-                    }
+    let quads: Vec<u32> = crossed
+        .par_iter()
+        .flat_map_iter(|&(i, axis, base, _)| {
+            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+            if base[u] == 0 || base[v] == 0 || base[u] > c[u] || base[v] > c[v] {
+                return None;
+            }
+            let mut ring = [0u32; 4];
+            for (k, (du, dv)) in [(1, 1), (0, 1), (0, 0), (1, 0)].iter().enumerate() {
+                let mut cc = base;
+                cc[u] -= du;
+                cc[v] -= dv;
+                if cc[u] >= c[u] || cc[v] >= c[v] || cc[axis] >= c[axis] {
+                    return None;
+                }
+                ring[k] = cell_vert[cell(cc[0], cc[1], cc[2])];
+                if ring[k] == u32::MAX {
+                    return None;
                 }
             }
-            out
+            if field[i] >= 0.0 {
+                ring.reverse();
+            }
+            // An arête crosses a quad between two of its corners; cut along them, or the edge zigzags.
+            let along = |a: usize, b: usize| sharpness[ring[a] as usize] + sharpness[ring[b] as usize];
+            Some(if along(1, 3) > along(0, 2) {
+                [ring[0], ring[1], ring[3], ring[1], ring[2], ring[3]]
+            } else {
+                [ring[0], ring[1], ring[2], ring[0], ring[2], ring[3]]
+            })
         })
+        .flatten()
         .collect();
     // Vertices sit up to a cell apart, so pieces within one and a half cells touch as far as the mesh can tell.
-    let (positions, indices, dropped) = drop_floating(positions, quads.concat(), 1.5 * voxel);
+    let (positions, indices, dropped) = drop_floating(positions, quads, 1.5 * voxel);
     t.floating_dropped = dropped;
     t.mesh_ms = t1.elapsed().as_secs_f64() * 1e3;
     (positions, indices)
