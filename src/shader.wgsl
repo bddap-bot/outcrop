@@ -1,5 +1,6 @@
 struct U {
     view_proj: mat4x4<f32>,
+    sky_ray: mat4x4<f32>,
     light_vp: mat4x4<f32>,
     sun: vec4<f32>,
     cam: vec4<f32>,
@@ -67,8 +68,27 @@ fn aces(x: vec3<f32>) -> vec3<f32> {
     let l = normalize(u.sun.xyz);
     let lit = max(dot(n, l), 0.0) * smoothstep(-0.05, 0.12, dot(geo, l));
     let sun = lit * shadow(i.wpos, geo) * vec3<f32>(1.0, 0.82, 0.62) * 3.0;
-    let sky = mix(vec3<f32>(0.42, 0.34, 0.26), vec3<f32>(0.42, 0.52, 0.70), n.y * 0.5 + 0.5) * 0.7 * mix(0.35, 1.0, i.col.a);
-    var c = albedo * (sun + sky);
-    c = mix(c, vec3<f32>(0.55, 0.62, 0.72), 1.0 - exp(-dist * 0.004));
+    let ambient = mix(vec3<f32>(0.42, 0.34, 0.26), vec3<f32>(0.42, 0.52, 0.70), n.y * 0.5 + 0.5) * 0.7 * mix(0.35, 1.0, i.col.a);
+    var c = albedo * (sun + ambient);
+    c = mix(c, sky((i.wpos - u.cam.xyz) / dist), 1.0 - exp(-dist * 0.004));
     return vec4<f32>(aces(c), 1.0);
+}
+
+fn sky(d: vec3<f32>) -> vec3<f32> {
+    let up = sqrt(max(d.y, 0.0));
+    let toward = max(dot(d, u.sun.xyz), 0.0);
+    let base = mix(vec3<f32>(0.62, 0.67, 0.74), vec3<f32>(0.22, 0.36, 0.62), up);
+    return base + vec3<f32>(1.0, 0.78, 0.55) * (0.45 * pow(toward, 6.0) + 0.12 * pow(toward, 2.0) * (1.0 - up));
+}
+
+struct SkyOut { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32> };
+
+@vertex fn vs_sky(@builtin(vertex_index) i: u32) -> SkyOut {
+    let ndc = vec2<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0);
+    return SkyOut(vec4<f32>(ndc, 1.0, 1.0), ndc);
+}
+
+@fragment fn fs_sky(i: SkyOut) -> @location(0) vec4<f32> {
+    let p = u.sky_ray * vec4<f32>(i.ndc, 1.0, 1.0);
+    return vec4<f32>(aces(sky(normalize(p.xyz / p.w - u.cam.xyz))), 1.0);
 }

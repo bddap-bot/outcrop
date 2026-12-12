@@ -11,6 +11,7 @@ const SHADER: &str = include_str!("shader.wgsl");
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Uniforms {
     view_proj: [[f32; 4]; 4],
+    sky_ray: [[f32; 4]; 4],
     light_vp: [[f32; 4]; 4],
     sun: [f32; 4],
     cam: [f32; 4],
@@ -31,6 +32,7 @@ struct Renderer {
     w: u32,
     h: u32,
     pipe: wgpu::RenderPipeline,
+    sky_pipe: wgpu::RenderPipeline,
     shadow_pipe: wgpu::RenderPipeline,
     ubuf: wgpu::Buffer,
     bind: wgpu::BindGroup,
@@ -148,6 +150,28 @@ impl Renderer {
             multiview: None,
             cache: None,
         });
+        let sky_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: None,
+            layout: Some(&layout),
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_sky"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_sky"),
+                compilation_options: Default::default(),
+                targets: &[Some(FORMAT.into())],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
+            multiview: None,
+            cache: None,
+        });
         let shadow_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: None,
             layout: Some(&shadow_layout),
@@ -228,6 +252,7 @@ impl Renderer {
             w,
             h,
             pipe,
+            sky_pipe,
             shadow_pipe,
             ubuf,
             bind,
@@ -291,10 +316,7 @@ impl Renderer {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.msaa_view,
                     resolve_target: Some(&self.resolve_view),
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.647, g: 0.683, b: 0.725, a: 1.0 }),
-                        store: wgpu::StoreOp::Discard,
-                    },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Discard },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.depth_view,
@@ -311,6 +333,8 @@ impl Renderer {
                 rp.set_index_buffer(m.ib.slice(..), wgpu::IndexFormat::Uint32);
                 rp.draw_indexed(0..m.count, 0, 0..1);
             }
+            rp.set_pipeline(&self.sky_pipe);
+            rp.draw(0..3, 0..1);
         }
         if let Some((qs, rb, mb)) = &self.timestamps {
             enc.resolve_query_set(qs, 0..2, rb, 0);
@@ -389,7 +413,6 @@ fn ground() -> (Vec<Vertex>, Vec<u32>) {
 }
 
 struct Shot {
-    el: f32,
     zoom: f32,
     sun_az: f32,
     sun_el: f32,
@@ -399,30 +422,63 @@ struct Shot {
 }
 
 const FOV: f32 = 0.61;
+const EYE_HEIGHT: f32 = 1.7;
 
-fn uniforms(f: &Formation, shot: &Shot, az_deg: f32, w: u32, h: u32) -> Uniforms {
+fn center(f: &Formation) -> Vec3 {
     let (lo, hi) = f.bounds();
-    let top = f.top();
-    let center = Vec3::new((lo.x + hi.x) * 0.5, top * 0.42, (lo.z + hi.z) * 0.5);
+    Vec3::new((lo.x + hi.x) * 0.5, f.top() * 0.45, (lo.z + hi.z) * 0.5)
+}
+
+fn eye_at(f: &Formation, az: f32, out: f32) -> Vec3 {
+    let c = center(f);
+    Vec3::new(c.x + az.cos() * out, EYE_HEIGHT, c.z + az.sin() * out)
+}
+
+fn view_proj(eye: Vec3, look: Vec3, aspect: f32) -> Mat4 {
+    Mat4::perspective_rh(FOV, aspect, 0.1, 6000.0) * Mat4::look_at_rh(eye, look, Vec3::Y)
+}
+
+/// How far out from the formation's axis a person stands to see it from each of `azimuths` (radians): 1.2
+/// formation heights past the rock's near side, or further back where the rock would leave the frame. One
+/// distance for them all, so a turntable keeps its radius.
+fn standoff(f: &Formation, mesh: &Mesh, shot: &Shot, azimuths: impl Iterator<Item = f32>, aspect: f32) -> f32 {
+    let look = shot.look.unwrap_or_else(|| center(f));
+    let points: Vec<Vec3> =
+        mesh.vertices.iter().step_by((mesh.vertices.len() / 4000).max(1)).map(|v| Vec3::from(v.pos)).filter(|p| p.y > 0.0).collect();
+    azimuths
+        .map(|az| {
+            let dir = Vec3::new(az.cos(), 0.0, az.sin());
+            let near = points.iter().map(|p| (*p - look).dot(dir)).fold(0.0, f32::max);
+            let fits = |out: f32| {
+                let vp = view_proj(eye_at(f, az, out), look, aspect);
+                points.iter().all(|p| {
+                    let c = vp * p.extend(1.0);
+                    c.w > 0.0 && c.x.abs() < 0.9 * c.w && c.y.abs() < 0.9 * c.w
+                })
+            };
+            let start = near + 1.2 * f.top();
+            let out = (0..4000).map(|i| start + i as f32 * 0.25).find(|&d| fits(d)).unwrap_or(start + 1000.0);
+            near + (out - near) * shot.zoom
+        })
+        .fold(0.0, f32::max)
+}
+
+/// A person's view from `out` metres off the formation's axis: the eye 1.7 m above the ground, looking at 45% of its height.
+fn uniforms(f: &Formation, shot: &Shot, out: f32, az_deg: f32, w: u32, h: u32) -> Uniforms {
+    let (lo, hi) = f.bounds();
+    let center = center(f);
     let radius = ((hi - lo) * 0.5).length();
-    let half_fov = (FOV * 0.5).tan();
-    let tall = top * 0.6 / half_fov;
-    let wide = (hi.x - lo.x).max(hi.z - lo.z) * 0.46 / (half_fov * w as f32 / h as f32);
-    // The near side of a broad rock stands well in front of the point the camera looks at.
-    let dist = (tall.max(wide) + (hi.x - lo.x).max(hi.z - lo.z) * 0.3) * shot.zoom;
     let az = az_deg.to_radians();
-    let el = shot.el.to_radians();
-    let look = shot.look.unwrap_or(center);
-    let eye = shot.eye.unwrap_or(center + Vec3::new(az.cos() * el.cos(), el.sin(), az.sin() * el.cos()) * dist);
-    let view = Mat4::look_at_rh(eye, look, Vec3::Y);
-    let proj = Mat4::perspective_rh(FOV, w as f32 / h as f32, 0.1, 6000.0);
+    let eye = shot.eye.unwrap_or_else(|| eye_at(f, az, out));
+    let view_proj = view_proj(eye, shot.look.unwrap_or(center), w as f32 / h as f32);
     let (sa, se) = (az + shot.sun_az.to_radians(), shot.sun_el.to_radians());
     let sun = Vec3::new(sa.cos() * se.cos(), se.sin(), sa.sin() * se.cos());
     let lview = Mat4::look_at_rh(center + sun * 40.0, center, Vec3::Y);
     let lproj = Mat4::orthographic_rh(-radius * 1.3, radius * 1.3, -radius * 1.3, radius * 1.3, 1.0, 90.0);
     let bed = f.bed_normal();
     Uniforms {
-        view_proj: (proj * view).to_cols_array_2d(),
+        view_proj: view_proj.to_cols_array_2d(),
+        sky_ray: view_proj.inverse().to_cols_array_2d(),
         light_vp: (lproj * lview).to_cols_array_2d(),
         sun: [sun.x, sun.y, sun.z, 0.0],
         cam: [eye.x, eye.y, eye.z, 0.0],
@@ -506,7 +562,7 @@ fn usage() -> String {
     format!(
         "usage: outcrop <gen|render|turntable|bench|thin|squeeze> [--seed N] [--kind {}]
   [--voxel metres] [--stage 1-4] [--obj path] [--reps n]
-  [--w px --h px --ss n] [--az deg --el deg --zoom x] [--eye x,y,z --look x,y,z] [--sun-az deg --sun-el deg]
+  [--w px --h px --ss n] [--az deg --zoom x] [--eye x,y,z --look x,y,z] [--sun-az deg --sun-el deg]
   [--detail 0|1] [--layers all|none|dust,lichen,moss,streaks,veins] [--out png] [--dir d --frames n]",
         Kind::ALL.map(Kind::name).join("|")
     )
@@ -519,8 +575,8 @@ fn main() {
     let w: u32 = arg(&args, "--w", 1600) * ss;
     let h: u32 = arg(&args, "--h", 1000) * ss;
     let az: f32 = arg(&args, "--az", 35.0);
+    let aspect = w as f32 / h as f32;
     let shot = Shot {
-        el: arg(&args, "--el", 11.0f32).clamp(-89.0, 89.0),
         zoom: arg(&args, "--zoom", 1.0),
         sun_az: arg(&args, "--sun-az", 69.0),
         sun_el: arg(&args, "--sun-el", 25.0f32).clamp(1.0, 89.0),
@@ -590,11 +646,10 @@ fn main() {
             let out: String = arg(&args, "--out", format!("{}-{}.png", f.kind.name(), f.seed));
             let r = Renderer::new(w, h);
             let [rock, g] = scene(&r, &mesh);
-            let u = uniforms(&f, &shot, az, w, h);
+            let u = uniforms(&f, &shot, standoff(&f, &mesh, &shot, [az.to_radians()].into_iter(), aspect), az, w, h);
             r.frame(&[&rock, &g], &u);
             r.save_png(&out, ss);
-            let eye = Vec3::new(u.cam[0], u.cam[1], u.cam[2]);
-            println!("adapter {} wrote {out}; camera at least {:.1} m from the rock", r.adapter_name, f.eval(eye, Stage::Weathering));
+            println!("adapter {} wrote {out}; eye at {:.2},{:.2},{:.2}", r.adapter_name, u.cam[0], u.cam[1], u.cam[2]);
         }
         "turntable" => {
             let dir: String = arg(&args, "--dir", "turntable".to_string());
@@ -603,8 +658,10 @@ fn main() {
             let (f, mesh) = build(&args);
             let r = Renderer::new(w, h);
             let [rock, g] = scene(&r, &mesh);
+            let at = |i: u32| az + 360.0 * i as f32 / frames as f32;
+            let out = standoff(&f, &mesh, &shot, (0..frames).map(|i| at(i).to_radians()), aspect);
             for i in 0..frames {
-                r.frame(&[&rock, &g], &uniforms(&f, &shot, az + 360.0 * i as f32 / frames as f32, w, h));
+                r.frame(&[&rock, &g], &uniforms(&f, &shot, out, at(i), w, h));
                 r.save_png(&format!("{dir}/{i:04}.png"), ss);
             }
         }
@@ -614,8 +671,10 @@ fn main() {
             let r = Renderer::new(w, h);
             let [rock, g] = scene(&r, &mesh);
             let mut gpu = Vec::new();
+            let at = |i: u32| az + i as f32 * 0.6;
+            let out = standoff(&f, &mesh, &shot, (0..frames).map(|i| at(i).to_radians()), aspect);
             for i in 0..frames {
-                let ms = r.frame(&[&rock, &g], &uniforms(&f, &shot, az + i as f32 * 0.6, w, h));
+                let ms = r.frame(&[&rock, &g], &uniforms(&f, &shot, out, at(i), w, h));
                 if i >= 30 {
                     gpu.extend(ms);
                 }

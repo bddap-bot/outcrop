@@ -38,7 +38,7 @@ for add in "" dust lichen moss streaks veins; do
   if [ -n "$add" ]; then
     if [ "$layers" = none ]; then layers=$add; else layers=$layers,$add; fi
   fi
-  shot "layers-${add:-bare}" --kind dome --seed 0 --el 24 --zoom 0.62 --w 1200 --h 800 --layers "$layers"
+  shot "layers-${add:-bare}" --kind dome --seed 0 --w 1200 --h 800 --layers "$layers"
 done
 magick \( "$tmp"/layers-{bare,dust,lichen}.png +append \) \( "$tmp"/layers-{moss,streaks,veins}.png +append \) -append -resize 2400x -quality 88 materials.jpg
 

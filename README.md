@@ -230,7 +230,20 @@ cargo run --release -- bench --seed 7 --voxel 0.15
 
 `--voxel` is the cell size in metres: 0.06 for close-up detail, 0.15 for a light mesh.
 `--stage 1` to `--stage 3` stop the build-up early, as in the picture of the stages. Running it with no
-arguments lists every option. `docs/render.sh` regenerates the pictures on this page.
+arguments lists every option. `docs/render.sh` regenerates the pictures on this page but `camera.jpg` and `edges.jpg`.
+
+The default shot is a person's: the eye 1.7 m above the ground, 1.2 formation heights out from the near side
+of the rock and its scree (further when the formation would not fit the frame), looking at 45% of its height.
+`--az` walks around it, `--zoom` scales the default camera's distance from that near side, and `--eye` with
+`--look` place the camera anywhere. The sky deepens overhead and pales and warms toward the horizon and the sun,
+and distant rock and ground fade into it.
+
+![a tor from slightly above and further back, the same tor from standing height, and a real tor](docs/camera.jpg)
+
+Left, the earlier default camera: 11° up, aimed at 42% of the formation's height, set back by a formula on its bounding box.
+Middle, the default camera now.
+Right, [Bowerman's Nose, Dartmoor](https://commons.wikimedia.org/wiki/File:Bowerman%27s_Nose_-_panoramio.jpg)
+by Mark A Coleman, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), cropped; the crop alone is `docs/tor-photo.jpg`.
 
 As a library, without the viewer:
 
