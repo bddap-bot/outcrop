@@ -128,7 +128,16 @@ impl Body for Dome {
     }
 
     fn coats(&self) -> Coats {
-        Coats { dust: 0.7, lichen: 0.9, moss: 0.6, streaks: 1.0, stain: WATER.lerp(self.stain * 0.5, 0.35), veins: 1.0, vein_width: (0.015, 0.06) }
+        Coats {
+            dust: 0.7,
+            spalls: 0.3,
+            lichen: 0.9,
+            moss: 0.6,
+            streaks: 1.0,
+            stain: WATER.lerp(self.stain * 0.5, 0.35),
+            veins: 1.0,
+            vein_width: (0.015, 0.06),
+        }
     }
 
     fn strata(&self) -> Option<&Strata> {

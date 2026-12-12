@@ -130,7 +130,7 @@ impl Body for Arch {
     }
 
     fn coats(&self) -> Coats {
-        Coats { dust: 1.0, lichen: 0.35, moss: 0.15, streaks: 1.0, stain: VARNISH, veins: 0.3, vein_width: (0.006, 0.02) }
+        Coats { dust: 1.0, spalls: 0.6, lichen: 0.35, moss: 0.15, streaks: 1.0, stain: VARNISH, veins: 0.3, vein_width: (0.006, 0.02) }
     }
 
     fn strata(&self) -> Option<&Strata> {

@@ -189,7 +189,7 @@ impl Body for Hoodoos {
     }
 
     fn coats(&self) -> Coats {
-        Coats { dust: 0.9, lichen: 0.2, moss: 0.0, streaks: 0.45, stain: VARNISH, veins: 0.6, vein_width: (0.008, 0.03) }
+        Coats { dust: 0.9, spalls: 0.3, lichen: 0.2, moss: 0.0, streaks: 0.45, stain: VARNISH, veins: 0.6, vein_width: (0.008, 0.03) }
     }
 
     fn strata(&self) -> Option<&Strata> {

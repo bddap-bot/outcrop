@@ -436,3 +436,16 @@ fn layers_lie_by_slope_and_exposure() {
     let veins = meshes.iter().filter(|m| m.vertices.iter().any(|x| x.cover[3].abs() < 4.0)).count();
     assert!(veins >= 4, "veins come near the surface of only {veins} kinds");
 }
+
+// Granite stands long exposed: only scars where its rind flaked off and rock under overhangs are fresh, so lichen crusts
+// much of the rock that faces the sky.
+#[test]
+fn a_tor_is_old_rock() {
+    for seed in 0..4 {
+        let m = rock(Kind::Tor, seed).1;
+        let open: Vec<&Vertex> = m.vertices.iter().filter(|x| x.normal[1] > 0.3 && x.color[3] > 0.8).collect();
+        let lichen = open.iter().filter(|x| covered(x, Layer::Lichen)).count() as f32 / open.len() as f32;
+        println!("tor seed {seed}: lichen crusts {lichen} of {} open vertices", open.len());
+        assert!(open.len() > 300 && lichen > 0.2, "seed {seed}: lichen crusts {lichen} of {} open vertices", open.len());
+    }
+}

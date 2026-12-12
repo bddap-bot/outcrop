@@ -151,7 +151,7 @@ impl Body for Karst {
     }
 
     fn coats(&self) -> Coats {
-        Coats { dust: 0.3, lichen: 0.9, moss: 0.6, streaks: 1.4, stain: WATER, veins: 1.0, vein_width: (0.005, 0.025) }
+        Coats { dust: 0.3, spalls: 0.5, lichen: 0.9, moss: 0.6, streaks: 1.4, stain: WATER, veins: 1.0, vein_width: (0.005, 0.025) }
     }
 
     fn strata(&self) -> Option<&Strata> {

@@ -192,13 +192,14 @@ same view with the detail on, from about three metres:
 
 Bare rock is only the start. Five layers lie on it, each placed by what the field says about every vertex: which way
 it faces, how open it is to the sky (its ambient occlusion), whether rock overhangs it and keeps the rain off, how far
-below the lip that sheds water down it, and how high it stands. Under them, rock long exposed is darker than a face
-broken or bared lately: a block cut back by its joints, a dome's sheet bared when the one above it fell, a fallen
-block. A fresh face carries no lichen or streaks and less moss.
+below the lip that sheds water down it, and how high it stands. Under them, rock long exposed wears a rind, darker than
+the rock and tinted by what stains it, while a fresh face shows the rock's own colour: a scar where the rind flaked
+off a steep face, rock under an overhang that the rain never reaches, a dome's sheet bared when the one above it fell,
+a fallen block. A fresh face carries no lichen or streaks and less moss.
 
 - Dust and sand lie on ledges, thickest in hollows and low down.
 - Lichen crusts open rock that faces the sky, less where an overhang keeps the rain off, in colonies of grey,
-  pale green, yellow-green and orange.
+  pale green, sage and orange.
 - Moss grows in damp shade: low on the rock, in hollows and cracks, where the rain reaches.
 - Streaks start at the lip above a steep face and run straight down it with sharp sides, each fading out at a length
   of its own: desert varnish on dry rock, grey water stains on wet.

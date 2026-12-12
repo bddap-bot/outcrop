@@ -163,6 +163,7 @@ impl Body for Columns {
     fn coats(&self) -> Coats {
         Coats {
             dust: 0.9 - 0.5 * self.wet,
+            spalls: 0.6,
             lichen: 1.0,
             moss: 0.2 + 0.8 * self.wet,
             streaks: 0.6,

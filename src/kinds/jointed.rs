@@ -16,11 +16,11 @@ const BEDDED: [[[f32; 3]; 3]; 5] = [
     [[0.62, 0.46, 0.46], [0.80, 0.70, 0.66], [0.46, 0.36, 0.40]],
 ];
 const GRANITE: [[[f32; 3]; 3]; 5] = [
-    [[0.70, 0.60, 0.55], [0.78, 0.70, 0.64], [0.60, 0.50, 0.46]],
-    [[0.64, 0.64, 0.62], [0.74, 0.74, 0.72], [0.54, 0.54, 0.53]],
-    [[0.70, 0.62, 0.48], [0.78, 0.72, 0.58], [0.58, 0.48, 0.36]],
-    [[0.44, 0.44, 0.45], [0.54, 0.54, 0.55], [0.36, 0.36, 0.38]],
-    [[0.66, 0.50, 0.38], [0.76, 0.64, 0.52], [0.54, 0.40, 0.30]],
+    [[0.45, 0.45, 0.44], [0.51, 0.50, 0.49], [0.39, 0.39, 0.39]],
+    [[0.56, 0.44, 0.40], [0.62, 0.50, 0.46], [0.48, 0.38, 0.35]],
+    [[0.56, 0.57, 0.58], [0.62, 0.62, 0.62], [0.50, 0.50, 0.52]],
+    [[0.53, 0.49, 0.40], [0.59, 0.55, 0.46], [0.46, 0.42, 0.35]],
+    [[0.34, 0.34, 0.35], [0.41, 0.41, 0.42], [0.29, 0.30, 0.31]],
 ];
 
 #[derive(Clone, Copy)]
@@ -252,8 +252,10 @@ impl Jointed {
             },
             apron_k: if kind == Kind::Tor { 0.6 } else { 1.4 },
             coats: match kind {
-                Kind::Tor => Coats { dust: 0.45, lichen: 1.1, moss: 0.9, streaks: 0.55, stain: WATER, veins: 1.0, vein_width: (0.01, 0.045) },
-                _ => Coats { dust: 1.0, lichen: 0.45, moss: 0.25, streaks: 0.9, stain: VARNISH, veins: 0.35, vein_width: (0.006, 0.02) },
+                Kind::Tor => {
+                    Coats { dust: 0.45, spalls: 1.0, lichen: 1.4, moss: 0.9, streaks: 1.2, stain: WATER, veins: 1.0, vein_width: (0.01, 0.045) }
+                }
+                _ => Coats { dust: 1.0, spalls: 0.7, lichen: 0.45, moss: 0.25, streaks: 0.9, stain: VARNISH, veins: 0.35, vein_width: (0.006, 0.02) },
             },
             scree_count: if kind == Kind::Tor { (10, 10) } else { (25, 25) },
             bedded: kind != Kind::Tor,
@@ -528,15 +530,13 @@ impl Body for Jointed {
 
     fn surface(&self, p: Vec3) -> Surface {
         let cut = self.cut(p, Stage::Weathering, DEEP);
-        // Where joints and cracks cut back into the mass, the face was bared after the mass's own surface.
-        let fresh = smoothstep(0.03, 0.3, -self.mass(p));
         if !self.bedded {
             let c = self.strata.plain(p) * (0.65 + 0.35 * cut.crack);
-            return Surface { color: c, lamination: 0.0, grain: 0.7, cracks: 0.1, fresh };
+            return Surface { color: c, lamination: 0.0, grain: 0.7, cracks: 0.1, fresh: 0.0 };
         }
         let soft = self.strata.softness(cut.layer);
         let c = self.strata.banded(p, cut.layer) * (0.65 + 0.35 * cut.crack);
-        Surface { color: c, lamination: 0.35 + 0.5 * soft, grain: 0.5 + 0.4 * soft, cracks: 0.6 - 0.3 * soft, fresh }
+        Surface { color: c, lamination: 0.35 + 0.5 * soft, grain: 0.5 + 0.4 * soft, cracks: 0.6 - 0.3 * soft, fresh: 0.0 }
     }
 
     fn coats(&self) -> Coats {
