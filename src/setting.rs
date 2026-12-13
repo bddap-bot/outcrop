@@ -23,9 +23,14 @@ pub fn setting(f: &Formation, standing: f32) -> Mesh {
         let r = *rings.last().unwrap();
         rings.push(r + FINEST.max(r * std::f32::consts::TAU / SEGMENTS as f32));
     }
-    let bands: Vec<Vec3> = (0..BANDS).map(|i| f.rock_color_at((i as f32 + 0.5) / BANDS as f32) * WEATHERED).collect();
+    let mut bands: Vec<Vec3> = (0..BANDS).map(|i| f.rock_color_at((i as f32 + 0.5) / BANDS as f32) * WEATHERED).collect();
     let top_bed = f.bed(Vec3::new(0.0, f.top(), 0.0)).abs().max(1.0);
     let mean = bands.iter().sum::<Vec3>() / BANDS as f32;
+    // Rock without beds bares no bands: what its colour does with height on its own axis (a column's cross joints) is
+    // no bed of the land.
+    if !f.bedded() {
+        bands.fill(mean);
+    }
     let vertices: Vec<Vertex> = rings
         .par_iter()
         .flat_map_iter(|&r| {
@@ -61,17 +66,18 @@ pub fn setting(f: &Formation, standing: f32) -> Mesh {
 // Exposed rock darkens as it weathers, so the hills and loose stones are darker than the formation's fresh colour.
 const WEATHERED: f32 = 0.85;
 
-struct Land {
+struct Land<'a> {
+    f: &'a Formation,
     seed: u32,
     top: f32,
     bounds: f32,
     standing: f32,
 }
 
-impl Land {
-    fn new(f: &Formation, standing: f32) -> Self {
+impl<'a> Land<'a> {
+    fn new(f: &'a Formation, standing: f32) -> Self {
         let bounds = f.bounds().1.x;
-        Land { seed: f.seed as u32 ^ 0x1a2d, top: f.top(), bounds, standing: standing.max(bounds * 1.2) }
+        Land { f, seed: f.seed as u32 ^ 0x1a2d, top: f.top(), bounds, standing: standing.max(bounds * 1.2) }
     }
 
     fn height(&self, x: f32, z: f32) -> f32 {
@@ -87,7 +93,7 @@ impl Land {
         let crest = ridged(q / (13.0 * t), 4, s ^ 7);
         let hills = t * (0.3 + 1.8 * smoothstep(0.0, 14.0 * t, past)) * (rolling * 0.8 + crest * crest * 1.2) * smoothstep(0.0, 3.0 * t, past);
         let ridges = 260.0 * ridged(q / 1800.0, 5, s ^ 13) * smoothstep(600.0, 3000.0, r);
-        swell + hills + ridges
+        (swell + hills).max(self.f.country(x, z)) + ridges
     }
 
     fn normal(&self, x: f32, z: f32) -> Vec3 {
@@ -104,8 +110,16 @@ impl Land {
         let p = Vec3::new(x, y, z);
         let t = self.top;
         let high = smoothstep(0.3 * t, 1.5 * t, y + t * fbm(p / (3.0 * t), 2, self.seed ^ 17)) * smoothstep(0.0, 0.3 * t, y);
-        let bare = smoothstep(0.97, 0.82, n.y).max(0.75 * high);
-        let color = crate::shape::ground_at(p).lerp(rock(p), bare);
+        let mut bare = smoothstep(0.97, 0.82, n.y).max(0.75 * high);
+        // A debris slope under a valley side's rim is the rim's rubble down to its toe, with no soil on it.
+        if self.f.country(x, z) > 0.0 {
+            bare = bare.max(smoothstep(0.998, 0.95, n.y));
+        }
+        let mut color = crate::shape::ground_at(p).lerp(rock(p), bare);
+        // Its rim is the rock in place, darker than its rubble below.
+        if self.f.country(x, z) > 0.0 {
+            color *= 1.0 - 0.3 * smoothstep(0.6, 0.35, n.y);
+        }
         Vertex {
             pos: p.to_array(),
             normal: n.to_array(),
@@ -189,26 +203,64 @@ impl SkyGrid {
     }
 }
 
-/// Loose stones of the formation's rock: most lie near it, a few out across the floor and up the hills, in drifts.
+/// Loose stones of the formation's rock: most lie near it, a few out across the floor and up the hills, in drifts; and
+/// where the formation is the edge of a larger body of rock, more on the debris slope below its rim.
 fn stones(f: &Formation, land: &Land, debris_end: f32, mesh: &mut Mesh) {
     let mut r = Rng(f.seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x570e);
-    let (sphere, faces) = icosphere(3);
+    let t = f.top();
+    lay(f, land, &mut r, &LOOSE, mesh, |r| {
+        let far = r.f() < 0.3;
+        let dist = debris_end + if far { r.f().powi(2) * land.standing * 3.0 } else { -0.7 * t * (1.0 - r.f()).ln() };
+        Some(Vec2::from_angle(r.angle()) * dist)
+    });
+    lay(f, land, &mut r, &RUBBLE, mesh, |r| {
+        // As many at each distance out, so they lie thickest near the formation.
+        let at = Vec2::from_angle(r.angle()) * SLOPE_REACH * r.f();
+        let h = f.country(at.x, at.y);
+        (h > 0.05 && h < SLOPE_TOP * t).then_some(at)
+    });
+}
+
+// Stones on a valley side's debris slope lie out to this far, below this share of the formation's height.
+const SLOPE_REACH: f32 = 160.0;
+const SLOPE_TOP: f32 = 0.6;
+
+struct Stones {
+    count: usize,
+    /// How many times the sphere each is cut from is subdivided.
+    levels: u32,
+    /// The typical size, as a share of the formation's height, and the least and greatest in metres.
+    size: f32,
+    sizes: (f32, f32),
+    /// How sharp the edges between its faces are, and how much of the ground's dust lies on it.
+    sharp: (f32, f32),
+    dust: (f32, f32),
+}
+
+const LOOSE: Stones = Stones { count: STONES, levels: 3, size: 0.03, sizes: (0.1, 0.9), sharp: (8.0, 20.0), dust: (0.1, 0.35) };
+// A slope's rubble is many small pieces, fresh from the rim and too often moved to gather dust; coarser spheres serve,
+// since most are far off.
+const RUBBLE: Stones = Stones { count: 5000, levels: 2, size: 0.012, sizes: (0.06, 0.4), sharp: (25.0, 40.0), dust: (0.0, 0.1) };
+
+fn lay(f: &Formation, land: &Land, r: &mut Rng, kind: &Stones, mesh: &mut Mesh, mut pick: impl FnMut(&mut Rng) -> Option<Vec2>) {
+    let count = kind.count;
+    let (sphere, faces) = icosphere(kind.levels);
     let t = f.top();
     let mut laid = 0;
     let mut tries = 0;
-    while laid < STONES && tries < STONES * 40 {
+    while laid < count && tries < count * 40 {
         tries += 1;
-        let far = r.f() < 0.3;
-        let dist = debris_end + if far { r.f().powi(2) * land.standing * 3.0 } else { -0.7 * t * (1.0 - r.f()).ln() };
-        let a = r.angle();
-        let (x, z) = (dist * a.cos(), dist * a.sin());
+        let Some(at) = pick(r) else { continue };
+        let (x, z) = (at.x, at.y);
         if fbm(Vec3::new(x, 0.0, z) / (0.8 * t), 3, land.seed ^ 3) < r.range(-0.1, 0.25) {
             continue;
         }
-        let size = (t * 0.03 * r.range(-1.6, 0.9).exp()).clamp(0.1, 0.9);
+        let size = (t * kind.size * r.range(-1.6, 0.9).exp()).clamp(kind.sizes.0, kind.sizes.1);
         let y = land.height(x, z);
         let at = Vec3::new(x, y, z);
-        if f.eval(at + Vec3::Y * 0.2, Stage::Weathering) < size * 1.9 {
+        // Past `clear` only debris can be, so without debris there is nothing to ask.
+        let open = f.talus.is_none() && Vec2::new(x, z).length() > f.clear + 2.0 * size;
+        if !open && f.eval(at + Vec3::Y * 0.2, Stage::Weathering) < size * 1.9 {
             continue;
         }
         laid += 1;
@@ -219,12 +271,12 @@ fn stones(f: &Formation, land: &Land, debris_end: f32, mesh: &mut Mesh) {
             })
             .chain([(Vec3::NEG_Y, 0.55)])
             .collect();
-        let sharp = r.range(8.0, 20.0);
+        let sharp = r.range(kind.sharp.0, kind.sharp.1);
         let squash = Vec3::new(1.0, r.range(0.45, 0.8), r.range(0.6, 1.0)) * size;
         let turn = Mat3::from_rotation_y(r.angle());
         let sink = Vec3::Y * squash.y * r.range(0.15, 0.45);
         let tilt = Mat3::from_rotation_x(r.range(-0.25, 0.25)) * Mat3::from_rotation_z(r.range(-0.25, 0.25));
-        let dust = r.range(0.1, 0.35);
+        let dust = r.range(kind.dust.0, kind.dust.1);
         let color = (f.rock_color_at(r.range(0.1, 0.9)) * WEATHERED * r.range(0.75, 1.0)).lerp(crate::shape::ground_at(at), dust);
         let nseed = r.next() as u32;
         let base = mesh.vertices.len() as u32;
@@ -308,6 +360,8 @@ mod tests {
     use super::*;
     use crate::Kind;
 
+    // Out on the floor, which is all of it but the valley side a cut face runs on into, and always where the viewer
+    // stands before the formation.
     #[test]
     fn the_floor_is_level_where_the_debris_ends_and_rises_past_where_a_person_stands() {
         for kind in Kind::ALL {
@@ -315,14 +369,37 @@ mod tests {
             let standing = 3.0 * f.top();
             let land = Land::new(&f, standing);
             let mut far = 0.0f32;
-            for i in 0..64 {
-                let a = i as f32 / 64.0 * std::f32::consts::TAU;
+            for i in 0..=64 {
+                let a = if i == 64 { crate::FRONT.to_radians() } else { i as f32 / 64.0 * std::f32::consts::TAU };
+                let floor = |r: f32| f.country(r * a.cos(), r * a.sin()) == 0.0;
                 let at = |r: f32| land.height(r * a.cos(), r * a.sin());
-                assert_eq!(at(land.bounds * 0.99), 0.0, "{kind:?}");
-                assert!(at(standing) < 0.36, "{kind:?}: {} m under the viewer", at(standing));
+                assert!(i < 64 || (floor(land.bounds * 0.99) && floor(standing)), "{kind:?}: the viewer stands on a valley side");
+                if floor(land.bounds * 0.99) {
+                    assert_eq!(at(land.bounds * 0.99), 0.0, "{kind:?}");
+                }
+                if floor(standing) {
+                    assert!(at(standing) < 0.36, "{kind:?}: {} m under the viewer", at(standing));
+                }
                 far = far.max(at(standing + 20.0 * f.top()));
             }
             assert!(far > 0.5 * f.top(), "{kind:?}: hills reach only {far} m");
+        }
+    }
+
+    // Columns' field once said nothing past the flow but how far the nearest cell's edge was, so no stone found room
+    // beside them.
+    #[test]
+    fn loose_stones_lie_beside_every_kind() {
+        for kind in Kind::ALL {
+            let f = Formation::of_kind(kind, 0);
+            let land = Land::new(&f, 3.0 * f.top());
+            let mut mesh = Mesh { vertices: Vec::new(), indices: Vec::new() };
+            let mut r = Rng(1);
+            lay(&f, &land, &mut r, &LOOSE, &mut mesh, |r| {
+                Some(Vec2::from_angle(r.angle()) * f.talus.as_ref().map_or(f.clear, |t| t.outer()) * r.range(1.0, 2.0))
+            });
+            let laid = mesh.vertices.len() / icosphere(LOOSE.levels).0.len();
+            assert!(laid == LOOSE.count, "{kind:?}: {laid} of {} stones found room", LOOSE.count);
         }
     }
 }

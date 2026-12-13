@@ -108,6 +108,11 @@ trait Body: Send + Sync {
     fn floor(&self) -> f32 {
         f32::INFINITY
     }
+    /// How high the country rock the formation is cut from stands at `q`, in plan, for a kind that is the edge of
+    /// something larger; 0 for rock that stands on the floor.
+    fn country(&self, _: Vec2) -> f32 {
+        0.0
+    }
 }
 
 pub struct Formation {
@@ -214,6 +219,11 @@ impl Formation {
         self.bounds
     }
 
+    /// How high the land the formation is part of stands at `x`, `z`; 0 where it stands on the floor.
+    pub fn country(&self, x: f32, z: f32) -> f32 {
+        self.body.country(Vec2::new(x, z)) * self.proportion
+    }
+
     /// The highest the rock can reach.
     pub fn top(&self) -> f32 {
         self.bounds.1.y - PAD
@@ -221,6 +231,10 @@ impl Formation {
 
     fn bed_gradient(&self) -> Vec3 {
         self.body.strata().map_or(Vec3::Y, |s| self.unstretched(s.normal))
+    }
+
+    fn bedded(&self) -> bool {
+        self.body.strata().is_some()
     }
 
     pub fn bed_normal(&self) -> Vec3 {
@@ -248,8 +262,8 @@ impl Formation {
         let (color, mut cover) = self.cover.apply(s.color, s.fresh, p, n, e);
         match fallen {
             Some(Fallen::Piece(_)) => cover[3] = NO_VEIN,
-            // Loose debris is the dust, and is turned over too often to grow moss.
-            Some(Fallen::Fines(_)) => cover = [-1.0, cover[1], -1.0, NO_VEIN],
+            // Loose debris is the dust, and is turned over too often to grow lichen or moss.
+            Some(Fallen::Fines(_)) => cover = [-1.0, -1.0, -1.0, NO_VEIN],
             None => {}
         }
         s.color = shape::ground_tint(color, p);

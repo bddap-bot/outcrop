@@ -22,15 +22,15 @@ const BEND_FREQ: f32 = 0.11;
 // The face is the plane the valley cut, broken back column by column and wandering by up to this.
 const RAGGED: f32 = 0.45;
 const RAGGED_FREQ: f32 = 0.22;
-// Toward its margins a flow thins and dips under the ground at this slope.
-const SHOULDER: f32 = 0.9;
+// Toward its ends a flow thins and dips under the ground at this slope, under the valley side that buries them.
+const SHOULDER: f32 = 2.0;
 // Over this run before the flow's full length ends, the face turns back into the hill, more the further it goes.
 const CURL_RUN: f32 = 4.0;
 const CURL: f32 = 0.06;
 // Past this far into the curl it turns no tighter.
 const CURL_KNEE: f32 = 6.0;
-// Behind its full-thickness run the flow falls this much faster than at its ends, where nobody before the face sees it.
-const BACK: f32 = 1.6;
+// Behind its full-thickness run the flow falls at this share of its ends' slope, under the plateau.
+const BACK: f32 = 0.75;
 const BROW: f32 = 4.0;
 const BROW_WANDER: f32 = 1.6;
 const BROW_FREQ: f32 = 0.18;
@@ -55,6 +55,25 @@ const SET_RAGGED: f32 = 1.0;
 const SET_FREQ: f32 = 0.5;
 const SOIL_LUMPS: f32 = 0.25;
 const SOIL_LUMP_FREQ: f32 = 0.5;
+// The valley side the face is cut in, which runs on past the face's ends: a band of rimrock at this gradient over a
+// slope of its debris, which leaves the rimrock at the angle of repose and flattens toward its toe. The slope is a
+// share of the flow's height drawn from this range, give or take this much along it, and the rimrock's edge is ragged by up to this many metres.
+const VALLEY_CLIFF: f32 = 3.5;
+const VALLEY_SLOPE: f32 = 0.72;
+const VALLEY_TALUS: (f32, f32) = (0.4, 0.8);
+const VALLEY_TALUS_WANDER: f32 = 0.12;
+// Along the rim, cones of rubble stand this share of the flow's height above and below the slope, about this often.
+const CONES: f32 = 0.16;
+const CONE_FREQ: f32 = 0.12;
+const RIM_RAGGED: f32 = 0.7;
+const RIM_FREQ: f32 = 0.3;
+// Along the face the valley side takes over from this many formation heights in from the face's full length to this
+// many past it.
+const BURIED_IN: f32 = 0.15;
+const BURIED_OUT: f32 = 0.35;
+// Out past the face the valley side wanders back and forth by up to this many formation heights, over this run.
+const VALLEY_WANDER: f32 = 0.8;
+const VALLEY_RUN: f32 = 60.0;
 const SOIL_COLOR: Vec3 = Vec3::new(0.30, 0.26, 0.19);
 const ROUGH: f32 = 0.02;
 const ROUGH_FREQ: f32 = 1.6;
@@ -87,6 +106,8 @@ pub struct Columns {
     wet: f32,
     /// How far the face stands in front of the axis.
     shift: f32,
+    /// The share of the flow's height its valley side's rubble slope stands.
+    valley_talus: f32,
 }
 
 struct Column {
@@ -113,18 +134,21 @@ impl Columns {
             out,
             along: out.perp(),
             bow: by_seed(seed, &BOWS),
-            half_len: r.range(6.0, 9.0),
+            half_len: r.range(12.0, 16.0),
             depth: r.range(2.0, 4.0),
             top,
             fall: r.range(0.03, 0.09) * if r.f() < 0.5 { -1.0 } else { 1.0 },
             width,
-            lean: Vec2::from_angle(r.angle()) * r.range(0.02, 0.06),
+            // Columns grow square to the surfaces the flow cooled from, which are seldom level: they lean, mostly along the
+            // face, since a lean out over the valley would have fallen.
+            lean: (out.perp() * if r.f() < 0.5 { -1.0 } else { 1.0 } + out * r.range(-0.4, 0.2)).normalize() * r.range(0.05, 0.11),
             spacing: (low, low * r.range(1.6, 2.2)),
             most_lost: r.range(1.5, 3.0),
             step_band: width * r.range(1.2, 1.8),
             base: Vec3::from(by_seed(seed, &PALETTES)),
             wet: r.f(),
             shift: 0.0,
+            valley_talus: r.range(VALLEY_TALUS.0, VALLEY_TALUS.1),
         };
         // The plan is centred on the axis, so the bounds hold no more empty ground in front than behind.
         let (along, back) = c.reach();
@@ -239,7 +263,7 @@ impl Columns {
     fn solid(&self, p: Vec3, stage: Stage) -> f32 {
         let c = self.column(p, stage);
         let e = c.cell.edge * self.width;
-        let (Some(top), Some(tilted)) = (c.top, c.tilted) else { return e + GAP };
+        let (Some(top), Some(tilted)) = (c.top, c.tilted) else { return (e + GAP).max(self.past(p)) };
         // The top rises or sinks from its rim in flat facets that meet in ridges or valleys, a pyramid on the cell, so
         // the rim is the only crease around it. A cell's centre is about half a cell from its nearest edge.
         let crown = CROWN * (unit(hash(c.cell.id[0], c.cell.id[1], 2, self.nseed)) - 0.4) * c.cell.edge / 0.5;
@@ -254,6 +278,17 @@ impl Columns {
         // flow's highest top.
         let others = (e + GAP).max(p.y - self.top_max());
         shaft.min(fill).min(others)
+    }
+
+    /// A lower bound on the distance from `p` to the flow's columns, from how far it lies in front of the face or past
+    /// the flow's ends: every column's site has the face behind it and the flow's top above the ground, and its cell
+    /// reaches past its site by the cell's radius and the warp.
+    fn past(&self, p: Vec3) -> f32 {
+        let q = xz(p);
+        let reach = self.width * CELL_REACH + BEND * std::f32::consts::SQRT_2 + self.lean.length() * p.y.abs().min(self.top_max());
+        let front = -self.behind(q) / self.face_steepest();
+        let ends = -self.flow_top(q) / self.flow_steepest();
+        front.max(ends) - reach
     }
 
     /// The soil on the flow's top, which stops short of the face: it rises from among the columns' tops a little way
@@ -279,7 +314,7 @@ impl Columns {
 
     /// The most the flow's top rises per metre across.
     fn flow_steepest(&self) -> f32 {
-        SHOULDER * BACK * (1.0 + BROW_WANDER * BROW_FREQ * PERLIN_SLOPE) + self.fall.abs() + UNDULATION * UNDULATION_FREQ * PERLIN_SLOPE
+        SHOULDER * BACK.max(1.0) * (1.0 + BROW_WANDER * BROW_FREQ * PERLIN_SLOPE) + self.fall.abs() + UNDULATION * UNDULATION_FREQ * PERLIN_SLOPE
     }
 
     fn soil_steepest(&self) -> f32 {
@@ -381,6 +416,31 @@ impl Body for Columns {
         0.0
     }
 
+    fn country(&self, q: Vec2) -> f32 {
+        let (u, v) = self.frame(q);
+        let plateau = self.top + self.fall * u.clamp(-self.half_len, self.half_len);
+        // Under the columns' tops near the face, and under the soil past them.
+        let lid = plateau - if v < self.soil_edge() + 1.0 { 0.5 } else { 0.3 };
+        // Only where every cell has its column in front of it: a cell reaches its own radius and the warp past its site.
+        let hidden = self.soil_edge() - self.step_band;
+        if v > self.soil_edge() + 1.0 || (self.behind(q) > hidden && self.flow_top(q) - PAVEMENT > lid) {
+            return lid;
+        }
+        let ends = smoothstep(self.half_len - BURIED_IN * self.top, self.half_len + BURIED_OUT * self.top, u.abs());
+        let along = |k: u32| perlin(Vec3::new(u / VALLEY_RUN, 4.5, 0.5 + k as f32), self.nseed ^ 31);
+        let wander = VALLEY_WANDER * self.top * along(0) * smoothstep(self.half_len, self.half_len + 20.0, u.abs());
+        let rag = RIM_RAGGED * perlin(Vec3::new(u * RIM_FREQ, 5.5, v * RIM_FREQ), self.nseed ^ 37);
+        // Rubble pours from chutes in the rim and stands in cones below them.
+        let cones = 1.0 - (perlin(Vec3::new(u * CONE_FREQ, 6.5, 0.5), self.nseed ^ 41) * 2.0).abs();
+        let talus = plateau * (self.valley_talus + VALLEY_TALUS_WANDER * along(1) * 2.0 + CONES * (cones - 0.5));
+        let w = v - wander - rag;
+        let cliff = plateau + VALLEY_CLIFF * w;
+        // Out from the rimrock's foot the slope falls as a parabola, as steep as repose at the top and level at its toe.
+        let toe = 2.0 * talus / VALLEY_SLOPE;
+        let out = ((-w - (plateau - talus) / VALLEY_CLIFF) / toe).clamp(0.0, 1.0);
+        (ends * cliff.max(talus * (1.0 - out).powi(2)).clamp(0.0, plateau)).min(lid)
+    }
+
     fn debris(&self) -> Option<Debris> {
         Some(Debris { lump: Lump::Prism(self.width), height: (0.3, 0.42), slope: (36.0, 40.0), soil: 0.0, scatter: 0.6, ..TALUS })
     }
@@ -433,6 +493,32 @@ mod tests {
             off.sort_by(f32::total_cmp);
             let p75 = off[off.len() * 3 / 4];
             assert!(off.len() > 500 && p75 < 0.4, "seed {seed}: of {} tops, a quarter lie over {p75} m off the flow's top", off.len());
+        }
+    }
+
+    // The face is the bare middle of a valley side that buries it at both ends and runs on past them: before the face's
+    // middle the ground is the floor, and on the face's line past its ends the valley side stands most of the way up.
+    #[test]
+    fn a_valley_side_buries_the_face_at_its_ends() {
+        for seed in 0..6 {
+            let (mut r, nseed) = crate::stream(seed);
+            let c = Columns::new(seed, nseed, &mut r);
+            for i in -20..=20 {
+                let u = i as f32 / 20.0 * 0.5 * c.half_len;
+                for k in 1..60 {
+                    let q = c.along * u + c.out * (c.shift + k as f32 * 0.5);
+                    if c.behind(q) < 0.0 {
+                        assert_eq!(c.country(q), 0.0, "seed {seed}: ground at {u} along, {} m before the face", k as f32 * 0.5);
+                    }
+                }
+            }
+            for side in [-1.0, 1.0] {
+                for k in 0..4 {
+                    let u = side * (c.half_len + BURIED_OUT * c.top + k as f32 * 1.5);
+                    let q = c.along * u + c.out * c.shift;
+                    assert!(c.country(q) > 0.6 * c.top, "seed {seed}: the valley side stands {} m at {u} along", c.country(q));
+                }
+            }
         }
     }
 }
