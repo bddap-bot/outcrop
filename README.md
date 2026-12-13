@@ -14,22 +14,18 @@ three forms (a dome, for example, as a whaleback, a round bornhardt or a rounded
 
 ### columns
 
-One lava flow that cracked into long, narrow polygonal columns of uneven width as it cooled, all leaning the same way,
-mostly along the face, and all ending at the flow's one top. A valley has cut the flow, and the colonnade is the face
-of the cut: one ragged plane through the columns that bows out, runs straight or bends back into a bay. Behind the face
-the flow carries on under its soil, which starts a few columns back from the edge. Cross joints at uneven spacing,
-each tilted a little off level and notched into the column's sides, break every column into drums, so no joint runs
-on into the next column. A few columns at the edge have lost one to three drums, in runs where the face is most
-broken. The foot is a steep slope of fallen drums, column-wide and up to a few widths long, lying on their sides or
-stood on end.
+One lava flow that cracked into long, narrow polygonal columns of uneven width as it cooled, all leaning a few degrees
+the same way and all ending at the flow's one top. A valley has cut the flow, and the colonnade is the face of the
+cut: a ragged plane through the columns. Cross joints at uneven spacing, each tilted a little off level, break every
+column into drums, so no joint runs on into the next column. A few columns at the edge have lost one to three drums,
+in runs, and the drums lie in the rubble at the foot.
 
-The face is the bare stretch of a valley side that runs on past it both ways (`Body::country`, drawn by the
-setting): beyond each end of the face a rim of the flow stands over a slope of its rubble, which leaves the rim at the
-angle of repose, flattens toward its toe and stands in cones under chutes, and buries the face's ends. Behind the
-rim the flow is a plateau at its top. From standing height the pictures show a long cliff of leaning, jointed columns
-under one top that rises gently toward one end, its top broken where drums have fallen, between slopes of rubble that
-rise to the same rim. The rim and slopes away from the face are smooth ground with stones on it: they carry no columns
-of their own.
+The face is the bare stretch of a valley side that runs on past it both ways, which the formation gives the land it
+stands in: beyond each end of the face a rim of the flow stands over a slope of its rubble, which buries the face's
+ends. The rim and slope away from the face are smooth ground with stones on it, with no columns of their own.
+
+From standing height the pictures show a long cliff of jointed columns under one top, broken where drums have
+fallen, between grey slopes of rubble that rise to the same rim.
 
 ![columns](docs/columns.jpg)
 
@@ -165,13 +161,13 @@ Every render stands the formation in a landscape (`src/setting.rs`, `outcrop::se
 out past where the viewer stands, with low swells, then rises into hills of the formation's own country rock: soil holds
 on gentle ground, and slopes and high ground take the rock's colour, banded where the rock is bedded. Kilometres out,
 ridges close the view. Loose stones of the same rock lie about the floor, most near the foot, in drifts. Columns are
-the edge of a larger flow, so their valley side runs on past them (see [columns](#columns)), with more stones on its
-rubble slopes.
+the edge of a larger flow, so their valley side runs on past them (see [columns](#columns)), and small stones lie
+thick on its rubble slopes.
 
-The sun casts shadows. One shadow map covers the formation and a second the land around it, 3 km across; each is
-filtered with a penumbra that widens with the distance from the blocker to the surface it shades (percentage-closer
-soft shadows). In the stills the shadows read as hard-edged throughout, and on a face turned from the sun, as the
-dome's and the columns' are in their stills, the light is even and models little. Shadowed rock is lit by the sky,
+The sun casts shadows. One shadow map covers the formation and a second, 3 km across, the land around it. Each is
+filtered with a penumbra meant to widen with the distance from the blocker to the surface it shades (percentage-closer
+soft shadows), but in the stills the shadows read as hard-edged throughout. A face turned from the sun, as the
+dome's is in its still, is lit evenly and shows little relief. Shadowed rock is lit by the sky,
 blue from overhead and paler from the horizon, and from below by sunlit ground; the ground near the formation sees
 less sky where the rock hides it. Haze thins with height, so distant ridges fade toward the horizon's colour while
 their tops stay clearer. The sky carries scattered cloud.
@@ -356,9 +352,7 @@ idle machine is faster than this. For every kind but karst, which stands in its 
 | dome | 123k | 3.64 s | 1.35 s | 1.65 s | 6.68 s |
 | columns | 320k | 7.83 s | 3.46 s | 2.43 s | 13.94 s |
 
-Columns are the slowest: one flow and its talus fill broad bounds, and the field under its warped, tilted columns
-and its soil promises far less growth per metre than it has, so more of the grid is sampled exactly. Their row was
-measured on its own, under the same load.
+Columns are the slowest: the face of one flow is 24 to 32 m long, so it has the most rock and talus to mesh.
 
 Evaluating the field is the slow part: sampling it, then again for the normal at every edge crossing and for shading
 each vertex (its normal, its occlusion and the rock above it), a few million evaluations of layered noise per formation.

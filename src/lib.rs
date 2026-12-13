@@ -108,10 +108,10 @@ trait Body: Send + Sync {
     fn floor(&self) -> f32 {
         f32::INFINITY
     }
-    /// How high the country rock the formation is cut from stands at `q`, in plan, for a kind that is the edge of
-    /// something larger; 0 for rock that stands on the floor.
-    fn country(&self, _: Vec2) -> f32 {
-        0.0
+    /// The top of the country rock the formation is cut from, at `q` in plan, for a kind that is the edge of something
+    /// larger: 0 where it lies under the floor. Nothing for a kind that stands on the floor.
+    fn country_top(&self, _: Vec2) -> Option<f32> {
+        None
     }
 }
 
@@ -219,9 +219,10 @@ impl Formation {
         self.bounds
     }
 
-    /// How high the land the formation is part of stands at `x`, `z`; 0 where it stands on the floor.
-    pub fn country(&self, x: f32, z: f32) -> f32 {
-        self.body.country(Vec2::new(x, z)) * self.proportion
+    /// The top of the country rock the formation is cut from, at `x`, `z`, for a kind that is the edge of something
+    /// larger.
+    pub fn country_top(&self, x: f32, z: f32) -> Option<f32> {
+        self.body.country_top(Vec2::new(x, z)).map(|h| h * self.proportion)
     }
 
     /// The highest the rock can reach.

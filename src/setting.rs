@@ -80,7 +80,8 @@ impl<'a> Land<'a> {
         Land { f, seed: f.seed as u32 ^ 0x1a2d, top: f.top(), bounds, standing: standing.max(bounds * 1.2) }
     }
 
-    fn height(&self, x: f32, z: f32) -> f32 {
+    /// The land's height, and the country rock's top where that is what the land is.
+    fn ground(&self, x: f32, z: f32) -> (f32, Option<f32>) {
         let p = Vec2::new(x, z);
         let r = p.length();
         let q = Vec3::new(x, 0.0, z);
@@ -93,7 +94,13 @@ impl<'a> Land<'a> {
         let crest = ridged(q / (13.0 * t), 4, s ^ 7);
         let hills = t * (0.3 + 1.8 * smoothstep(0.0, 14.0 * t, past)) * (rolling * 0.8 + crest * crest * 1.2) * smoothstep(0.0, 3.0 * t, past);
         let ridges = 260.0 * ridged(q / 1800.0, 5, s ^ 13) * smoothstep(600.0, 3000.0, r);
-        (swell + hills).max(self.f.country(x, z)) + ridges
+        let plain = swell + hills;
+        let country = self.f.country_top(x, z).filter(|&c| c > 0.0 && c >= plain);
+        (country.unwrap_or(plain) + ridges, country)
+    }
+
+    fn height(&self, x: f32, z: f32) -> f32 {
+        self.ground(x, z).0
     }
 
     fn normal(&self, x: f32, z: f32) -> Vec3 {
@@ -105,20 +112,18 @@ impl<'a> Land<'a> {
 
     /// The hills are the formation's country rock: soil on the flats, its beds bared on slopes and high ground.
     fn vertex(&self, x: f32, z: f32, sky: f32, rock: impl Fn(Vec3) -> Vec3) -> Vertex {
-        let y = self.height(x, z);
+        let (y, country) = self.ground(x, z);
         let n = self.normal(x, z);
         let p = Vec3::new(x, y, z);
         let t = self.top;
         let high = smoothstep(0.3 * t, 1.5 * t, y + t * fbm(p / (3.0 * t), 2, self.seed ^ 17)) * smoothstep(0.0, 0.3 * t, y);
         let mut bare = smoothstep(0.97, 0.82, n.y).max(0.75 * high);
-        // A debris slope under a valley side's rim is the rim's rubble down to its toe, with no soil on it.
-        if self.f.country(x, z) > 0.0 {
-            bare = bare.max(smoothstep(0.998, 0.95, n.y));
-        }
         let mut color = crate::shape::ground_at(p).lerp(rock(p), bare);
-        // Its rim is the rock in place, darker than its rubble below.
-        if self.f.country(x, z) > 0.0 {
-            color *= 1.0 - 0.3 * smoothstep(0.6, 0.35, n.y);
+        // Where the land is a valley side, its debris slope is the rim's rubble down to its toe, with no soil on it, and
+        // its rim is the rock in place, darker than its rubble.
+        if country.is_some() {
+            bare = bare.max(smoothstep(0.998, 0.95, n.y));
+            color = crate::shape::ground_at(p).lerp(rock(p), bare) * (1.0 - 0.3 * smoothstep(0.6, 0.35, n.y));
         }
         Vertex {
             pos: p.to_array(),
@@ -213,10 +218,13 @@ fn stones(f: &Formation, land: &Land, debris_end: f32, mesh: &mut Mesh) {
         let dist = debris_end + if far { r.f().powi(2) * land.standing * 3.0 } else { -0.7 * t * (1.0 - r.f()).ln() };
         Some(Vec2::from_angle(r.angle()) * dist)
     });
+    if f.country_top(0.0, 0.0).is_none() {
+        return;
+    }
     lay(f, land, &mut r, &RUBBLE, mesh, |r| {
         // As many at each distance out, so they lie thickest near the formation.
         let at = Vec2::from_angle(r.angle()) * SLOPE_REACH * r.f();
-        let h = f.country(at.x, at.y);
+        let h = land.ground(at.x, at.y).1?;
         (h > 0.05 && h < SLOPE_TOP * t).then_some(at)
     });
 }
@@ -227,35 +235,35 @@ const SLOPE_TOP: f32 = 0.6;
 
 struct Stones {
     count: usize,
-    /// How many times the sphere each is cut from is subdivided.
+    /// Subdivisions of the sphere each is cut from.
     levels: u32,
-    /// The typical size, as a share of the formation's height, and the least and greatest in metres.
+    /// The typical size, as a share of the formation's height, and the least and most in metres.
     size: f32,
-    sizes: (f32, f32),
-    /// How sharp the edges between its faces are, and how much of the ground's dust lies on it.
+    least: f32,
+    most: f32,
+    /// The ranges of the exponent that sharpens the edges between its faces, and of the share of the ground's dust on it.
     sharp: (f32, f32),
     dust: (f32, f32),
 }
 
-const LOOSE: Stones = Stones { count: STONES, levels: 3, size: 0.03, sizes: (0.1, 0.9), sharp: (8.0, 20.0), dust: (0.1, 0.35) };
+const LOOSE: Stones = Stones { count: STONES, levels: 3, size: 0.03, least: 0.1, most: 0.9, sharp: (8.0, 20.0), dust: (0.1, 0.35) };
 // A slope's rubble is many small pieces, fresh from the rim and too often moved to gather dust; coarser spheres serve,
 // since most are far off.
-const RUBBLE: Stones = Stones { count: 5000, levels: 2, size: 0.012, sizes: (0.06, 0.4), sharp: (25.0, 40.0), dust: (0.0, 0.1) };
+const RUBBLE: Stones = Stones { count: 5000, levels: 2, size: 0.012, least: 0.06, most: 0.4, sharp: (25.0, 40.0), dust: (0.0, 0.1) };
 
-fn lay(f: &Formation, land: &Land, r: &mut Rng, kind: &Stones, mesh: &mut Mesh, mut pick: impl FnMut(&mut Rng) -> Option<Vec2>) {
-    let count = kind.count;
-    let (sphere, faces) = icosphere(kind.levels);
+fn lay(f: &Formation, land: &Land, r: &mut Rng, stones: &Stones, mesh: &mut Mesh, mut pick: impl FnMut(&mut Rng) -> Option<Vec2>) {
+    let (sphere, faces) = icosphere(stones.levels);
     let t = f.top();
     let mut laid = 0;
     let mut tries = 0;
-    while laid < count && tries < count * 40 {
+    while laid < stones.count && tries < stones.count * 40 {
         tries += 1;
         let Some(at) = pick(r) else { continue };
         let (x, z) = (at.x, at.y);
         if fbm(Vec3::new(x, 0.0, z) / (0.8 * t), 3, land.seed ^ 3) < r.range(-0.1, 0.25) {
             continue;
         }
-        let size = (t * kind.size * r.range(-1.6, 0.9).exp()).clamp(kind.sizes.0, kind.sizes.1);
+        let size = (t * stones.size * r.range(-1.6, 0.9).exp()).clamp(stones.least, stones.most);
         let y = land.height(x, z);
         let at = Vec3::new(x, y, z);
         // Past `clear` only debris can be, so without debris there is nothing to ask.
@@ -271,12 +279,12 @@ fn lay(f: &Formation, land: &Land, r: &mut Rng, kind: &Stones, mesh: &mut Mesh, 
             })
             .chain([(Vec3::NEG_Y, 0.55)])
             .collect();
-        let sharp = r.range(kind.sharp.0, kind.sharp.1);
+        let sharp = r.range(stones.sharp.0, stones.sharp.1);
         let squash = Vec3::new(1.0, r.range(0.45, 0.8), r.range(0.6, 1.0)) * size;
         let turn = Mat3::from_rotation_y(r.angle());
         let sink = Vec3::Y * squash.y * r.range(0.15, 0.45);
         let tilt = Mat3::from_rotation_x(r.range(-0.25, 0.25)) * Mat3::from_rotation_z(r.range(-0.25, 0.25));
-        let dust = r.range(kind.dust.0, kind.dust.1);
+        let dust = r.range(stones.dust.0, stones.dust.1);
         let color = (f.rock_color_at(r.range(0.1, 0.9)) * WEATHERED * r.range(0.75, 1.0)).lerp(crate::shape::ground_at(at), dust);
         let nseed = r.next() as u32;
         let base = mesh.vertices.len() as u32;
@@ -371,7 +379,7 @@ mod tests {
             let mut far = 0.0f32;
             for i in 0..=64 {
                 let a = if i == 64 { crate::FRONT.to_radians() } else { i as f32 / 64.0 * std::f32::consts::TAU };
-                let floor = |r: f32| f.country(r * a.cos(), r * a.sin()) == 0.0;
+                let floor = |r: f32| land.ground(r * a.cos(), r * a.sin()).1.is_none();
                 let at = |r: f32| land.height(r * a.cos(), r * a.sin());
                 assert!(i < 64 || (floor(land.bounds * 0.99) && floor(standing)), "{kind:?}: the viewer stands on a valley side");
                 if floor(land.bounds * 0.99) {
@@ -386,8 +394,7 @@ mod tests {
         }
     }
 
-    // Columns' field once said nothing past the flow but how far the nearest cell's edge was, so no stone found room
-    // beside them.
+    // A field that bounds the distance to the rock only near it leaves no stone room beside it.
     #[test]
     fn loose_stones_lie_beside_every_kind() {
         for kind in Kind::ALL {
