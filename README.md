@@ -23,6 +23,11 @@ each tilted a little off level, break every column into drums, so no joint runs 
 at the edge have lost one to three drums, in runs where the face is most broken. The foot is a steep slope of fallen
 drums, column-wide and up to a few widths long, lying on their sides or stood on end.
 
+That is the model. What the pictures show is less: close up, from standing height, long parallel columns end at one
+top that steps down toward one end, over a slope of fallen drums; from further back the formation still stands on the
+plain as a mesa with a column face, its top stepping down at each end, rather than as the edge of a larger flow, and
+its cross joints are faint.
+
 ![columns](docs/columns.jpg)
 
 ![columns beside a real cliff of them](docs/colonnade.jpg)
