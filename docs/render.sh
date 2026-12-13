@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# OUTCROP names the viewer binary when it is not in ../target/release.
+# OUTCROP names the viewer binary when it is not in ../target/release. Columns are meshed at a coarser cell: a flow's
+# hillside fills bounds whose grid would need over 15 GB at 6 cm.
 set -euo pipefail
 bin=$(realpath "${OUTCROP:-$(dirname "$0")/../target/release/outcrop}")
 cd "$(dirname "$0")"
@@ -9,9 +10,9 @@ trap 'rm -rf "$tmp"' EXIT
 shot() {
   local name=$1
   shift
-  "$bin" render --voxel 0.06 --w 1600 --h 1000 --ss 2 --out "$tmp/$name.png" "$@"
+  "$bin" render --voxel "${voxel:-0.06}" --w 1600 --h 1000 --ss 2 --out "$tmp/$name.png" "$@"
 }
-shot columns --kind columns --seed 6
+voxel=0.1 shot columns --kind columns --seed 6
 shot arch --kind arch --seed 6
 shot hoodoos --kind hoodoos --seed 6
 shot karst --kind karst --seed 6
@@ -31,7 +32,7 @@ magick "$tmp"/dome[0-2].png +append -resize 2400x -quality 88 dome.jpg
 shot spires --kind hoodoos --seed 4
 magick "$tmp/spires.png" hoodoos-photo.jpg +append -resize 2400x -quality 88 spires.jpg
 
-shot colonnade --kind columns --seed 1 --az 0 --zoom 0.5 --sun-az -40
+voxel=0.1 shot colonnade --kind columns --seed 1 --zoom 0.3 --sun-az -40
 magick "$tmp/colonnade.png" columns-photo.jpg +append -resize 2400x -quality 88 colonnade.jpg
 
 shot dome-sheets --kind dome --seed 13 --az 125 --zoom 0.45
@@ -62,7 +63,9 @@ magick "$tmp"/stage[1-4].png +append -resize 2400x -quality 88 stages.jpg
 
 mkdir "$tmp/seeds"
 for s in $(seq 0 35); do
-  "$bin" render --seed "$s" --voxel 0.08 --w 800 --h 500 --ss 2 --out "$tmp/seeds/$s.png"
+  v=0.08
+  if [ $((s % 8)) = 3 ]; then v=0.12; fi
+  "$bin" render --seed "$s" --voxel "$v" --w 800 --h 500 --ss 2 --out "$tmp/seeds/$s.png"
 done
 magick montage -background '#1c1c1c' -font DejaVu-Sans -fill '#ddd' -pointsize 22 -label 'seed %t' \
   $(for s in $(seq 0 35); do echo "$tmp/seeds/$s.png"; done) -tile 8x -geometry 640x400+4+4 -quality 88 seeds.jpg

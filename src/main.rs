@@ -1,5 +1,5 @@
 use glam::{Mat4, Vec3};
-use outcrop::{generate, write_obj, Formation, Kind, Layer, Layers, Mesh, Stage, Vertex, GROUND_COLOR, NO_VEIN};
+use outcrop::{generate, write_obj, Formation, Kind, Layer, Layers, Mesh, Stage, Vertex, FRONT, GROUND_COLOR, NO_VEIN};
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 
@@ -522,7 +522,7 @@ fn main() {
     let ss = arg(&args, "--ss", 1u32).clamp(1, 4);
     let w: u32 = arg(&args, "--w", 1600) * ss;
     let h: u32 = arg(&args, "--h", 1000) * ss;
-    let az: f32 = arg(&args, "--az", 35.0);
+    let az: f32 = arg(&args, "--az", FRONT);
     let aspect = w as f32 / h as f32;
     let shot = Shot {
         zoom: arg(&args, "--zoom", 1.0),

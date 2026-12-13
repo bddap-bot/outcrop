@@ -14,11 +14,14 @@ three forms (a dome, for example, as a whaleback, a round bornhardt or a rounded
 
 ### columns
 
-One lava flow that cracked into long, narrow polygonal columns as it cooled, all leaning the same way and all ending
-at the flow's one top, a pavement of polygons. A cliff cuts through them: a block with a cliff all round, a long scarp,
-or a lone stack. Cross joints at uneven spacing break each column into drums, and the columns at
-the cliff's edge have lost drums off their tops, so the top steps down toward the face. Lengths of column lie in the
-talus at its foot.
+One lava flow that cracked into long, narrow polygonal columns of uneven width as it cooled, all leaning the same way
+and all ending at the flow's one top. A valley has cut the flow, and the colonnade is the face of the cut: one ragged
+plane through the columns that bows out, runs straight or bends back into a bay, and curls back at its
+ends. Behind the face the flow carries on under its soil, which starts a few columns back from the edge, and toward
+its margins the flow thins and dips under the ground, so the top falls away at each end. Cross joints at uneven spacing,
+each tilted a little off level, break every column into drums, so no joint runs on into the next column. A few columns
+at the edge have lost one to three drums, in runs where the face is most broken. The foot is a steep slope of fallen
+drums, column-wide and up to a few widths long, lying on their sides or stood on end.
 
 ![columns](docs/columns.jpg)
 
@@ -125,8 +128,8 @@ Pieces that end up touching nothing are removed: rock does not float.
 
 Rock that stands above a plain stands on what has fallen from it. Every kind but karst has a slope of debris banked
 against its foot, as part of its own field. Under butte, cuesta and columns it is talus at the angle of repose (32° to
-38°), banked 38% to 50% of the way up the rock under butte and cuesta, the share drawn from the seed; 15% to 28% under
-columns, whose cliff stands bare for most of its height; and under hoodoos 18% to 28%. Tor, dome and
+38°, and 36° to 40° for the columns' drums), banked 38% to 50% of the way up the rock under butte and cuesta, the share
+drawn from the seed; 28% to 40% under columns, whose cliff stands bare above it; and under hoodoos 18% to 28%. Tor, dome and
 arch stand in their own bedrock, so they rise from a low swell of weathered ground instead: 10% to 18% of their
 height, at 12° to 18°, with what broke off them strewn past it. The slope falls away from the rock by how far each point of the ground lies from the rock's
 outline, the outline being where the rock stands at any height the slope reaches. Its height rises and falls by up to
@@ -135,8 +138,8 @@ outline, the outline being where the rock stands at any height the slope reaches
 The slope is fine debris of the cliff's colours that grades into the plain's sand over its lowest third,
 studded with fallen pieces in two or three sizes, each half the one before: the biggest lie against the foot, and
 further out there are fewer pieces and only the smaller ones, in drifts rather than evenly. Each piece settles into the
-slope, a block or a column more than half buried and a slab lying flat with its top showing, takes the colour of a point on the rock it fell from, and has the shape that
-rock breaks into: angular blocks from bedded rock, slabs from granite, lengths of column lying on their sides. Karst
+slope, a block more than half buried, a drum of column less so and a slab lying flat with its top showing, takes the colour of a point on the rock it fell from, and has the shape that
+rock breaks into: angular blocks from bedded rock, slabs from granite, drums of column on their sides or on end. Karst
 stands in its bedrock with nothing fallen.
 
 ![a butte on its talus beside a real one, and a tor in its swell of ground beside a real one](docs/talus.jpg)
@@ -315,11 +318,14 @@ idle machine is faster than this. For every kind but karst, which stands in its 
 | butte | 72k | 1.44 s | 0.82 s | 1.00 s | 3.36 s |
 | cuesta | 83k | 2.56 s | 0.87 s | 1.06 s | 4.72 s |
 | tor | 34k | 0.86 s | 0.55 s | 0.47 s | 1.99 s |
-| columns | 92k | 2.85 s | 0.68 s | 0.59 s | 4.16 s |
+| columns | 260k | 38.08 s | 3.48 s | 2.30 s | 44.24 s |
 | arch | 87k | 0.81 s | 0.63 s | 0.58 s | 2.07 s |
 | hoodoos | 74k | 1.13 s | 0.68 s | 0.52 s | 2.36 s |
 | karst | 49k | 0.61 s | 0.32 s | 0.15 s | 1.09 s |
 | dome | 123k | 3.64 s | 1.35 s | 1.65 s | 6.68 s |
+
+Columns are the slowest: one flow and its talus fill a hillside's bounds, and the field under its warped, tilted
+columns and its soil promises far less growth per metre than it has, so more of the grid is sampled exactly.
 
 Evaluating the field is the slow part: sampling it, then again for the normal at every edge crossing and for shading
 each vertex (its normal, its occlusion and the rock above it), a few million evaluations of layered noise per formation.

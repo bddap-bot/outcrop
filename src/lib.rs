@@ -22,6 +22,9 @@ use talus::{Debris, Fallen, Talus};
 /// derivatives, so call it in uniform control flow. It declares no bindings.
 pub const DETAIL_WGSL: &str = include_str!("detail.wgsl");
 
+/// The azimuth, in degrees, the default camera stands at, and a kind with one face turns it toward.
+pub const FRONT: f32 = 35.0;
+
 pub const GROUND_COLOR: [f32; 3] = [shape::GROUND.x, shape::GROUND.y, shape::GROUND.z];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

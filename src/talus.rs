@@ -9,8 +9,8 @@ pub enum Lump {
     Block,
     /// Corestones, rounded before they were bared.
     Boulder,
-    /// Lengths of cooling column, lying down.
-    Prism,
+    /// Drums of cooling column this wide, snapped at their cross joints.
+    Prism(f32),
 }
 
 /// What a kind sheds: how high its talus banks against it, as a fraction of its height, how steeply in degrees, in what
@@ -46,6 +46,8 @@ const PIECE_STEEPEST: f32 = 1.0 + PIECE_NOISE * PIECE_NOISE_FREQ * PERLIN_SLOPE;
 // The coarsest pieces' cell, as a fraction of the formation's height, and its least and greatest; each finer size
 // halves it.
 const COARSEST: (f32, f32, f32) = (0.3, 1.4, 3.0);
+// Drums lie this many column widths apart at the coarsest size, so they pile against one another.
+const PRISM_CELL: f32 = 3.0;
 const LUMPS: f32 = 0.04;
 const LUMP_FREQ: f32 = 2.0;
 const WANDER: f32 = 0.3;
@@ -144,7 +146,10 @@ impl Talus {
         }
         let height = tallest * r.range(debris.height.0, debris.height.1);
         let slope = r.range(debris.slope.0, debris.slope.1).to_radians().tan();
-        let coarsest = (tallest * COARSEST.0).clamp(COARSEST.1, COARSEST.2);
+        let coarsest = match debris.lump {
+            Lump::Prism(width) => width * PRISM_CELL,
+            _ => (tallest * COARSEST.0).clamp(COARSEST.1, COARSEST.2),
+        };
         let spread = (height / slope).max(tallest * 0.6) * debris.scatter;
         let outer = reach + spread * 1.3 + coarsest + 1.0;
         let n = (2.0 * outer / CELL).ceil() as usize + 1;
@@ -270,11 +275,23 @@ impl Talus {
             Lump::Block => Vec3::new(across * (0.6 + 0.5 * h(4)), across * (0.35 + 0.5 * h(5)), across * (0.6 + 0.5 * h(6))),
             // Granite sheds slabs along its sheeting joints.
             Lump::Boulder => Vec3::new(across * (0.7 + 0.4 * h(4)), across * (0.3 + 0.3 * h(5)), across * (0.7 + 0.4 * h(6))),
-            Lump::Prism => Vec3::new(across * 0.55, across * (0.9 + 0.4 * h(4)), across * 0.55),
+            Lump::Prism(width) => {
+                // The prism's corner, rounding and noise stay within `REACH` of its centre.
+                let room = REACH * size - 0.02 - PIECE_NOISE;
+                let corner = 2.0 / 3f32.sqrt();
+                let radius = (width * 0.5 * (0.8 + 0.4 * h(4)) * (0.4 + 0.6 * size / self.coarsest)).min(0.6 * room / corner);
+                let length = (radius * (1.0 + 2.5 * h(5))).min((room * room - (radius * corner).powi(2)).sqrt());
+                Vec3::new(radius, length, radius)
+            }
         };
         let yaw = h(7) * std::f32::consts::TAU;
+        let on_end = h(12) < 0.25;
         let lie = match self.lump {
-            Lump::Prism => Mat3::from_euler(glam::EulerRot::YXZ, yaw, std::f32::consts::FRAC_PI_2 + 0.5 * (h(8) - 0.5), 0.0),
+            // A drum comes to rest on its side, or stood on end or propped where it fell among others.
+            Lump::Prism(_) => {
+                let tip = if on_end { 0.4 * h(8) } else { std::f32::consts::FRAC_PI_2 + 0.7 * (h(8) - 0.5) };
+                Mat3::from_euler(glam::EulerRot::YXZ, yaw, tip, 0.0)
+            }
             _ => Mat3::from_euler(glam::EulerRot::YXZ, yaw, 0.5 * (h(8) - 0.5), 0.5 * (h(9) - 0.5)),
         };
         // A piece settles into the slope it came to rest on.
@@ -286,7 +303,7 @@ impl Talus {
         let (upright, sink) = match self.lump {
             Lump::Block => (half.y, 0.1 + 0.6 * h(10)),
             Lump::Boulder => (half.y, 0.4 * h(10)),
-            Lump::Prism => (half.x, 0.1 + 0.5 * h(10)),
+            Lump::Prism(_) => (if on_end { half.y } else { half.x }, 0.3 * h(10)),
         };
         let center = Vec3::new(at.x, g - upright * sink, at.y);
         let color = self.colors[(h(11) * self.colors.len() as f32) as usize % self.colors.len()];
@@ -298,7 +315,7 @@ impl Talus {
         let shape = match self.lump {
             Lump::Block => rounded_box(local, piece.half, piece.half.min_element() * 0.35),
             Lump::Boulder => rounded_box(local, piece.half, piece.half.min_element() * 0.85),
-            Lump::Prism => hex_prism(local, piece.half.x, piece.half.y) - 0.02,
+            Lump::Prism(_) => hex_prism(local, piece.half.x, piece.half.y) - 0.02,
         };
         (shape + PIECE_NOISE * perlin(p * PIECE_NOISE_FREQ, self.nseed.wrapping_add(salt))) / PIECE_STEEPEST
     }

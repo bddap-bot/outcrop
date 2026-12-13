@@ -1,65 +1,96 @@
-use crate::cover::{Coats, VARNISH, WATER};
-use crate::noise::{hash, perlin, unit, voronoi, Cell};
-use crate::shape::{by_seed, grain, rect, smin, xz, Rng, PERLIN_SLOPE};
+use crate::cover::{Coats, WATER};
+use crate::noise::{fbm, hash, perlin, unit, voronoi, Cell};
+use crate::shape::{by_seed, grain, sink, smoothstep, xz, Rng, PERLIN_SLOPE};
 use crate::talus::{Debris, Lump, TALUS};
-use crate::{Body, Stage, Surface};
+use crate::{Body, Stage, Surface, FRONT};
 use glam::{Vec2, Vec3};
 
-const PALETTES: [[f32; 3]; 5] = [[0.20, 0.20, 0.21], [0.36, 0.36, 0.35], [0.31, 0.27, 0.24], [0.42, 0.43, 0.44], [0.25, 0.28, 0.32]];
+const PALETTES: [[f32; 3]; 5] = [[0.20, 0.20, 0.21], [0.36, 0.36, 0.35], [0.31, 0.29, 0.27], [0.42, 0.43, 0.44], [0.27, 0.29, 0.32]];
+// How far the face bows: out toward the viewer as a spur, straight, or back into a bay; per metre along it, squared.
+const BOWS: [f32; 3] = [0.018, 0.0, -0.012];
 const GAP: f32 = 0.04;
-// Sites this far off a hexagonal lattice give irregular polygons rather than a honeycomb.
-const JITTER: f32 = 0.3;
-const CRACK: f32 = 0.04;
-const DRUM_JITTER: f32 = 0.3;
-const WOBBLE: f32 = 0.7;
-const WOBBLE_FREQ: f32 = 0.35;
+// Sites this far off a hexagonal lattice give irregular polygons rather than a honeycomb, and columns of uneven width.
+const JITTER: f32 = 0.42;
+const CRACK: f32 = 0.035;
+const DRUM_JITTER: f32 = 0.45;
+// The most a cross joint tilts off level, so that no joint lines up with its neighbour's.
+const JOINT_TILT: f32 = 0.14;
 const UNDULATION: f32 = 0.15;
 const UNDULATION_FREQ: f32 = 0.2;
 const BEND: f32 = 0.4;
 const BEND_FREQ: f32 = 0.11;
+// The face is the plane the valley cut, broken back column by column and wandering by up to this.
+const RAGGED: f32 = 0.45;
+const RAGGED_FREQ: f32 = 0.22;
+// Toward its margins a flow thins and dips under the ground at this slope.
+const SHOULDER: f32 = 0.65;
+// Over this run before the flow's full length ends, the face turns back into the hill, more the further it goes.
+const CURL_RUN: f32 = 4.0;
+const CURL: f32 = 0.06;
+// Past this far into the curl it turns no tighter.
+const CURL_KNEE: f32 = 6.0;
+// Behind its full-thickness run the flow falls this much faster than at its ends, where nobody before the face sees it.
+const BACK: f32 = 1.6;
+const BROW: f32 = 4.0;
+const BROW_WANDER: f32 = 1.6;
+const BROW_FREQ: f32 = 0.18;
 // Inland, where no drum has fallen, the tops still differ by up to this, so the flow's top is a pavement of polygons.
 const PAVEMENT: f32 = 0.12;
 // How far below the lower of two neighbouring tops the crack between them closes.
 const CRACK_FLOOR: f32 = 0.14;
-const DRUM_INSET: f32 = 0.04;
+const DRUM_INSET: f32 = 0.06;
+// How far a top rises or sinks from its rim toward its centre.
+const CROWN: f32 = 0.06;
+// The furthest a point of a cell lies from its site, in cells.
+const CELL_REACH: f32 = 1.2;
+// The soil over the flow, and how steeply it rises from the bare columns at the lip.
+const SOIL: f32 = 0.45;
+const SOIL_RISE: f32 = 0.8;
+const SOIL_ROOT: f32 = 0.8;
+// How far the soil's setback from the face wanders past its least.
+const SET_RAGGED: f32 = 1.0;
+const SET_FREQ: f32 = 0.5;
+const SOIL_LUMPS: f32 = 0.25;
+const SOIL_LUMP_FREQ: f32 = 0.5;
+const SOIL_COLOR: Vec3 = Vec3::new(0.30, 0.26, 0.19);
+const ROUGH: f32 = 0.02;
+const ROUGH_FREQ: f32 = 1.6;
 
-/// The flow's outline as the cliff cuts it: a block with a cliff all round, a long scarp, or a lone stack.
-#[derive(Clone, Copy)]
-enum Form {
-    Block,
-    Scarp,
-    Stack,
-}
-
-/// A rounded rectangle, one piece of the outline.
-struct Lobe {
-    center: Vec2,
-    half: Vec2,
-    turn: f32,
-}
-
+/// One lava flow that cooled into columns, seen where a valley has cut it: a face along its front, the flow running on
+/// under its soil behind it and dipping under the ground at its margins.
 pub struct Columns {
     nseed: u32,
-    lobes: Vec<Lobe>,
-    /// The flow's top at the axis.
+    /// The face's outward normal and its run, in plan.
+    out: Vec2,
+    along: Vec2,
+    bow: f32,
+    /// Half the face's length at full height, and how far back the flow runs at full thickness.
+    half_len: f32,
+    depth: f32,
+    /// The flow's top at the middle of the face.
     top: f32,
-    tilt: Vec2,
+    /// How fast the top falls along the face, so it steps down toward one end.
+    fall: f32,
     width: f32,
     lean: Vec2,
     /// The least and greatest spacing of a column's cross joints.
     spacing: (f32, f32),
-    /// The most drums a column at the cliff's edge has lost.
+    /// The most drums a column at the face has lost.
     most_lost: f32,
-    /// Metres in from the cliff's edge over which columns have lost drums.
+    /// Metres in from the face over which columns have lost drums.
     step_band: f32,
     base: Vec3,
     /// How damp its climate is, 0 to 1.
     wet: f32,
+    /// How far the face stands in front of the axis.
+    shift: f32,
 }
 
 struct Column {
     cell: Cell,
     top: Option<f32>,
+    /// The top where this point stands under it, on the column's tilted joints.
+    tilted: Option<f32>,
     neighbour_top: Option<f32>,
     /// How far this drum's side is set back from its neighbours'.
     inset: f32,
@@ -69,69 +100,73 @@ struct Column {
 
 impl Columns {
     pub fn new(seed: u64, nseed: u32, r: &mut Rng) -> Self {
-        let mut lobes = Vec::new();
-        let top = match by_seed(seed, &[Form::Block, Form::Scarp, Form::Stack]) {
-            Form::Block => {
-                lobes.push(Lobe { center: Vec2::ZERO, half: Vec2::new(r.range(3.5, 5.0), r.range(2.5, 3.5)), turn: r.angle() });
-                for _ in 0..1 + r.below(2) {
-                    let a = r.angle();
-                    lobes.push(Lobe {
-                        center: Vec2::new(a.cos(), a.sin()) * r.range(2.5, 4.0),
-                        half: Vec2::new(r.range(2.0, 3.0), r.range(1.5, 2.2)),
-                        turn: r.angle(),
-                    });
-                }
-                r.range(5.5, 8.0)
-            }
-            Form::Scarp => {
-                lobes.push(Lobe { center: Vec2::ZERO, half: Vec2::new(r.range(6.0, 7.5), r.range(2.2, 3.0)), turn: r.angle() });
-                r.range(5.0, 7.0)
-            }
-            Form::Stack => {
-                lobes.push(Lobe { center: Vec2::ZERO, half: Vec2::new(r.range(2.6, 3.4), r.range(2.2, 2.8)), turn: r.angle() });
-                r.range(7.5, 9.5)
-            }
-        };
-        let (lean_az, tilt_az) = (r.angle(), r.angle());
-        let width = r.range(0.4, 0.6);
-        let low = width * r.range(0.8, 1.3);
-        Columns {
+        let facing = FRONT.to_radians() + r.range(-0.35, 0.35);
+        let out = Vec2::new(facing.cos(), facing.sin());
+        let width = r.range(0.45, 0.7);
+        let low = width * r.range(1.2, 2.0);
+        let top = r.range(8.0, 11.0);
+        let mut c = Columns {
             nseed,
-            lobes,
+            out,
+            along: out.perp(),
+            bow: by_seed(seed, &BOWS),
+            half_len: r.range(6.0, 9.0),
+            depth: r.range(2.0, 4.0),
             top,
-            tilt: Vec2::new(tilt_az.cos(), tilt_az.sin()) * r.range(0.0, 0.02),
+            fall: r.range(0.03, 0.09) * if r.f() < 0.5 { -1.0 } else { 1.0 },
             width,
-            lean: Vec2::new(lean_az.cos(), lean_az.sin()) * r.range(0.03, 0.08),
-            spacing: (low, low * r.range(1.3, 1.6)),
-            most_lost: r.range(1.0, 2.5),
-            step_band: width * r.range(0.8, 1.4),
+            lean: Vec2::from_angle(r.angle()) * r.range(0.02, 0.06),
+            spacing: (low, low * r.range(1.8, 2.6)),
+            most_lost: r.range(1.5, 3.0),
+            step_band: width * r.range(1.2, 1.8),
             base: Vec3::from(by_seed(seed, &PALETTES)),
             wet: r.f(),
-        }
+            shift: 0.0,
+        };
+        // The plan is centred on the axis, so the bounds hold no more empty ground in front than behind.
+        let (along, back) = c.reach();
+        c.shift = 0.5 * (back + c.front(along));
+        c
     }
 
-    /// Negative inside the flow's outline, in metres; growing no faster than `1 + WOBBLE * WOBBLE_FREQ * PERLIN_SLOPE`.
-    fn plan(&self, q: Vec2) -> f32 {
-        let d = self.lobes.iter().fold(f32::MAX, |d, l| {
-            let local = Vec2::from_angle(-l.turn).rotate(q - l.center);
-            smin(d, rect(local, l.half, l.half.min_element() * 0.6), 1.5)
-        });
-        d + WOBBLE * perlin(Vec3::new(q.x, 0.0, q.y) * WOBBLE_FREQ, self.nseed ^ 3)
+    /// Metres along the face, and back from the straight line it would run on.
+    fn frame(&self, q: Vec2) -> (f32, f32) {
+        (q.dot(self.along), self.shift - q.dot(self.out))
+    }
+
+    /// Metres behind the face, negative in front of it.
+    fn behind(&self, q: Vec2) -> f32 {
+        let (u, v) = self.frame(q);
+        let curl = (u.abs() - self.half_len + CURL_RUN).max(0.0);
+        v - self.bow * 2.0 * self.half_len * ease(u.abs(), self.half_len)
+            - CURL * 2.0 * CURL_KNEE * ease(curl, CURL_KNEE)
+            - RAGGED * perlin(Vec3::new(u * RAGGED_FREQ, 0.0, 0.5), self.nseed ^ 3)
     }
 
     /// The flow's top, which every column would reach if none had broken.
     fn flow_top(&self, q: Vec2) -> f32 {
-        self.top + self.tilt.dot(q) + UNDULATION * perlin(Vec3::new(q.x, 0.0, q.y) * UNDULATION_FREQ, self.nseed ^ 5)
+        let (u, v) = self.frame(q);
+        let margin = Vec2::new((u.abs() - self.half_len).max(0.0), BACK * (v - self.depth).max(0.0)).length();
+        // The flow's top rolls over into its margins on a rounded brow, which wanders.
+        let margin = (margin + BROW_WANDER * perlin(Vec3::new(q.x, 1.5, q.y) * BROW_FREQ, self.nseed ^ 11)).max(0.0);
+        self.top + self.fall * u.clamp(-self.half_len, self.half_len) - SHOULDER * ease(margin, BROW)
+            + UNDULATION * perlin(Vec3::new(q.x, 0.0, q.y) * UNDULATION_FREQ, self.nseed ^ 5)
+    }
+
+    /// How far the flow reaches along the face either way, and back from it.
+    fn reach(&self) -> (f32, f32) {
+        let fall = (self.top_max() + SOIL + SOIL_LUMPS) / SHOULDER + 0.5 * BROW + BROW_WANDER;
+        (self.half_len + fall, self.depth + fall / BACK)
     }
 
     fn drum(&self, id: [i32; 2]) -> (f32, f32) {
         let h = hash(id[0], id[1], 9, self.nseed);
         let spacing = self.spacing.0 + (self.spacing.1 - self.spacing.0) * unit(h);
-        (spacing, unit(h >> 7) * spacing)
+        (spacing, unit(h.rotate_left(7)) * spacing)
     }
 
-    /// The height of a column's `k`th cross joint: they fall at uneven spacing, each up to `DRUM_JITTER` of a drum off
-    /// its even place.
+    /// The height of a column's `k`th cross joint at its axis: they fall at uneven spacing, each up to `DRUM_JITTER` of a
+    /// drum off its even place.
     fn joint(&self, id: [i32; 2], k: i32) -> f32 {
         let (spacing, offset) = self.drum(id);
         (k as f32 + DRUM_JITTER * (unit(hash(id[0], id[1], k, self.nseed ^ 0x10e7)) - 0.5) * 2.0) * spacing - offset
@@ -149,124 +184,248 @@ impl Columns {
         }
     }
 
-    /// Where the column on cell `id` ends, or nothing where its site lies outside the flow.
+    /// How a column's cross joints tilt, in metres of height per metre across.
+    fn tilt(&self, id: [i32; 2]) -> Vec2 {
+        let h = hash(id[0], id[1], 13, self.nseed);
+        Vec2::from_angle(unit(h) * std::f32::consts::TAU) * JOINT_TILT * unit(h.rotate_left(11))
+    }
+
+    /// Where the column on cell `id` ends, at its axis, or nothing where its site lies outside the flow.
     fn top_of(&self, id: [i32; 2], site: Vec2, stage: Stage) -> Option<f32> {
         let q = site * self.width;
-        let inside = -self.plan(q);
-        if inside < 0.0 {
+        let behind = self.behind(q);
+        let flow = self.flow_top(q);
+        if behind < 0.0 || flow < 0.0 {
             return None;
         }
-        let flow = self.flow_top(q);
         if stage < Stage::Structure {
             return Some(flow);
         }
-        // Columns near the cliff's edge have lost drums off their tops, more the nearer they stand, so the top steps
-        // down toward the face.
+        // A few columns at the face have lost drums off their tops, in runs where the face is most broken, so the
+        // skyline is the flow's one top with gaps in it.
         let h = hash(id[0], id[1], 5, self.nseed);
-        let near = (1.0 - inside / self.step_band).max(0.0);
-        let lost = (self.most_lost * near * (0.4 + 1.2 * unit(h))).floor();
-        if lost < 1.0 {
-            return Some(flow - PAVEMENT * unit(h >> 17));
+        let near = (1.0 - behind / self.step_band).max(0.0);
+        let broken = 0.3 + 0.4 * perlin(Vec3::new(self.frame(q).0 * 0.3, 0.0, 1.5), self.nseed ^ 7);
+        if unit(h) >= near * broken {
+            return Some(flow - PAVEMENT * unit(h.rotate_left(17)));
         }
-        let below = flow - lost * self.drum(id).0;
-        Some(self.joint(id, self.joint_below(id, below)))
+        let lost = 1.0 + (self.most_lost * unit(h.rotate_left(9))).floor();
+        Some(self.joint(id, self.joint_below(id, flow - lost * self.drum(id).0)))
     }
 
     fn column(&self, p: Vec3, stage: Stage) -> Column {
         let bend = Vec2::new(perlin(p * BEND_FREQ, self.nseed ^ 41), perlin(p * BEND_FREQ, self.nseed ^ 43)) * BEND;
-        let cell = voronoi((xz(p) + self.lean * p.y + bend) / self.width, JITTER, self.nseed);
+        let warped = (xz(p) + self.lean * p.y + bend) / self.width;
+        let cell = voronoi(warped, JITTER, self.nseed);
         let top = self.top_of(cell.id, cell.site, stage);
+        let mut tilted = top;
         let neighbour_top = self.top_of(cell.neighbour, cell.neighbour_site, stage);
         let (mut inset, mut joint) = (0.0, f32::MAX);
         if stage >= Stage::Structure {
-            let k = self.joint_below(cell.id, p.y);
-            joint = (p.y - self.joint(cell.id, k)).min(self.joint(cell.id, k + 1) - p.y);
+            // Heights along the column are measured on its tilted joints, so its top is tilted with them.
+            let off = (warped - cell.site) * self.width;
+            let y = p.y + self.tilt(cell.id).dot(off);
+            let k = self.joint_below(cell.id, y);
+            joint = (y - self.joint(cell.id, k)).min(self.joint(cell.id, k + 1) - y);
             inset = DRUM_INSET * unit(hash(cell.id[0], cell.id[1], k, self.nseed ^ 0x5e9));
+            tilted = top.map(|t| t + p.y - y);
         }
-        Column { cell, top, neighbour_top, inset, joint }
+        Column { cell, top, tilted, neighbour_top, inset, joint }
     }
 
     fn solid(&self, p: Vec3, stage: Stage) -> f32 {
         let c = self.column(p, stage);
         let e = c.cell.edge * self.width;
-        let Some(top) = c.top else { return e + GAP };
+        let (Some(top), Some(tilted)) = (c.top, c.tilted) else { return e + GAP };
         // The top rises or sinks from its rim in flat facets that meet in ridges or valleys, a pyramid on the cell, so
         // the rim is the only crease around it. A cell's centre is about half a cell from its nearest edge.
-        let crown = 0.06 * (unit(hash(c.cell.id[0], c.cell.id[1], 2, self.nseed)) - 0.4) * c.cell.edge / 0.5;
-        let shaft = (GAP + c.inset - e).max(p.y - top - crown);
-        // Beside an empty cell the crack stays open to the ground.
-        let fill = p.y - (c.neighbour_top.map_or(0.0, |n| top.min(n).max(0.0)) - CRACK_FLOOR);
+        let crown = CROWN * (unit(hash(c.cell.id[0], c.cell.id[1], 2, self.nseed)) - 0.4) * c.cell.edge / 0.5;
+        let shaft = (GAP + c.inset - e).max(p.y - tilted - crown);
+        // The crack closes below the lower top on both sides alike, untilted, and below any tilted rim. Beside an empty
+        // cell it stays open to the ground.
+        let floor = CRACK_FLOOR + JOINT_TILT * self.width * CELL_REACH;
+        let fill = p.y - (c.neighbour_top.map_or(0.0, |n| top.min(n).max(0.0)) - floor);
         // Another cell's column, whichever is tallest, stands at least past this cell's nearest edge and below the
-        // flow's highest top, so the field stays a lower bound on distance beside a taller neighbour.
+        // flow's highest top.
         let others = (e + GAP).max(p.y - self.top_max());
         shaft.min(fill).min(others)
     }
 
-    /// The furthest the flow's outline reaches from the axis.
-    fn outline(&self) -> f32 {
-        self.lobes.iter().map(|l| l.center.length() + l.half.length()).fold(0.0, f32::max) + WOBBLE
+    /// The soil on the flow's top, which stops short of the face: it rises from among the columns' tops a little way
+    /// back from the face, and thins to nothing where the flow dips under the ground.
+    fn soil(&self, p: Vec3) -> f32 {
+        let q = xz(p);
+        let (flow, behind) = (self.flow_top(q), self.behind(q));
+        // It starts past the columns that have lost drums, so it never hangs over a gap.
+        let ragged = 0.5 + 0.5 * perlin(Vec3::new(self.frame(q).0 * SET_FREQ, 2.5, 0.0), self.nseed ^ 23);
+        let set = self.soil_edge() + 0.4 + SET_RAGGED * ragged;
+        let lip = flow - 0.3 + SOIL_RISE * (behind - set);
+        let lumps = SOIL_LUMPS * perlin(Vec3::new(q.x, 3.5, q.y) * SOIL_LUMP_FREQ, self.nseed ^ 29);
+        let surface = sink(flow + SOIL + lumps).min(lip);
+        // It lies on the columns' tops and is not asked below them.
+        let floor = flow - SOIL_ROOT - p.y;
+        ((p.y - surface).max(floor) / self.soil_steepest()).max((self.soil_edge() - behind) / self.face_steepest())
     }
 
+    /// The most `behind` changes per metre across, through the face's bow and wander.
+    fn face_steepest(&self) -> f32 {
+        1.0 + 2.0 * (self.bow.abs() * self.half_len + CURL * CURL_KNEE) + RAGGED * RAGGED_FREQ * PERLIN_SLOPE
+    }
+
+    /// The most the flow's top rises per metre across.
+    fn flow_steepest(&self) -> f32 {
+        SHOULDER * BACK * (1.0 + BROW_WANDER * BROW_FREQ * PERLIN_SLOPE) + self.fall.abs() + UNDULATION * UNDULATION_FREQ * PERLIN_SLOPE
+    }
+
+    fn soil_steepest(&self) -> f32 {
+        let rise = self.flow_steepest()
+            + SOIL_LUMPS * SOIL_LUMP_FREQ * PERLIN_SLOPE
+            + SOIL_RISE * (self.face_steepest() + SET_RAGGED * SET_FREQ * PERLIN_SLOPE * 0.5);
+        (1.0 + rise * rise).sqrt()
+    }
+
+    /// How far back from the straight line the face's most forward point lies, out to `along` either way and with half a
+    /// metre to spare: negative, in front of it.
+    fn front(&self, along: f32) -> f32 {
+        self.bow.min(0.0) * 2.0 * self.half_len * ease(along, self.half_len) - RAGGED - 0.5
+    }
+
+    /// The highest a column's rim can reach.
     fn top_max(&self) -> f32 {
-        self.top + self.tilt.length() * self.outline() + UNDULATION
+        self.top + self.fall.abs() * self.half_len + UNDULATION + JOINT_TILT * self.width * CELL_REACH + CROWN
+    }
+
+    /// The most the columns' field grows per metre: the warp's stretch, which the voronoi edge does not know of, and the
+    /// slopes of the tilted joints and the crowned tops.
+    fn warp(&self) -> f32 {
+        let stretch = 1.0 + self.lean.length() + BEND * BEND_FREQ * PERLIN_SLOPE * std::f32::consts::SQRT_2;
+        stretch * (1.0 + JOINT_TILT) + CROWN * 2.0 / self.width
+    }
+
+    /// Metres behind the face where the soil starts: past every cell whose column may have lost drums, which reaches
+    /// past its site by its own radius and the warp.
+    fn soil_edge(&self) -> f32 {
+        self.step_band + self.width * CELL_REACH + BEND * std::f32::consts::SQRT_2 + self.lean.length() * self.top_max()
     }
 }
 
 impl Body for Columns {
     fn carve(&self, p: Vec3, stage: Stage) -> f32 {
+        let soil = self.soil(p);
         if stage < Stage::Strata {
-            return self.plan(xz(p)).max(p.y - self.flow_top(xz(p))) * self.scale(stage);
+            let q = xz(p);
+            let face = (-self.behind(q)).max(p.y - self.flow_top(q));
+            return soil.min(face * self.scale(stage));
         }
-        let d = self.solid(p, stage);
+        let mut d = self.solid(p, stage);
         if stage >= Stage::Weathering {
-            return d + 0.01 * grain(p, self.nseed);
+            d += 0.01 * grain(p, self.nseed) + ROUGH * fbm(p * ROUGH_FREQ, 2, self.nseed ^ 0x2f);
         }
-        d
+        soil.min(d / self.warp())
     }
 
     fn surface(&self, p: Vec3) -> Surface {
         let c = self.column(p, Stage::Weathering);
+        if self.soil(p) < self.solid(p, Stage::Weathering) / self.warp() {
+            let color = SOIL_COLOR.lerp(self.base, 0.3) * (0.8 + 0.25 * perlin(p * 0.7, self.nseed ^ 19));
+            return Surface { color, lamination: 0.0, grain: 1.0, cracks: 0.0, fresh: 0.1 };
+        }
         let id = c.cell.id;
-        let mut color = self.base * (0.9 + 0.2 * unit(hash(id[0], id[1], 11, self.nseed)));
+        let mut color = self.base * (0.88 + 0.24 * unit(hash(id[0], id[1], 11, self.nseed)));
         color *= 0.9 + 0.2 * perlin(p * 0.9, self.nseed ^ 17);
-        color *= 0.55 + 0.45 * (c.cell.edge * self.width / (GAP * 3.0)).clamp(0.0, 1.0);
-        color *= 0.45 + 0.55 * (c.joint / CRACK).min(1.0);
-        Surface { color, lamination: 0.0, grain: 0.55, cracks: 0.35, fresh: 0.0 }
+        color *= 0.6 + 0.4 * (c.cell.edge * self.width / (GAP * 3.0)).clamp(0.0, 1.0);
+        color *= 0.45 + 0.55 * smoothstep(0.0, CRACK, c.joint);
+        Surface { color, lamination: 0.0, grain: 0.6, cracks: 0.5, fresh: 0.0 }
     }
 
     fn coats(&self) -> Coats {
         Coats {
-            dust: 0.9 - 0.5 * self.wet,
+            dust: 0.3 - 0.2 * self.wet,
             spalls: 0.6,
             lichen: 1.0,
             moss: 0.2 + 0.8 * self.wet,
             streaks: 0.6,
-            stain: VARNISH.lerp(WATER, self.wet),
-            veins: 0.25,
+            stain: WATER,
+            veins: 0.15,
             vein_width: (0.005, 0.015),
         }
     }
 
     fn extent(&self) -> (f32, f32) {
-        (self.outline() + self.width * 1.5 + BEND + self.lean.length() * self.top_max() + 1.2, self.top_max() + 0.2)
+        let (along, back) = self.reach();
+        let corner = |v: f32| (self.along * along + self.out * (self.shift - v)).length();
+        let front = self.front(along);
+        let reach = corner(back).max(corner(front)) + self.width * 1.5 + BEND * std::f32::consts::SQRT_2 + self.lean.length() * self.top_max();
+        (reach, self.top_max() + SOIL + SOIL_LUMPS + 0.2)
     }
 
     fn scale(&self, stage: Stage) -> f32 {
-        if stage < Stage::Strata {
-            let flank = 1.0 + WOBBLE * WOBBLE_FREQ * PERLIN_SLOPE;
-            let top = (1.0 + (self.tilt.length() + UNDULATION * UNDULATION_FREQ * PERLIN_SLOPE).powi(2)).sqrt();
-            1.0 / flank.max(top)
+        let columns = if stage < Stage::Strata {
+            1.0 / self.face_steepest().max(1.0 + self.flow_steepest())
         } else {
-            1.0
-        }
+            let rough = 1.0 + ROUGH * ROUGH_FREQ * PERLIN_SLOPE * 1.5;
+            1.0 / (self.warp() * rough)
+        };
+        columns.min(1.0 / self.soil_steepest())
     }
 
-    // Past the last column the field is the distance to the edge of an empty cell, plus its grain.
+    // Past the flow the soil's field and the columns' rough grain can both come near zero, so no floor is promised.
     fn floor(&self) -> f32 {
-        GAP - 0.01
+        0.0
     }
 
     fn debris(&self) -> Option<Debris> {
-        Some(Debris { lump: Lump::Prism, height: (0.15, 0.28), ..TALUS })
+        Some(Debris { lump: Lump::Prism(self.width), height: (0.28, 0.4), slope: (36.0, 40.0), scatter: 0.6, ..TALUS })
+    }
+}
+
+/// `x²/2k` up to `k`, then rising by 1 per metre: a parabola that runs on as its tangent.
+fn ease(x: f32, k: f32) -> f32 {
+    if x < k {
+        x * x / (2.0 * k)
+    } else {
+        x - 0.5 * k
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Looking straight down on the columns alone, without their soil, at points 0.2 m apart behind the band where drums
+    // are lost: the first rock each sight line meets. The columns of one flow end at its one top, so three in four of
+    // those points lie within 0.4 m of it above the column's own axis, the pavement, the tilted joints and the crown
+    // between them; the rest are mostly in the cracks between columns. Columns that each end at
+    // a height of their own scatter by half their spread.
+    #[test]
+    fn columns_share_one_top() {
+        for seed in 0..4 {
+            let (mut r, nseed) = crate::stream(seed);
+            let c = Columns::new(seed, nseed, &mut r);
+            let mut off = Vec::new();
+            let (n, m) = ((c.half_len / 0.2) as i32, ((c.depth + 6.0) / 0.2) as i32);
+            for i in -n..=n {
+                for k in 0..=m {
+                    let q = c.along * (i as f32 * 0.2) + c.out * (c.shift - k as f32 * 0.2);
+                    let flow = c.flow_top(q);
+                    if c.behind(q) < c.soil_edge() || flow < 0.5 * c.top {
+                        continue;
+                    }
+                    let mut y = c.top_max() + 0.5;
+                    while y > 0.0 {
+                        let d = c.solid(Vec3::new(q.x, y, q.y), Stage::Weathering) / c.warp();
+                        if d < 0.005 {
+                            let site = c.column(Vec3::new(q.x, y, q.y), Stage::Weathering).cell.site * c.width;
+                            off.push((y - c.flow_top(site)).abs());
+                            break;
+                        }
+                        y -= d.max(0.005);
+                    }
+                }
+            }
+            off.sort_by(f32::total_cmp);
+            let p75 = off[off.len() * 3 / 4];
+            assert!(off.len() > 500 && p75 < 0.4, "seed {seed}: of {} tops, a quarter lie over {p75} m off the flow's top", off.len());
+        }
     }
 }
