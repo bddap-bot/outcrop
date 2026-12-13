@@ -395,3 +395,32 @@ fn a_tor_is_old_rock() {
         assert!(open.len() > 300 && lichen > 0.2, "seed {seed}: lichen crusts {lichen} of {} open vertices", open.len());
     }
 }
+
+// Looking straight down on the finished columns at points 0.2 m apart, the first rock each sight line meets above half
+// the formation's height. Columns of one flow end at one level, so from the median to the 90th percentile those tops
+// lie within 0.4 m. Below the median are the outer columns, stepped down toward the cliff.
+#[test]
+fn columns_share_one_top() {
+    for seed in 0..4 {
+        let f = Formation::of_kind(Kind::Columns, seed);
+        let (lo, hi) = f.bounds();
+        let mut tops = Vec::new();
+        for i in 0..((hi.x - lo.x) / 0.2) as i32 {
+            for k in 0..((hi.z - lo.z) / 0.2) as i32 {
+                let (x, z) = (lo.x + i as f32 * 0.2, lo.z + k as f32 * 0.2);
+                let mut y = hi.y;
+                while y > 0.5 * f.top() {
+                    let d = f.eval(Vec3::new(x, y, z), Stage::Weathering);
+                    if d < 0.005 {
+                        tops.push(y);
+                        break;
+                    }
+                    y -= d.max(0.005) * f.scale(Stage::Weathering);
+                }
+            }
+        }
+        tops.sort_by(f32::total_cmp);
+        let (middle, high) = (tops[tops.len() / 2], tops[tops.len() * 9 / 10]);
+        assert!(high - middle < 0.4, "columns seed {seed}: the median to 90th percentile of {} column tops spans {} m", tops.len(), high - middle);
+    }
+}

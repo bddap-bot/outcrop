@@ -10,5 +10,6 @@ scaled; nothing else is changed.
 | `tor-ground-photo.jpg` | [Haytor, May 2011](https://commons.wikimedia.org/wiki/File:Haytor,_May_2011_2.jpg) | Nilfanion | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
 | `dome-photo.jpg` | [Enchanted Rock, Texas](https://commons.wikimedia.org/wiki/File:Enchanted_Rock_(50753440137).jpg) | G. Lamar | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
 | `hoodoos-photo.jpg` | [Backlit hoodoos, Bryce Canyon, Utah](https://commons.wikimedia.org/wiki/File:Backlit_hoodoos_-_Bryce_Canyon,_Utah_(26270818442).jpg) | Jon Gudorf Photography | [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) |
+| `columns-photo.jpg` | [Sheepeater Cliff, Yellowstone](https://commons.wikimedia.org/wiki/File:Sheepeater_Cliff,_Yellowstone,_June_21,_2010.jpg) | A Softer Answer | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
 
-The rendered halves of `camera.jpg`, `talus.jpg`, `sheets.jpg` and `spires.jpg` are this project's own.
+The rendered halves of `camera.jpg`, `talus.jpg`, `sheets.jpg`, `spires.jpg` and `colonnade.jpg` are this project's own.

@@ -31,6 +31,9 @@ magick "$tmp"/dome[0-2].png +append -resize 2400x -quality 88 dome.jpg
 shot spires --kind hoodoos --seed 4
 magick "$tmp/spires.png" hoodoos-photo.jpg +append -resize 2400x -quality 88 spires.jpg
 
+shot colonnade --kind columns --seed 1 --az 0 --zoom 0.5 --sun-az -40
+magick "$tmp/colonnade.png" columns-photo.jpg +append -resize 2400x -quality 88 colonnade.jpg
+
 shot dome-sheets --kind dome --seed 13 --az 125 --zoom 0.45
 magick "$tmp/dome-sheets.png" dome-photo.jpg +append -resize 2400x -quality 88 sheets.jpg
 

@@ -14,9 +14,20 @@ three forms (a dome, for example, as a whaleback, a round bornhardt or a rounded
 
 ### columns
 
-Lava that cracked into polygonal columns as it cooled. Every column broke off at its own height.
+One lava flow that cracked into long, narrow polygonal columns as it cooled, all leaning the same way and all ending
+at the flow's one top, a pavement of polygons. A cliff cuts through them: a block with a cliff all round, a long scarp,
+or a lone stack. Cross joints at uneven spacing break each column into drums, and the columns at
+the cliff's edge have lost drums off their tops, so the top steps down toward the face. Lengths of column lie in the
+talus at its foot.
 
 ![columns](docs/columns.jpg)
+
+![columns beside a real cliff of them](docs/colonnade.jpg)
+
+Left, columns seed 1 from standing height. Right,
+[Sheepeater Cliff, Yellowstone](https://commons.wikimedia.org/wiki/File:Sheepeater_Cliff,_Yellowstone,_June_21,_2010.jpg)
+by A Softer Answer, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), cropped
+(`docs/columns-photo.jpg`).
 
 ### arch
 
@@ -28,7 +39,7 @@ into the softer beds.
 ### hoodoos
 
 Soft bedded rock left standing as a fin, then cut down through by widened joints into a row of spires. Neighbours
-stand shoulder to shoulder and stay joined below where the slots between them reach. Every spire bulges at the hard
+stand shoulder to shoulder, joined below the floors of the slots between them, though in places a hole opens through the joined wall. Every spire bulges at the hard
 beds and narrows at the soft ones, so the bulges line up all along the row. A cap of harder stone shelters most of
 them; a spire that lost its cap has worn lower and to a point. Some seeds give two fins side by side, some a single
 stepped tower under its cap.
@@ -37,7 +48,7 @@ stepped tower under its cap.
 
 ![hoodoos beside real ones](docs/spires.jpg)
 
-Left, hoodoos seed 4, two fins with the back one lower, from standing height. Right,
+Left, hoodoos seed 4 from standing height. Right,
 [backlit hoodoos in Bryce Canyon, Utah](https://commons.wikimedia.org/wiki/File:Backlit_hoodoos_-_Bryce_Canyon,_Utah_(26270818442).jpg)
 by Jon Gudorf Photography, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/), cropped
 (`docs/hoodoos-photo.jpg`).
@@ -99,8 +110,8 @@ formed. What a stage does depends on the kind:
    gently folded axis; each bed has a hardness, and soft beds weather back further than hard ones.
    Karst gets only faint level ledges. Columns have no beds: this is where their cooling cracks
    appear. A dome's layers are the sheets it sheds.
-3. Structure. What breaks the rock up: joints for butte, cuesta and tor, snapped-off heights for
-   columns, slots cut down through the fin and rills for hoodoos, blades and clefts for karst, cavities for an arch, joints
+3. Structure. What breaks the rock up: joints for butte, cuesta and tor, cross joints for columns and the drums lost
+   off their tops at the cliff's edge, slots cut down through the fin and rills for hoodoos, blades and clefts for karst, cavities for an arch, joints
    cutting down through a dome.
 4. Weathering. Grain, and for every kind but karst the debris banked against its foot (see [Talus](#talus)); pits
    where water stands on a dome. Then colour, and what lies on the rock (see [Materials](#materials)).
@@ -114,7 +125,8 @@ Pieces that end up touching nothing are removed: rock does not float.
 
 Rock that stands above a plain stands on what has fallen from it. Every kind but karst has a slope of debris banked
 against its foot, as part of its own field. Under butte, cuesta and columns it is talus at the angle of repose (32° to
-38°), banked 38% to 50% of the way up the rock, the share drawn from the seed; under hoodoos 18% to 28%. Tor, dome and
+38°), banked 38% to 50% of the way up the rock under butte and cuesta, the share drawn from the seed; 15% to 28% under
+columns, whose cliff stands bare for most of its height; and under hoodoos 18% to 28%. Tor, dome and
 arch stand in their own bedrock, so they rise from a low swell of weathered ground instead: 10% to 18% of their
 height, at 12° to 18°, with what broke off them strewn past it. The slope falls away from the rock by how far each point of the ground lies from the rock's
 outline, the outline being where the rock stands at any height the slope reaches. Its height rises and falls by up to
@@ -295,30 +307,27 @@ to include.
 ## Speed
 
 Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the faster of two runs on 16 threads of
-a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 27 to 30 through the runs), so an
+a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 50 to 66 through the runs), so an
 idle machine is faster than this. For every kind but karst, which stands in its own bedrock, most of the triangles are the talus:
 
 | kind | triangles | field | meshing | shading | total |
 |---|---|---|---|---|---|
-| butte | 72k | 1.49 s | 0.63 s | 0.56 s | 2.77 s |
-| cuesta | 83k | 1.94 s | 1.12 s | 0.98 s | 4.28 s |
-| tor | 34k | 0.55 s | 0.35 s | 0.44 s | 1.43 s |
-| columns | 107k | 2.44 s | 0.54 s | 0.53 s | 3.54 s |
-| arch | 87k | 0.76 s | 0.48 s | 0.39 s | 1.68 s |
-| hoodoos | 74k | 0.98 s | 0.46 s | 0.35 s | 1.81 s |
-| karst | 49k | 0.55 s | 0.22 s | 0.18 s | 0.95 s |
-| dome | 123k | 3.83 s | 1.54 s | 2.43 s | 7.83 s |
+| butte | 72k | 1.44 s | 0.82 s | 1.00 s | 3.36 s |
+| cuesta | 83k | 2.56 s | 0.87 s | 1.06 s | 4.72 s |
+| tor | 34k | 0.86 s | 0.55 s | 0.47 s | 1.99 s |
+| columns | 92k | 2.85 s | 0.68 s | 0.59 s | 4.16 s |
+| arch | 87k | 0.81 s | 0.63 s | 0.58 s | 2.07 s |
+| hoodoos | 74k | 1.13 s | 0.68 s | 0.52 s | 2.36 s |
+| karst | 49k | 0.61 s | 0.32 s | 0.15 s | 1.09 s |
+| dome | 123k | 3.64 s | 1.35 s | 1.65 s | 6.68 s |
 
 Evaluating the field is the slow part: sampling it, then again for the normal at every edge crossing and for shading
 each vertex (its normal, its occlusion and the rock above it), a few million evaluations of layered noise per formation.
 It is a pure function of position, which is what a GPU compute pass is good at; moving it there
 is the next step for speed.
 
-Drawing the mesh is cheap: a formation of 203 thousand triangles at `--voxel 0.08` takes 1.2 ms
-with its shadow pass and the layers drawn per pixel at 1920×1080 on an RTX 2080. The per-pixel detail is not: it adds
-about 5 ms at that size, measured
-while the GPU was shared, because every pixel evaluates the relief four times. That is fine on a
-desktop and too much for a mobile headset, where the detail belongs in a baked normal map.
+The per-pixel detail evaluates the relief four times at every pixel, which a mobile headset cannot spare; there it
+belongs in a baked normal map.
 
 ## Licence
 
