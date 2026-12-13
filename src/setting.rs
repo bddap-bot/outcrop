@@ -392,6 +392,16 @@ mod tests {
             }
             assert!(far > 0.5 * f.top(), "{kind:?}: hills reach only {far} m");
         }
+        for seed in 0..16 {
+            let f = Formation::of_kind(Kind::Columns, seed);
+            let land = Land::new(&f, 3.0 * f.top());
+            let a = crate::FRONT.to_radians();
+            for i in 0..=40 {
+                let r = land.bounds + i as f32 / 40.0 * (land.standing - land.bounds);
+                let (h, country) = land.ground(r * a.cos(), r * a.sin());
+                assert!(country.is_none() && h < 0.36, "columns seed {seed}: {h} m of valley side {r} m out where the viewer stands");
+            }
+        }
     }
 
     // A field that bounds the distance to the rock only near it leaves no stone room beside it.

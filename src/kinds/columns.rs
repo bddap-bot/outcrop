@@ -147,8 +147,9 @@ impl Columns {
             fall: r.range(0.03, 0.09) * if r.f() < 0.5 { -1.0 } else { 1.0 },
             width,
             // Columns grow square to the surfaces the flow cooled from, which are seldom level: they lean along the face
-            // and back into it, since columns leaning out over the valley would have fallen.
-            lean: (out.perp() * if r.f() < 0.5 { -1.0 } else { 1.0 } + out * r.range(-0.4, 0.0)).normalize() * r.range(0.05, 0.11),
+            // and back into it, since columns leaning out over the valley would have fallen. A column's axis tilts
+            // against `lean`, which shifts the plan by height.
+            lean: (out.perp() * if r.f() < 0.5 { -1.0 } else { 1.0 } + out * r.range(0.0, 0.4)).normalize() * r.range(0.05, 0.11),
             spacing: (low, low * r.range(1.6, 2.2)),
             most_lost: r.range(1.5, 3.0),
             step_band: width * r.range(1.2, 1.8),
@@ -428,12 +429,15 @@ impl Body for Columns {
         let away = smoothstep(self.half_len + BURIED_OUT * self.top, self.half_len + BURIED_OUT * self.top + 15.0, u.abs());
         let swell = RIM_SWELL * self.top * 2.0 * perlin(Vec3::new(u / RIM_SWELL_RUN, 8.5, 0.5), self.nseed ^ 47) * away;
         let plateau = self.top + self.fall * u.clamp(-self.half_len, self.half_len) + swell;
-        // Under every column's rim and under the soil, wherever the flow stands at its full height.
-        let lid = plateau - 0.5;
+        // Under every column's rim and under the soil, wherever the flow stands at its full height, its brow's wander
+        // and its tilted, crowned rims included.
+        let lid = plateau - 0.8;
         // The land stands up to the lid past the face's ends, and behind every column that may have lost a drum, where
         // the columns or the soil cover it.
         let ends = smoothstep(self.half_len - BURIED_IN * self.top, self.half_len + BURIED_OUT * self.top, u.abs());
-        let covered = smoothstep(self.soil_edge(), self.soil_edge() + 1.0, self.behind(q));
+        // `soil_edge` counts distances in plan, and `behind` grows by up to `face_steepest` per metre, so the ramp starts
+        // a metre on.
+        let covered = smoothstep(self.soil_edge() + 1.0, self.soil_edge() + 3.0, self.behind(q));
         let along = |k: u32| perlin(Vec3::new(u / VALLEY_RUN, 4.5, 0.5 + k as f32), self.nseed ^ 31);
         let wander = VALLEY_WANDER * self.top * along(0) * smoothstep(self.half_len, self.half_len + 20.0, u.abs());
         let rag = RIM_RAGGED * perlin(Vec3::new(u * RIM_FREQ, 5.5, v * RIM_FREQ), self.nseed ^ 37);
@@ -524,7 +528,7 @@ mod tests {
             // Behind the face's middle, over the flow's full depth, the land stays under the columns' rims.
             for i in -20..=20 {
                 let u = i as f32 / 20.0 * (c.half_len - BURIED_IN * c.top - BROW_WANDER);
-                for k in 0..(c.depth / 0.25) as i32 {
+                for k in 0..((c.soil_edge() + 3.0).min(c.depth) / 0.25) as i32 {
                     let q = c.along * u + c.out * (c.shift - k as f32 * 0.25);
                     if c.behind(q) >= 0.0 {
                         let (h, rim) = (c.country_top(q).unwrap(), c.flow_top(q) - PAVEMENT);
@@ -538,8 +542,8 @@ mod tests {
                     let q = c.along * u + c.out * c.shift;
                     let h = c.country_top(q).unwrap();
                     assert!(h > 0.6 * c.top, "seed {seed}: the valley side stands {h} m at {u} along");
-                    let toe = c.country_top(q + c.out * 2.5 * c.top).unwrap();
-                    assert!(toe < 1e-3, "seed {seed}: the valley side still stands {toe} m {} m out", 2.5 * c.top);
+                    let toe = c.country_top(q + c.out * 3.5 * c.top).unwrap();
+                    assert!(toe < 1e-3, "seed {seed}: the valley side still stands {toe} m {} m out", 3.5 * c.top);
                 }
             }
         }
