@@ -1,5 +1,5 @@
-use glam::{Mat4, Vec3};
-use outcrop::{generate, write_obj, Formation, Kind, Layer, Layers, Mesh, Stage, Vertex, FRONT, GROUND_COLOR, NO_VEIN};
+use glam::{Mat4, Vec2, Vec3};
+use outcrop::{generate, setting, write_obj, Formation, Kind, Layer, Layers, Mesh, Stage, Vertex, EXTENT, FRONT, GROUND_COLOR};
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 
@@ -10,11 +10,21 @@ const SHADER: &str = include_str!("shader.wgsl");
 struct Uniforms {
     view_proj: [[f32; 4]; 4],
     sky_ray: [[f32; 4]; 4],
-    light_vp: [[f32; 4]; 4],
+    light_vp: [[[f32; 4]; 4]; CASCADES],
+    cascade: [Cascade; CASCADES],
     sun: [f32; 4],
+    ground: [f32; 4],
     cam: [f32; 4],
     bed: [f32; 4],
     opt: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Cascade {
+    texel_metres: f32,
+    depth_metres: f32,
+    pad: [f32; 2],
 }
 
 struct GpuMesh {
@@ -35,7 +45,7 @@ struct Renderer {
     ubuf: wgpu::Buffer,
     bind: wgpu::BindGroup,
     shadow_bind: wgpu::BindGroup,
-    shadow_view: wgpu::TextureView,
+    shadow_layers: [wgpu::TextureView; CASCADES],
     msaa_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
     resolve: wgpu::Texture,
@@ -44,6 +54,8 @@ struct Renderer {
 
 const SAMPLES: u32 = 4;
 const SHADOW: u32 = 4096;
+/// One shadow map over the formation, one over the land around it.
+const CASCADES: usize = 2;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 impl Renderer {
@@ -66,7 +78,7 @@ impl Renderer {
         .expect("device");
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
-            source: wgpu::ShaderSource::Wgsl(format!("{}{SHADER}", outcrop::DETAIL_WGSL).into()),
+            source: wgpu::ShaderSource::Wgsl(format!("const CASCADES = {CASCADES};\n{}{SHADER}", outcrop::DETAIL_WGSL).into()),
         });
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
@@ -82,7 +94,7 @@ impl Renderer {
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
                         multisampled: false,
                     },
                     count: None,
@@ -97,6 +109,7 @@ impl Renderer {
         });
         let layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&bgl], push_constant_ranges: &[] });
+        // The shadow pass writes the map the main group samples, so it binds the uniforms alone.
         let shadow_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -178,10 +191,10 @@ impl Renderer {
             multiview: None,
             cache: None,
         });
-        let tex = |w, h, format, samples, usage| {
+        let tex = |w, h, layers, format, samples, usage| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
-                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: layers },
                 mip_level_count: 1,
                 sample_count: samples,
                 dimension: wgpu::TextureDimension::D2,
@@ -190,13 +203,28 @@ impl Renderer {
                 view_formats: &[],
             })
         };
-        let shadow =
-            tex(SHADOW, SHADOW, wgpu::TextureFormat::Depth32Float, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
-        let shadow_view = shadow.create_view(&Default::default());
-        let msaa_view = tex(w, h, FORMAT, SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default());
+        let shadow = tex(
+            SHADOW,
+            SHADOW,
+            CASCADES as u32,
+            wgpu::TextureFormat::Depth32Float,
+            1,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let shadow_view =
+            shadow.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+        let shadow_layers = std::array::from_fn(|i| {
+            shadow.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_array_layer: i as u32,
+                array_layer_count: Some(1),
+                ..Default::default()
+            })
+        });
+        let msaa_view = tex(w, h, 1, FORMAT, SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default());
         let depth_view =
-            tex(w, h, wgpu::TextureFormat::Depth32Float, SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default());
-        let resolve = tex(w, h, FORMAT, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
+            tex(w, h, 1, wgpu::TextureFormat::Depth32Float, SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default());
+        let resolve = tex(w, h, 1, FORMAT, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
         let resolve_view = resolve.create_view(&Default::default());
         let ubuf = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -236,7 +264,7 @@ impl Renderer {
             ubuf,
             bind,
             shadow_bind,
-            shadow_view,
+            shadow_layers,
             msaa_view,
             depth_view,
             resolve,
@@ -261,12 +289,12 @@ impl Renderer {
     fn frame(&self, meshes: &[&GpuMesh], u: &Uniforms) {
         self.queue.write_buffer(&self.ubuf, 0, bytemuck::bytes_of(u));
         let mut enc = self.device.create_command_encoder(&Default::default());
-        {
+        for c in 0..CASCADES {
             let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: None,
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.shadow_view,
+                    view: &self.shadow_layers[c],
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
                     stencil_ops: None,
                 }),
@@ -275,10 +303,11 @@ impl Renderer {
             });
             rp.set_pipeline(&self.shadow_pipe);
             rp.set_bind_group(0, &self.shadow_bind, &[]);
+            let cascade = c as u32..c as u32 + 1;
             for m in meshes {
                 rp.set_vertex_buffer(0, m.vb.slice(..));
                 rp.set_index_buffer(m.ib.slice(..), wgpu::IndexFormat::Uint32);
-                rp.draw_indexed(0..m.count, 0, 0..1);
+                rp.draw_indexed(0..m.count, 0, cascade.clone());
             }
         }
         {
@@ -358,20 +387,6 @@ impl Renderer {
     }
 }
 
-fn ground() -> (Vec<Vertex>, Vec<u32>) {
-    let s = 3000.0;
-    let v = [[-s, 0.0, -s], [s, 0.0, -s], [s, 0.0, s], [-s, 0.0, s]]
-        .map(|p| Vertex {
-            pos: p,
-            normal: [0.0, 1.0, 0.0],
-            color: [GROUND_COLOR[0], GROUND_COLOR[1], GROUND_COLOR[2], 1.0],
-            detail: [0.0, 0.0, 0.5, 0.0],
-            cover: [-1.0, -1.0, -1.0, NO_VEIN],
-        })
-        .to_vec();
-    (v, vec![0, 2, 1, 0, 3, 2])
-}
-
 struct Shot {
     zoom: f32,
     sun_az: f32,
@@ -382,6 +397,8 @@ struct Shot {
 }
 
 const FOV: f32 = 0.61;
+/// How far out from the formation the land's shadows are drawn; past it the haze has most of the light.
+const LAND_SHADOW: f32 = 1500.0;
 const EYE_HEIGHT: f32 = 1.7;
 
 fn center(f: &Formation) -> Vec3 {
@@ -395,7 +412,7 @@ fn eye_at(f: &Formation, az: f32, out: f32) -> Vec3 {
 }
 
 fn view_proj(eye: Vec3, look: Vec3, aspect: f32) -> Mat4 {
-    Mat4::perspective_rh(FOV, aspect, 0.1, 6000.0) * Mat4::look_at_rh(eye, look, Vec3::Y)
+    Mat4::perspective_rh(FOV, aspect, 0.1, 2.0 * EXTENT) * Mat4::look_at_rh(eye, look, Vec3::Y)
 }
 
 /// How far out from the formation's axis a person stands to see it from each of `azimuths` (radians): 1.2
@@ -433,14 +450,23 @@ fn uniforms(f: &Formation, shot: &Shot, out: f32, az_deg: f32, w: u32, h: u32) -
     let view_proj = view_proj(eye, shot.look.unwrap_or(center), w as f32 / h as f32);
     let (sa, se) = (az + shot.sun_az.to_radians(), shot.sun_el.to_radians());
     let sun = Vec3::new(sa.cos() * se.cos(), se.sin(), sa.sin() * se.cos());
-    let lview = Mat4::look_at_rh(center + sun * 40.0, center, Vec3::Y);
-    let lproj = Mat4::orthographic_rh(-radius * 1.3, radius * 1.3, -radius * 1.3, radius * 1.3, 1.0, 90.0);
+    // Each map reaches back toward the sun past every hill that could shade what it covers.
+    let cascade = |at: Vec3, half: f32| {
+        let back = LAND_SHADOW + half;
+        let depth = back + half;
+        let vp = Mat4::orthographic_rh(-half, half, -half, half, 0.0, depth) * Mat4::look_at_rh(at + sun * back, at, Vec3::Y);
+        (vp, Cascade { texel_metres: 2.0 * half / SHADOW as f32, depth_metres: depth, pad: [0.0; 2] })
+    };
+    let (near, near_par) = cascade(center, radius * 1.3);
+    let (land, land_par) = cascade(Vec3::new(center.x, 0.0, center.z), LAND_SHADOW);
     let bed = f.bed_normal();
     Uniforms {
         view_proj: view_proj.to_cols_array_2d(),
         sky_ray: view_proj.inverse().to_cols_array_2d(),
-        light_vp: (lproj * lview).to_cols_array_2d(),
+        light_vp: [near.to_cols_array_2d(), land.to_cols_array_2d()],
+        cascade: [near_par, land_par],
         sun: [sun.x, sun.y, sun.z, 0.0],
+        ground: [GROUND_COLOR[0], GROUND_COLOR[1], GROUND_COLOR[2], 0.0],
         cam: [eye.x, eye.y, eye.z, 0.0],
         bed: [bed.x, bed.y, bed.z, 0.0],
         opt: [FOV / h as f32, if shot.detail { 1.0 } else { 0.0 }, 0.0, 0.0],
@@ -532,9 +558,9 @@ fn main() {
         look: point(&args, "--look"),
         detail: arg(&args, "--detail", 1) != 0,
     };
-    let scene = |r: &Renderer, mesh: &Mesh| {
-        let (gv, gi) = ground();
-        [r.upload(&mesh.vertices, &mesh.indices), r.upload(&gv, &gi)]
+    let scene = |r: &Renderer, f: &Formation, mesh: &Mesh, out: f32| {
+        let land = setting(f, shot.eye.map_or(out, |e| Vec2::new(e.x, e.z).length()) * 1.25);
+        [r.upload(&mesh.vertices, &mesh.indices), r.upload(&land.vertices, &land.indices)]
     };
     match cmd {
         "gen" => {
@@ -548,8 +574,9 @@ fn main() {
             let (f, mesh) = build(&args);
             let out: String = arg(&args, "--out", format!("{}-{}.png", f.kind.name(), f.seed));
             let r = Renderer::new(w, h);
-            let [rock, g] = scene(&r, &mesh);
-            let u = uniforms(&f, &shot, standoff(&f, &mesh, &shot, [az.to_radians()].into_iter(), aspect), az, w, h);
+            let standing = standoff(&f, &mesh, &shot, [az.to_radians()].into_iter(), aspect);
+            let [rock, g] = scene(&r, &f, &mesh, standing);
+            let u = uniforms(&f, &shot, standing, az, w, h);
             r.frame(&[&rock, &g], &u);
             r.save_png(&out, ss);
             println!("adapter {} wrote {out}; eye at {:.2},{:.2},{:.2}", r.adapter_name, u.cam[0], u.cam[1], u.cam[2]);
@@ -560,9 +587,9 @@ fn main() {
             std::fs::create_dir_all(&dir).unwrap();
             let (f, mesh) = build(&args);
             let r = Renderer::new(w, h);
-            let [rock, g] = scene(&r, &mesh);
             let at = |i: u32| az + 360.0 * i as f32 / frames as f32;
             let out = standoff(&f, &mesh, &shot, (0..frames).map(|i| at(i).to_radians()), aspect);
+            let [rock, g] = scene(&r, &f, &mesh, out);
             for i in 0..frames {
                 r.frame(&[&rock, &g], &uniforms(&f, &shot, out, at(i), w, h));
                 r.save_png(&format!("{dir}/{i:04}.png"), ss);

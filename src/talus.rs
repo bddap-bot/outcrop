@@ -1,5 +1,5 @@
 use crate::noise::{fbm, hash, perlin, unit};
-use crate::shape::{hex_prism, rounded_box, smax, smin, smoothstep, Rng, GROUND, PERLIN_SLOPE};
+use crate::shape::{ground_at, hex_prism, rounded_box, smax, smin, smoothstep, Rng, GROUND, PERLIN_SLOPE};
 use glam::{Mat3, Vec2, Vec3};
 
 /// The shape a kind's rock breaks into when it falls.
@@ -365,7 +365,7 @@ impl Talus {
             return Some(Fallen::Piece(piece.color * (0.85 + 0.15 * perlin(p * 2.0, self.nseed ^ 9))));
         }
         // Fines wash down and out onto the plain, and grade into its sand at the toe.
-        let fines = self.fines.lerp(GROUND, smoothstep(0.35 * self.height, 0.0, p.y));
+        let fines = self.fines.lerp(ground_at(p), smoothstep(0.35 * self.height, 0.0, p.y));
         (slab < d).then(|| Fallen::Fines(fines * (0.9 + 0.1 * perlin(p * 3.0, self.nseed ^ 13))))
     }
 }

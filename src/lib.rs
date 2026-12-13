@@ -2,6 +2,7 @@ mod cover;
 mod kinds;
 mod mesh;
 mod noise;
+mod setting;
 mod shape;
 mod talus;
 #[cfg(test)]
@@ -11,6 +12,7 @@ use cover::{Coats, Cover, Exposure};
 pub use cover::{Layer, Layers, NO_VEIN};
 use glam::{Vec2, Vec3};
 pub use mesh::{generate, write_obj, Mesh, Timings, Vertex};
+pub use setting::{setting, EXTENT};
 use shape::{bury, Rng, Strata};
 use talus::{Debris, Fallen, Talus};
 
@@ -228,6 +230,11 @@ impl Formation {
     /// Metres across the beds, along `bed_normal`.
     fn bed(&self, p: Vec3) -> f32 {
         self.body.strata().map_or(p.y, |s| s.coord(self.unstretched(p)) / self.bed_gradient().length())
+    }
+
+    /// The colour of the rock `u` of the way up its axis, 0 to 1.
+    fn rock_color_at(&self, u: f32) -> Vec3 {
+        self.body.surface(self.unstretched(Vec3::new(0.0, u * self.top(), 0.0))).color
     }
 
     fn surface(&self, p: Vec3, n: Vec3, e: &Exposure) -> (Surface, [f32; 4]) {

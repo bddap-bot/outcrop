@@ -217,8 +217,16 @@ pub fn warp(p: Vec3, freq: f32, seed: u32) -> Vec3 {
     Vec3::new(fbm(q, 2, seed ^ 11), fbm(q, 2, seed ^ 23), fbm(q, 2, seed ^ 37))
 }
 
+/// The bare ground's colour: dry soil, mottled at a few metres and a few tens.
+pub fn ground_at(p: Vec3) -> Vec3 {
+    let q = Vec3::new(p.x, 0.0, p.z);
+    let mottle = 1.0 + 0.16 * fbm(q / 23.0, 3, 0x6e0) + 0.07 * fbm(q / 2.7, 2, 0x6e1);
+    let scrub = smoothstep(0.1, 0.45, fbm(q / 9.0, 3, 0x6e2)) * 0.35;
+    (GROUND * mottle).lerp(Vec3::new(0.36, 0.36, 0.27), scrub)
+}
+
 pub fn ground_tint(c: Vec3, p: Vec3) -> Vec3 {
-    c.lerp(GROUND, smoothstep(0.25, -0.05, p.y))
+    c.lerp(ground_at(p), smoothstep(0.25, -0.05, p.y))
 }
 
 /// Roughness the mesh carries. Its finest octave spans a few cells at the default cell size; anything finer cannot be

@@ -24,8 +24,9 @@ joint runs on into the next column. A few columns at the edge have lost one to t
 drums, column-wide and up to a few widths long, lying on their sides or stood on end.
 
 That is the model. What the pictures show is less: close up, from standing height, long parallel columns broken
-into drums end at one top that steps down at each end, over a slope of fallen drums; from further back the formation still stands on the
-plain as a mesa with a column face, its top stepping down at each end, rather than as the edge of a larger flow.
+into drums end in an uneven, domed top that steps down at each end, over a foot of mostly fine debris with blocks
+scattered on it; from further back the formation still stands on the valley floor as a mesa with a column face,
+rather than as the edge of a larger flow.
 
 ![columns](docs/columns.jpg)
 
@@ -154,6 +155,28 @@ by Christian David, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.
 [Haytor, Dartmoor](https://commons.wikimedia.org/wiki/File:Haytor,_May_2011_2.jpg) by Nilfanion,
 [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), each cropped to the renders' shape
 (`docs/butte-photo.jpg`, `docs/tor-ground-photo.jpg`; every photograph here is listed in `docs/CREDITS.md`).
+
+## Setting
+
+Every render stands the formation in a landscape (`src/setting.rs`, `outcrop::setting`). The valley floor is level
+out past where the viewer stands, with low swells, then rises into hills of the formation's own country rock: soil holds
+on gentle ground, and on slopes and high ground the rock's beds show in its colours. Kilometres out, ridges close the
+view. Loose stones of the same rock lie about the floor, most near the foot, in drifts.
+
+The sun casts soft shadows. One shadow map covers the formation and a second the land around it; each is filtered
+with a penumbra that widens with the distance from the blocker to the surface it shades (percentage-closer soft
+shadows), so a shadow is sharp at the foot of what casts it and soft far from it. Shadowed rock is lit by the sky,
+blue from overhead and paler from the horizon, and from below by sunlit ground; the ground near the formation sees
+less sky where the rock hides it. Haze thins with height, so distant ridges fade toward the horizon's colour while
+their tops stay clearer. The sky carries scattered cloud.
+
+One still of each kind at 3840×2160, from the default standing-height camera:
+
+![butte, cuesta, tor, columns, arch, hoodoos, karst and dome in their settings](docs/setting.jpg)
+
+[butte](docs/stills/butte.jpg), [cuesta](docs/stills/cuesta.jpg), [tor](docs/stills/tor.jpg),
+[columns](docs/stills/columns.jpg), [arch](docs/stills/arch.jpg), [hoodoos](docs/stills/hoodoos.jpg),
+[karst](docs/stills/karst.jpg), [dome](docs/stills/dome.jpg).
 
 ## Crisp edges
 
@@ -292,8 +315,7 @@ arguments lists every option. `docs/render.sh` regenerates the pictures on this 
 The default shot is a person's: the eye 1.7 m above the ground, 1.2 formation heights out from the near side
 of the rock and its talus (further when the formation would not fit the frame), looking at 45% of its height.
 `--az` walks around it, `--zoom` scales the default camera's distance from that near side, and `--eye` with
-`--look` place the camera anywhere. The sky deepens overhead and pales toward the horizon, and far ground is hazed
-toward the sky's colour.
+`--look` place the camera anywhere.
 
 ![a tor from slightly above and further back, the same tor from standing height, and a real tor](docs/camera.jpg)
 
@@ -322,14 +344,14 @@ idle machine is faster than this. For every kind but karst, which stands in its 
 | butte | 72k | 1.44 s | 0.82 s | 1.00 s | 3.36 s |
 | cuesta | 83k | 2.56 s | 0.87 s | 1.06 s | 4.72 s |
 | tor | 34k | 0.86 s | 0.55 s | 0.47 s | 1.99 s |
-| columns | 260k | 38.08 s | 3.48 s | 2.30 s | 44.24 s |
 | arch | 87k | 0.81 s | 0.63 s | 0.58 s | 2.07 s |
 | hoodoos | 74k | 1.13 s | 0.68 s | 0.52 s | 2.36 s |
 | karst | 49k | 0.61 s | 0.32 s | 0.15 s | 1.09 s |
 | dome | 123k | 3.64 s | 1.35 s | 1.65 s | 6.68 s |
 
-Columns are the slowest: one flow and its talus fill a hillside's bounds, and the field under its warped, tilted
-columns and its soil promises far less growth per metre than it has, so more of the grid is sampled exactly.
+Columns are far slower than any of these: one flow and its talus fill a hillside's bounds, and the field under its
+warped, tilted columns and its soil promises far less growth per metre than it has, so more of the grid is sampled
+exactly.
 
 Evaluating the field is the slow part: sampling it, then again for the normal at every edge crossing and for shading
 each vertex (its normal, its occlusion and the rock above it), a few million evaluations of layered noise per formation.

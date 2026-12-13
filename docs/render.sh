@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # OUTCROP names the viewer binary when it is not in ../target/release. Columns are meshed at a coarser cell: a flow's
-# hillside fills bounds whose grid would need over 15 GB at 6 cm.
+# hillside fills bounds whose grid, extrapolated from coarser cells, would need over 15 GB at 6 cm.
 set -euo pipefail
 bin=$(realpath "${OUTCROP:-$(dirname "$0")/../target/release/outcrop}")
 cd "$(dirname "$0")"
@@ -28,6 +28,17 @@ done
 magick \( "$tmp/columns.png" "$tmp/arch.png" +append \) \( "$tmp/hoodoos.png" "$tmp/karst.png" +append \) -append -resize 2400x -quality 88 modes.jpg
 magick \( "$tmp/butte.png" "$tmp/cuesta.png" "$tmp/tor.png" +append \) -resize 2400x -quality 88 jointed.jpg
 magick "$tmp"/dome[0-2].png +append -resize 2400x -quality 88 dome.jpg
+
+mkdir -p stills
+for ks in butte:4 cuesta:2 tor:0 columns:6 arch:6 hoodoos:4 karst:6 dome:0; do
+  k=${ks%:*}
+  v=0.06
+  if [ "$k" = columns ]; then v=0.1; fi
+  "$bin" render --kind "$k" --seed "${ks#*:}" --voxel "$v" --w 3840 --h 2160 --ss 2 --out "$tmp/still-$k.png"
+  magick "$tmp/still-$k.png" -quality 90 "stills/$k.jpg"
+done
+magick montage $(for k in butte cuesta tor columns arch hoodoos karst dome; do echo "$tmp/still-$k.png"; done) \
+  -tile 2x -geometry 1200x675+4+4 -background '#1c1c1c' -quality 88 setting.jpg
 
 shot spires --kind hoodoos --seed 4
 magick "$tmp/spires.png" hoodoos-photo.jpg +append -resize 2400x -quality 88 spires.jpg
