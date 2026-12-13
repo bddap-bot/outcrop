@@ -279,7 +279,7 @@ impl Talus {
                 // The prism's corner, rounding and noise stay within `REACH` of its centre.
                 let room = REACH * size - 0.02 - PIECE_NOISE;
                 let corner = 2.0 / 3f32.sqrt();
-                let radius = (width * 0.5 * (0.8 + 0.4 * h(4)) * (0.4 + 0.6 * size / self.coarsest)).min(0.6 * room / corner);
+                let radius = (width * 0.5 * (0.8 + 0.4 * h(4)) * (0.6 + 0.4 * size / self.coarsest)).min(0.6 * room / corner);
                 let length = (radius * (1.0 + 2.5 * h(5))).min((room * room - (radius * corner).powi(2)).sqrt());
                 Vec3::new(radius, length, radius)
             }

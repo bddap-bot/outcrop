@@ -11,7 +11,7 @@ const BOWS: [f32; 3] = [0.018, 0.0, -0.012];
 const GAP: f32 = 0.04;
 // Sites this far off a hexagonal lattice give irregular polygons rather than a honeycomb, and columns of uneven width.
 const JITTER: f32 = 0.42;
-const CRACK: f32 = 0.035;
+const CRACK: f32 = 0.06;
 const DRUM_JITTER: f32 = 0.45;
 // The most a cross joint tilts off level, so that no joint lines up with its neighbour's.
 const JOINT_TILT: f32 = 0.14;
@@ -23,7 +23,7 @@ const BEND_FREQ: f32 = 0.11;
 const RAGGED: f32 = 0.45;
 const RAGGED_FREQ: f32 = 0.22;
 // Toward its margins a flow thins and dips under the ground at this slope.
-const SHOULDER: f32 = 0.65;
+const SHOULDER: f32 = 0.9;
 // Over this run before the flow's full length ends, the face turns back into the hill, more the further it goes.
 const CURL_RUN: f32 = 4.0;
 const CURL: f32 = 0.06;
@@ -39,6 +39,9 @@ const PAVEMENT: f32 = 0.12;
 // How far below the lower of two neighbouring tops the crack between them closes.
 const CRACK_FLOOR: f32 = 0.14;
 const DRUM_INSET: f32 = 0.06;
+// How deep a cross joint's notch is at the joint, and how fast it closes away from it.
+const NOTCH: f32 = 0.05;
+const NOTCH_SLOPE: f32 = 0.6;
 // How far a top rises or sinks from its rim toward its centre.
 const CROWN: f32 = 0.06;
 // The furthest a point of a cell lies from its site, in cells.
@@ -94,7 +97,7 @@ struct Column {
     neighbour_top: Option<f32>,
     /// How far this drum's side is set back from its neighbours'.
     inset: f32,
-    /// Metres from the nearest cross joint.
+    /// Metres from the nearest cross joint, along the column's tilted height.
     joint: f32,
 }
 
@@ -103,7 +106,7 @@ impl Columns {
         let facing = FRONT.to_radians() + r.range(-0.35, 0.35);
         let out = Vec2::new(facing.cos(), facing.sin());
         let width = r.range(0.45, 0.7);
-        let low = width * r.range(1.2, 2.0);
+        let low = width * r.range(0.9, 1.4);
         let top = r.range(8.0, 11.0);
         let mut c = Columns {
             nseed,
@@ -116,7 +119,7 @@ impl Columns {
             fall: r.range(0.03, 0.09) * if r.f() < 0.5 { -1.0 } else { 1.0 },
             width,
             lean: Vec2::from_angle(r.angle()) * r.range(0.02, 0.06),
-            spacing: (low, low * r.range(1.8, 2.6)),
+            spacing: (low, low * r.range(1.6, 2.2)),
             most_lost: r.range(1.5, 3.0),
             step_band: width * r.range(1.2, 1.8),
             base: Vec3::from(by_seed(seed, &PALETTES)),
@@ -240,7 +243,9 @@ impl Columns {
         // The top rises or sinks from its rim in flat facets that meet in ridges or valleys, a pyramid on the cell, so
         // the rim is the only crease around it. A cell's centre is about half a cell from its nearest edge.
         let crown = CROWN * (unit(hash(c.cell.id[0], c.cell.id[1], 2, self.nseed)) - 0.4) * c.cell.edge / 0.5;
-        let shaft = (GAP + c.inset - e).max(p.y - tilted - crown);
+        // A cross joint is a shallow notch round the column, its lips chipped back.
+        let notch = (NOTCH - NOTCH_SLOPE * c.joint).max(0.0);
+        let shaft = (GAP + c.inset + notch - e).max(p.y - tilted - crown);
         // The crack closes below the lower top on both sides alike, untilted, and below any tilted rim. Beside an empty
         // cell it stays open to the ground.
         let floor = CRACK_FLOOR + JOINT_TILT * self.width * CELL_REACH;
@@ -296,10 +301,12 @@ impl Columns {
     }
 
     /// The most the columns' field grows per metre: the warp's stretch, which the voronoi edge does not know of, and the
-    /// slopes of the tilted joints and the crowned tops.
+    /// slopes of the tilted joints, their notches and the crowned tops.
     fn warp(&self) -> f32 {
         let stretch = 1.0 + self.lean.length() + BEND * BEND_FREQ * PERLIN_SLOPE * std::f32::consts::SQRT_2;
-        stretch * (1.0 + JOINT_TILT) + CROWN * 2.0 / self.width
+        // The side and the top of a column meet in a max, so its field grows as fast as the steeper of the two.
+        let side = stretch + NOTCH_SLOPE * (1.0 + JOINT_TILT * stretch);
+        side.max(stretch * (1.0 + JOINT_TILT) + CROWN * 2.0 / self.width)
     }
 
     /// Metres behind the face where the soil starts: past every cell whose column may have lost drums, which reaches
@@ -334,7 +341,7 @@ impl Body for Columns {
         let mut color = self.base * (0.88 + 0.24 * unit(hash(id[0], id[1], 11, self.nseed)));
         color *= 0.9 + 0.2 * perlin(p * 0.9, self.nseed ^ 17);
         color *= 0.6 + 0.4 * (c.cell.edge * self.width / (GAP * 3.0)).clamp(0.0, 1.0);
-        color *= 0.45 + 0.55 * smoothstep(0.0, CRACK, c.joint);
+        color *= 0.35 + 0.65 * smoothstep(0.0, CRACK, c.joint);
         Surface { color, lamination: 0.0, grain: 0.6, cracks: 0.5, fresh: 0.0 }
     }
 
@@ -375,7 +382,7 @@ impl Body for Columns {
     }
 
     fn debris(&self) -> Option<Debris> {
-        Some(Debris { lump: Lump::Prism(self.width), height: (0.28, 0.4), slope: (36.0, 40.0), scatter: 0.6, ..TALUS })
+        Some(Debris { lump: Lump::Prism(self.width), height: (0.3, 0.42), slope: (36.0, 40.0), soil: 0.0, scatter: 0.6, ..TALUS })
     }
 }
 

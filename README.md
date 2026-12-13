@@ -18,15 +18,14 @@ One lava flow that cracked into long, narrow polygonal columns of uneven width a
 and all ending at the flow's one top. A valley has cut the flow, and the colonnade is the face of the cut: one ragged
 plane through the columns that bows out, runs straight or bends back into a bay, and curls back at its
 ends. Behind the face the flow carries on under its soil, which starts a few columns back from the edge, and toward
-its margins the flow thins and dips under the ground, so the top falls away at each end. Cross joints at uneven spacing,
-each tilted a little off level, break every column into drums, so no joint runs on into the next column. A few columns
-at the edge have lost one to three drums, in runs where the face is most broken. The foot is a steep slope of fallen
+its margins the flow thins and dips under the ground, so the top falls away at each end. Cross joints at uneven
+spacing, each tilted a little off level and notched into the column's sides, break every column into drums, so no
+joint runs on into the next column. A few columns at the edge have lost one to three drums, in runs where the face is most broken. The foot is a steep slope of fallen
 drums, column-wide and up to a few widths long, lying on their sides or stood on end.
 
-That is the model. What the pictures show is less: close up, from standing height, long parallel columns end at one
-top that steps down toward one end, over a slope of fallen drums; from further back the formation still stands on the
-plain as a mesa with a column face, its top stepping down at each end, rather than as the edge of a larger flow, and
-its cross joints are faint.
+That is the model. What the pictures show is less: close up, from standing height, long parallel columns broken
+into drums end at one top that steps down at each end, over a slope of fallen drums; from further back the formation still stands on the
+plain as a mesa with a column face, its top stepping down at each end, rather than as the edge of a larger flow.
 
 ![columns](docs/columns.jpg)
 
@@ -134,7 +133,7 @@ Pieces that end up touching nothing are removed: rock does not float.
 Rock that stands above a plain stands on what has fallen from it. Every kind but karst has a slope of debris banked
 against its foot, as part of its own field. Under butte, cuesta and columns it is talus at the angle of repose (32° to
 38°, and 36° to 40° for the columns' drums), banked 38% to 50% of the way up the rock under butte and cuesta, the share
-drawn from the seed; 28% to 40% under columns, whose cliff stands bare above it; and under hoodoos 18% to 28%. Tor, dome and
+drawn from the seed; 30% to 42% under columns, whose cliff stands bare above it; and under hoodoos 18% to 28%. Tor, dome and
 arch stand in their own bedrock, so they rise from a low swell of weathered ground instead: 10% to 18% of their
 height, at 12° to 18°, with what broke off them strewn past it. The slope falls away from the rock by how far each point of the ground lies from the rock's
 outline, the outline being where the rock stands at any height the slope reaches. Its height rises and falls by up to
