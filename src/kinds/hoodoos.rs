@@ -69,9 +69,10 @@ fn profile(height: f32, half_length: f32, along: f32) -> f32 {
     height * (1.0 - 0.15 * end * end)
 }
 
-/// A slab standing on its long axis, rounded at its ends; `above` is how far the point is over its top.
-fn slab(at: Vec2, half: Vec2, above: f32, k: f32) -> f32 {
-    smax(rect(at, half, half.y), above, k)
+/// A slab standing on its long axis, rounded at its ends, its faces worn back by `wear`; `above` is how far the point is
+/// over its top.
+fn slab(at: Vec2, half: Vec2, wear: f32, above: f32, k: f32) -> f32 {
+    smax(rect(at, half, half.y) + wear, above, k)
 }
 
 pub struct Hoodoos {
@@ -111,7 +112,7 @@ impl Fin {
                 // Most notches are shallow and the wall runs on over them; a few cut deep, more of them toward its ends.
                 let depth = 0.05 + 0.55 * r.f().powf(1.5) + 0.25 * end.powi(4);
                 let floor = (low * (1.0 - depth.min(0.7))).max(0.3 * height);
-                Slot { along, floor, climb: r.range(CLIMB.0, CLIMB.1), gully: r.range(0.15, 0.4) }
+                Slot { along, floor, climb: r.range(CLIMB.0, CLIMB.1), gully: r.range(0.15, 0.35) }
             })
             .collect();
         for (i, s) in spires.iter_mut().enumerate() {
@@ -130,7 +131,7 @@ impl Fin {
 
     /// The fin as it stood before it was cut.
     fn block(&self, at: Vec2, y: f32, width: f32) -> f32 {
-        slab(at, Vec2::new(self.half_length, self.half_width * width), y - profile(self.height, self.half_length, at.x), 0.6)
+        slab(at, Vec2::new(self.half_length, self.half_width * width), 0.0, y - profile(self.height, self.half_length, at.x), 0.6)
     }
 
     /// The fin below its slots, whole from end to end, its faces drawn in by the soft beds and by a gully under each
@@ -143,9 +144,9 @@ impl Fin {
         let half_width = self.half_width * width * (1.0 - gully);
         let (first, last) = (self.spires[0].along, self.spires[self.spires.len() - 1].along);
         let at = Vec2::new(at.x - (first + last) * 0.5, at.y);
-        let wall = slab(at, Vec2::new((last - first) * 0.5, half_width), (y - top) / (1.0 + CLIMB.1 * CLIMB.1).sqrt(), 0.5);
         // Rills cut less than a third of the way in, so the wall never opens through.
-        wall + 0.3 * half_width * rills
+        let wear = 0.3 * half_width * rills;
+        slab(at, Vec2::new((last - first) * 0.5, half_width), wear, (y - top) / (1.0 + CLIMB.1 * CLIMB.1).sqrt(), 0.5)
     }
 }
 
