@@ -14,7 +14,7 @@ shot() {
 }
 voxel=0.1 shot columns --kind columns --seed 6
 shot arch --kind arch --seed 6
-shot hoodoos --kind hoodoos --seed 6
+shot hoodoos --kind hoodoos --seed 0
 shot karst --kind karst --seed 6
 shot butte --kind butte --seed 4
 shot cuesta --kind cuesta --seed 2
@@ -40,7 +40,7 @@ done
 magick montage $(for k in butte cuesta tor columns arch hoodoos karst dome; do echo "$tmp/still-$k.png"; done) \
   -tile 2x -geometry 1200x675+4+4 -background '#1c1c1c' -quality 88 setting.jpg
 
-shot spires --kind hoodoos --seed 4
+shot spires --kind hoodoos --seed 6
 magick "$tmp/spires.png" hoodoos-photo.jpg +append -resize 2400x -quality 88 spires.jpg
 
 magick "$tmp/columns.png" valley-photo.jpg +append -resize 2400x -quality 88 valley.jpg

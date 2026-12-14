@@ -25,17 +25,16 @@ the edge, however far the face wanders, deepening back from it.
 
 The face is one valley side. A picture frames 24 to 32 m of it, and the same face of the same columns runs on 18 to 24
 m past that each way, out of the picture, bending as the valley does, its rim rising and falling by metres. Its talus
-of drums runs along the whole foot, gathered into cones under the chutes that feed them, and is dark rock grit down to
-the sand, spilling out over it in tongues; drums of four sizes, from long prisms to chips, lie across it and scatter
-past its toe onto the sand, so its foot is no line. Far along, the valley side's own slope of rubble buries the face's
-ends, and past them the land is a rim of the flow over that slope.
+of drums runs along the whole foot as one apron of dark rock grit down to the sand; drums of four sizes, from long
+prisms to chips, lie across it and scatter past its toe onto the sand. Far along, the valley side's own slope of rubble
+buries the face's ends, and past them the land is a rim of the flow over that slope.
 
 From standing height the pictures show a cliff of jointed columns under one top running out of the picture on both
-sides, with the entablature and a line of turf above, broken where drums have fallen.
+sides, with the entablature and an even ribbon of turf above and an apron of talus along its foot.
 
 ![columns](docs/columns.jpg)
 
-![columns beside a real cliff of them in its valley](docs/valley.jpg)
+![columns beside a real cliff of them](docs/valley.jpg)
 
 Left, columns seed 6 from the default standing-height camera. Right,
 [columnar-jointed trachybasalt at Devils Postpile, California](https://commons.wikimedia.org/wiki/File:Columnar-jointed_trachybasalt_(Postpile_Flow,_Upper_Pleistocene,_82_ka;_Devils_Postpile_National_Monument,_eastern_California,_USA)_16.jpg)
@@ -57,17 +56,19 @@ into the softer beds.
 
 ### hoodoos
 
-Soft bedded rock left standing as a fin, then cut down through by widened joints into a row of spires. Neighbours
-stand shoulder to shoulder, joined below the floors of the slots between them, though in places a hole opens through the joined wall. Every spire bulges at the hard
-beds and narrows at the soft ones, so the bulges line up all along the row. A cap of harder stone shelters most of
-them; a spire that lost its cap has worn lower and to a point. Some seeds give two fins side by side, some a single
-stepped tower under its cap.
+Soft bedded rock left standing as a fin, then cut down through by widened joints into spires. Below the floors of the
+slots between them the fin stays one wall from end to end: its top dips to each slot's floor and climbs toward the
+spires either side. About half the slots are shallow notches over which the wall runs on; the others cut deep, deeper
+toward the fin's ends. Spires differ in width, from squat to thin, and in height. The soft beds draw in the wall's
+faces as they do the spires' sides, and a gully runs down the wall under each slot, so wall and spires bulge at the
+hard beds and narrow at the soft ones together. A cap of harder stone shelters most spires; a spire that lost its cap
+has worn lower and to a point. Some seeds give two fins side by side, some a single stepped tower under its cap.
 
 ![hoodoos](docs/hoodoos.jpg)
 
 ![hoodoos beside real ones](docs/spires.jpg)
 
-Left, hoodoos seed 4 from standing height. Right,
+Left, hoodoos seed 6 from standing height. Right,
 [backlit hoodoos in Bryce Canyon, Utah](https://commons.wikimedia.org/wiki/File:Backlit_hoodoos_-_Bryce_Canyon,_Utah_(26270818442).jpg)
 by Jon Gudorf Photography, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/), cropped
 (`docs/hoodoos-photo.jpg`).
