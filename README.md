@@ -19,21 +19,26 @@ the same way and all ending at the flow's one top. A valley has cut the flow, an
 cut: a ragged plane through the columns. Cross joints at uneven spacing, each tilted a little off level and notched
 into the column, break every column into drums set back from each other, so no joint runs on into the next column. A
 few columns at the edge have lost one to three drums, in runs, and the drums lie in the rubble at the foot. Over the
-colonnade lies the flow's entablature, a fifth to nearly half as thick, which cooled faster into thin, crooked
-columns; its face is set back a few metres from the colonnade's edge, and a thin turf of the plateau's soil crowns it,
-deepening back from the edge.
+colonnade lies the flow's entablature, a fifth to nearly half as thick, which cooled faster into thin columns broken
+across; its face is set back a few metres from the colonnade's edge, and a thin turf of the plateau's soil crowns it at
+the edge, however far the face wanders, deepening back from it.
 
-The face is the bare stretch of a valley side that runs on past it both ways, which the formation gives the land it
-stands in: beside each end of the face a fan of rubble buries it nearly to the top, and further along a rim of the
-flow stands over a slope of its rubble. The rim and slopes are smooth ground with stones on it, with no columns of
-their own.
+The face is one valley side. A picture frames 24 to 32 m of it, and the same face of the same columns runs on 18 to 24
+m past that each way, out of the picture, bending as the valley does, its rim rising and falling by metres. Its talus
+of drums runs along the whole foot, gathered into cones under the chutes that feed them, and is dark rock grit down to
+the sand. Far along, the valley side's own slope of rubble buries the face's ends, and past them the land is a rim of
+the flow over that slope.
 
-From standing height the pictures show a cliff of jointed columns under one top, with the entablature's crooked
-columns and a line of turf above, broken where drums have fallen. Close to, the face fills the view and reads as the
-edge of a plateau; from further back the whole cliff shows between smooth grey slopes of rubble, and there it can
-still read as a block standing between two mounds.
+From standing height the pictures show a cliff of jointed columns under one top running out of the picture on both
+sides, with the entablature and a line of turf above, broken where drums have fallen.
 
 ![columns](docs/columns.jpg)
+
+![columns beside a real cliff of them in its valley](docs/valley.jpg)
+
+Left, columns seed 6 from the default standing-height camera. Right,
+[columnar-jointed trachybasalt at Devils Postpile, California](https://commons.wikimedia.org/wiki/File:Columnar-jointed_trachybasalt_(Postpile_Flow,_Upper_Pleistocene,_82_ka;_Devils_Postpile_National_Monument,_eastern_California,_USA)_16.jpg)
+by James St. John, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), cropped (`docs/valley-photo.jpg`).
 
 ![columns beside a real cliff of them](docs/colonnade.jpg)
 
@@ -358,7 +363,8 @@ idle machine is faster than this. For every kind but karst, which stands in its 
 | dome | 123k | 3.64 s | 1.35 s | 1.65 s | 6.68 s |
 | columns | 340k | 14.63 s | 5.64 s | 5.29 s | 25.80 s |
 
-Columns are the slowest: the face of one flow is 24 to 32 m long, so it has the most rock and talus to mesh.
+Columns are the slowest: the face of one flow runs 60 to 80 m along its valley side, so it has the most rock and talus
+to mesh.
 
 Evaluating the field is the slow part: sampling it, then again for the normal at every edge crossing and for shading
 each vertex (its normal, its occlusion and the rock above it), a few million evaluations of layered noise per formation.

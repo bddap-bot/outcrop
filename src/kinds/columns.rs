@@ -30,6 +30,9 @@ const CURL_RUN: f32 = 4.0;
 const CURL: f32 = 0.06;
 // Past this far into the curl it turns no tighter.
 const CURL_KNEE: f32 = 6.0;
+// The face runs on along its valley side past the stretch a picture frames by this many metres either way, out of the
+// picture, before the valley side's own slope buries it.
+const RUN_ON: (f32, f32) = (18.0, 24.0);
 const BROW: f32 = 4.0;
 const BROW_WANDER: f32 = 1.6;
 const BROW_FREQ: f32 = 0.18;
@@ -49,9 +52,6 @@ const CELL_REACH: f32 = 1.2;
 const SOIL: f32 = 0.45;
 const SOIL_RISE: f32 = 0.8;
 const SOIL_ROOT: f32 = 0.8;
-// How far the soil's setback from the face wanders past its least.
-const SET_RAGGED: f32 = 1.0;
-const SET_FREQ: f32 = 0.5;
 const SOIL_LUMPS: f32 = 0.25;
 const SOIL_LUMP_FREQ: f32 = 0.5;
 // The valley side the face is cut in, which runs on past the face's ends: a band of rimrock at this gradient over a
@@ -65,10 +65,12 @@ const VALLEY_TALUS_WANDER: f32 = 0.12;
 const CONES: f32 = 0.16;
 const CONE_FREQ: f32 = 0.12;
 const RIM_RAGGED: f32 = 0.7;
-// Away from the face the rim rises and falls by up to this share of the flow's height, over this run, so the skyline is
+// Past the stretch a picture frames the rim rises and falls by up to this share of the flow's height, over this run, so the skyline is
 // no ruled line; and the rubble lies in lumps this high, about this often.
 const RIM_SWELL: f32 = 0.15;
 const RIM_SWELL_RUN: f32 = 25.0;
+// Over this run past the stretch a picture frames, the rim starts to rise and fall.
+const SWELL_IN: f32 = 10.0;
 const SLOPE_LUMPS: f32 = 0.35;
 const SLOPE_LUMP_FREQ: f32 = 0.6;
 const RIM_FREQ: f32 = 0.3;
@@ -115,7 +117,9 @@ pub struct Columns {
     out: Vec2,
     along: Vec2,
     bow: f32,
-    /// Half the face's length at full height, and how far back the flow runs at full thickness.
+    /// Half the stretch of face a picture frames, half the face's whole run along its valley side, and how far back the
+    /// flow runs at full thickness.
+    shown: f32,
     half_len: f32,
     depth: f32,
     /// The flow's top at the middle of the face.
@@ -162,12 +166,14 @@ impl Columns {
         let width = r.range(0.45, 0.7);
         let low = width * r.range(0.9, 1.4);
         let top = r.range(8.0, 11.0);
+        let shown = r.range(12.0, 16.0);
         let mut c = Columns {
             nseed,
             out,
             along: out.perp(),
             bow: by_seed(seed, &BOWS),
-            half_len: r.range(12.0, 16.0),
+            shown,
+            half_len: shown + r.range(RUN_ON.0, RUN_ON.1),
             depth: r.range(2.0, 4.0),
             top,
             fall: r.range(0.03, 0.09) * if r.f() < 0.5 { -1.0 } else { 1.0 },
@@ -200,25 +206,34 @@ impl Columns {
     fn behind(&self, q: Vec2) -> f32 {
         let (u, v) = self.frame(q);
         let curl = (u.abs() - self.half_len + CURL_RUN).max(0.0);
-        v - self.bow * 2.0 * self.half_len * ease(u.abs(), self.half_len)
+        v - self.bow * 2.0 * self.shown * settle(u.abs(), self.shown)
             - CURL * 2.0 * CURL_KNEE * ease(curl, CURL_KNEE)
             - RAGGED * perlin(Vec3::new(u * RAGGED_FREQ, 0.0, 0.5), self.nseed ^ 3)
     }
 
     /// The flow's top, which every column would reach if none had broken.
     fn flow_top(&self, q: Vec2) -> f32 {
-        let (u, v) = self.frame(q);
-        let margin = Vec2::new((u.abs() - self.half_len).max(0.0), (v - self.depth).max(0.0)).length();
+        let u = self.frame(q).0;
+        // Behind the face, which bends back along its run, the flow runs back at full thickness for its depth.
+        let margin = Vec2::new((u.abs() - self.half_len).max(0.0), (self.behind(q) - self.depth).max(0.0)).length();
         // The flow's top rolls over into its margins on a rounded brow, which wanders.
         let margin = (margin + BROW_WANDER * perlin(Vec3::new(q.x, 1.5, q.y) * BROW_FREQ, self.nseed ^ 11)).max(0.0);
-        self.top + self.fall * u.clamp(-self.half_len, self.half_len) - SHOULDER * ease(margin, BROW)
+        self.top + self.fall * u.clamp(-self.shown, self.shown) + self.swell(u) - SHOULDER * ease(margin, BROW)
             + UNDULATION * perlin(Vec3::new(q.x, 0.0, q.y) * UNDULATION_FREQ, self.nseed ^ 5)
+    }
+
+    /// How far the rim rises and falls along the run past the stretch a picture frames.
+    fn swell(&self, u: f32) -> f32 {
+        let away = smoothstep(self.shown, self.shown + SWELL_IN, u.abs());
+        RIM_SWELL * self.top * 2.0 * perlin(Vec3::new(u / RIM_SWELL_RUN, 8.5, 0.5), self.nseed ^ 47) * away
     }
 
     /// How far the flow reaches along the face either way, and back from it.
     fn reach(&self) -> (f32, f32) {
         let fall = (self.roof_max() + SOIL + SOIL_LUMPS) / SHOULDER + 0.5 * BROW + BROW_WANDER;
-        (self.half_len + fall, self.depth + fall)
+        let along = self.half_len + fall;
+        let bent = self.bow.max(0.0) * 2.0 * self.shown * settle(along, self.shown) + CURL * 2.0 * CURL_KNEE * ease(CURL_RUN + fall, CURL_KNEE);
+        (along, self.depth + fall + bent + RAGGED)
     }
 
     fn drum(&self, id: [i32; 2]) -> (f32, f32) {
@@ -330,8 +345,12 @@ impl Columns {
     /// behind a line set back past every column that may have lost drums.
     fn ent_front(&self, p: Vec3) -> f32 {
         let q = xz(p);
-        let ragged = ENT_RAGGED * (1.0 + perlin(Vec3::new(self.frame(q).0, p.y, 0.5) * ENT_RAGGED_FREQ, self.nseed ^ 53));
-        (self.soil_edge() + ragged - self.behind(q)) / self.ent_front_steepest()
+        (self.ent_set(q, p.y) - self.behind(q)) / self.ent_front_steepest()
+    }
+
+    /// Metres behind the face that the entablature's face stands at height `y`.
+    fn ent_set(&self, q: Vec2, y: f32) -> f32 {
+        self.soil_edge() + ENT_RAGGED * (1.0 + perlin(Vec3::new(self.frame(q).0, y, 0.5) * ENT_RAGGED_FREQ, self.nseed ^ 53))
     }
 
     /// The most the entablature face's `behind` changes per metre: the face's own bends and its wander.
@@ -385,10 +404,9 @@ impl Columns {
     fn soil(&self, p: Vec3) -> f32 {
         let q = xz(p);
         let (flow, behind) = (self.roof(q), self.behind(q));
-        // It crowns the entablature's face as a band of topsoil a little proud of it, thin at the edge and thickening
-        // back from it.
-        let ragged = 0.5 + 0.5 * perlin(Vec3::new(self.frame(q).0 * SET_FREQ, 2.5, 0.0), self.nseed ^ 23);
-        let set = self.soil_edge() + SET_RAGGED * ragged;
+        // It crowns the entablature's face as a band of topsoil a little proud of it, thin at the edge however far the
+        // face wanders, and thickening back from it.
+        let set = self.ent_set(q, flow);
         let lip = flow + SOIL_EDGE + SOIL_RISE * (behind - set);
         let lumps = SOIL_LUMPS * perlin(Vec3::new(q.x, 3.5, q.y) * SOIL_LUMP_FREQ, self.nseed ^ 29);
         let surface = sink(flow + SOIL + lumps).min(lip);
@@ -399,36 +417,39 @@ impl Columns {
 
     /// The most `behind` changes per metre across, through the face's bow and wander.
     fn face_steepest(&self) -> f32 {
-        1.0 + 2.0 * (self.bow.abs() * self.half_len + CURL * CURL_KNEE) + RAGGED * RAGGED_FREQ * PERLIN_SLOPE
+        1.0 + 2.0 * (self.bow.abs() * self.shown + CURL * CURL_KNEE) + RAGGED * RAGGED_FREQ * PERLIN_SLOPE
     }
 
     /// The most the flow's top rises per metre across.
     fn flow_steepest(&self) -> f32 {
-        SHOULDER * (1.0 + BROW_WANDER * BROW_FREQ * PERLIN_SLOPE) + self.fall.abs() + UNDULATION * UNDULATION_FREQ * PERLIN_SLOPE
+        SHOULDER * (self.face_steepest() + BROW_WANDER * BROW_FREQ * PERLIN_SLOPE)
+            + self.fall.abs()
+            + RIM_SWELL * self.top * 2.0 * (PERLIN_SLOPE / RIM_SWELL_RUN + 1.5 / SWELL_IN)
+            + UNDULATION * UNDULATION_FREQ * PERLIN_SLOPE
     }
 
     fn soil_steepest(&self) -> f32 {
-        let rise = self.flow_steepest()
-            + ENT_UNDULATION * ENT_UNDULATION_FREQ * PERLIN_SLOPE
+        let roof = self.flow_steepest() + ENT_UNDULATION * ENT_UNDULATION_FREQ * PERLIN_SLOPE;
+        let rise = roof
             + SOIL_LUMPS * SOIL_LUMP_FREQ * PERLIN_SLOPE
-            + SOIL_RISE * (self.face_steepest() + SET_RAGGED * SET_FREQ * PERLIN_SLOPE * 0.5);
+            + SOIL_RISE * (self.face_steepest() + ENT_RAGGED * ENT_RAGGED_FREQ * PERLIN_SLOPE * std::f32::consts::SQRT_2 * (1.0 + roof));
         (1.0 + rise * rise).sqrt()
     }
 
     /// How far back from the straight line the face's most forward point lies, out to `along` either way and with half a
     /// metre to spare: negative, in front of it.
     fn front(&self, along: f32) -> f32 {
-        self.bow.min(0.0) * 2.0 * self.half_len * ease(along, self.half_len) - RAGGED - 0.5
+        self.bow.min(0.0) * 2.0 * self.shown * settle(along, self.shown) - RAGGED - 0.5
     }
 
     /// The highest the entablature can reach.
     fn roof_max(&self) -> f32 {
-        self.top + self.fall.abs() * self.half_len + UNDULATION + self.ent + ENT_UNDULATION
+        self.top + self.fall.abs() * self.shown + 2.0 * RIM_SWELL * self.top + UNDULATION + self.ent + ENT_UNDULATION
     }
 
     /// The highest a column's rim can reach.
     fn top_max(&self) -> f32 {
-        self.top + self.fall.abs() * self.half_len + UNDULATION + JOINT_TILT * self.width * CELL_REACH + CROWN
+        self.top + self.fall.abs() * self.shown + 2.0 * RIM_SWELL * self.top + UNDULATION + JOINT_TILT * self.width * CELL_REACH + CROWN
     }
 
     /// The most the columns' field grows per metre: the warp's stretch, which the voronoi edge does not know of, and the
@@ -521,11 +542,13 @@ impl Body for Columns {
         0.0
     }
 
+    fn shown(&self, q: Vec2) -> bool {
+        self.frame(q).0.abs() < self.shown
+    }
+
     fn country_top(&self, q: Vec2) -> Option<f32> {
         let (u, v) = self.frame(q);
-        let away = smoothstep(self.half_len + BURIED_OUT * self.top, self.half_len + BURIED_OUT * self.top + 15.0, u.abs());
-        let swell = RIM_SWELL * self.top * 2.0 * perlin(Vec3::new(u / RIM_SWELL_RUN, 8.5, 0.5), self.nseed ^ 47) * away;
-        let colonnade = self.top + self.fall * u.clamp(-self.half_len, self.half_len) + swell;
+        let colonnade = self.top + self.fall * u.clamp(-self.shown, self.shown) + self.swell(u);
         let plateau = colonnade + self.ent;
         // Behind the face the land stays under every column's rim, its brow's wander and its tilted, crowned rims
         // included; past its ends it rises under the entablature's top and the soil.
@@ -547,7 +570,7 @@ impl Body for Columns {
         let share = self.valley_talus + VALLEY_TALUS_WANDER * along(1) * 2.0 + CONES * (cones - 0.5);
         let talus = plateau * (share + (FAN - share) * fan);
         let bend = 2.0 - FAN_BEND * fan;
-        let w = v - wander - rag;
+        let w = self.behind(q) - wander - rag;
         let cliff = plateau + VALLEY_CLIFF * w;
         // Out from the rimrock's foot the slope falls on a curve, as steep as repose at the top and level at its toe.
         let toe = bend * talus / VALLEY_SLOPE;
@@ -558,8 +581,23 @@ impl Body for Columns {
     }
 
     fn debris(&self) -> Option<Debris> {
-        Some(Debris { lump: Lump::Prism(self.width), height: (0.3, 0.42), slope: (36.0, 40.0), soil: 0.0, scatter: 0.6, ..TALUS })
+        Some(Debris {
+            lump: Lump::Prism(self.width),
+            height: (0.3, 0.42),
+            slope: (36.0, 40.0),
+            soil: 0.0,
+            toe: 0.1,
+            scatter: 0.6,
+            cones: 0.6,
+            ..TALUS
+        })
     }
+}
+
+/// About `x²/2k` near 0, levelling off toward `2k` far out, never rising by more than 0.65 per metre: a bend that
+/// straightens.
+fn settle(x: f32, k: f32) -> f32 {
+    2.0 * k * x * x / (x * x + 4.0 * k * k)
 }
 
 /// `x²/2k` up to `k`, then rising by 1 per metre: a parabola that runs on as its tangent.
@@ -632,11 +670,13 @@ mod tests {
             // Behind the face's middle, wherever the flow stands above the land, the land lies inside the rock: the
             // colonnade, or the entablature's mass behind it, whose thin columns' cracks are a few centimetres wide.
             // Behind its full depth the flow dips under the land, which buries it.
+            // The point `back` metres behind the face, which bends along its run, at `u` along.
+            let at = |u: f32, back: f32| c.along * u + c.out * (c.shift - back + c.behind(c.along * u + c.out * c.shift));
             let mut inside = 0;
             for i in -20..=20 {
                 let u = i as f32 / 20.0 * (c.half_len - BURIED_IN * c.top - BROW_WANDER);
                 for k in 0..((c.soil_edge() + 4.0) / 0.25) as i32 {
-                    let q = c.along * u + c.out * (c.shift - k as f32 * 0.25);
+                    let q = at(u, k as f32 * 0.25);
                     let h = c.country_top(q).unwrap();
                     let rim = c.flow_top(q) - PAVEMENT;
                     assert!(k as f32 * 0.25 > c.depth || h < rim, "seed {seed}: land at {h} m over rims at {rim} m, {u} along");
@@ -653,11 +693,35 @@ mod tests {
             for side in [-1.0, 1.0] {
                 for k in 0..4 {
                     let u = side * (c.half_len + BURIED_OUT * c.top + k as f32 * 1.5);
-                    let q = c.along * u + c.out * c.shift;
+                    let q = at(u, 0.0);
                     let h = c.country_top(q).unwrap();
                     assert!(h > 0.6 * c.top, "seed {seed}: the valley side stands {h} m at {u} along");
                     let toe = c.country_top(q + c.out * 3.5 * c.top).unwrap();
                     assert!(toe < 1e-3, "seed {seed}: the valley side still stands {toe} m {} m out", 3.5 * c.top);
+                }
+            }
+        }
+    }
+
+    // A picture frames only the middle of the face. Past it on both sides the same face stands at full height over bare
+    // ground, so the cliff runs on out of the picture rather than ending in it between mounds.
+    #[test]
+    fn the_face_runs_on_past_the_picture() {
+        for seed in 0..6 {
+            let (mut r, nseed) = crate::stream(seed);
+            let c = Columns::new(seed, nseed, &mut r);
+            let at = |u: f32, back: f32| c.along * u + c.out * (c.shift - back + c.behind(c.along * u + c.out * c.shift));
+            for side in [-1.0, 1.0] {
+                for k in 1..=10 {
+                    let u = side * (c.shown + k as f32 / 10.0 * (RUN_ON.0 - 2.0));
+                    assert!(!c.shown(at(u, 1.0)), "seed {seed}: {u} along is in the picture");
+                    let ground = c.country_top(at(u, -1.0)).unwrap();
+                    assert!(ground < 1e-3, "seed {seed}: ground {ground} m high before the face {u} along");
+                    let q = at(u, 1.0);
+                    let rim = c.flow_top(q);
+                    assert!(rim > 0.6 * c.top, "seed {seed}: the rim stands {rim} m {u} along");
+                    let face = Vec3::new(q.x, 0.6 * rim, q.y);
+                    assert!(c.carve(face, Stage::Mass) < 0.0, "seed {seed}: no rock at {face}");
                 }
             }
         }

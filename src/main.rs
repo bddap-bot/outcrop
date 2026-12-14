@@ -421,7 +421,7 @@ fn view_proj(eye: Vec3, look: Vec3, aspect: f32) -> Mat4 {
 fn standoff(f: &Formation, mesh: &Mesh, shot: &Shot, azimuths: impl Iterator<Item = f32>, aspect: f32) -> f32 {
     let look = shot.look.unwrap_or_else(|| center(f));
     let points: Vec<Vec3> =
-        mesh.vertices.iter().step_by((mesh.vertices.len() / 4000).max(1)).map(|v| Vec3::from(v.pos)).filter(|p| p.y > 0.0).collect();
+        mesh.vertices.iter().step_by((mesh.vertices.len() / 4000).max(1)).map(|v| Vec3::from(v.pos)).filter(|p| p.y > 0.0 && f.shown(*p)).collect();
     azimuths
         .map(|az| {
             let dir = Vec3::new(az.cos(), 0.0, az.sin());

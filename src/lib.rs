@@ -113,6 +113,11 @@ trait Body: Send + Sync {
     fn country_top(&self, _: Vec2) -> Option<f32> {
         None
     }
+    /// Whether a picture of the formation frames the rock over `q`: all of it, but for a kind that runs on out of the
+    /// picture.
+    fn shown(&self, _: Vec2) -> bool {
+        true
+    }
 }
 
 pub struct Formation {
@@ -223,6 +228,11 @@ impl Formation {
     /// larger.
     pub fn country_top(&self, x: f32, z: f32) -> Option<f32> {
         self.body.country_top(Vec2::new(x, z)).map(|h| h * self.proportion)
+    }
+
+    /// Whether a picture of the formation frames the rock at `p`.
+    pub fn shown(&self, p: Vec3) -> bool {
+        self.body.shown(Vec2::new(p.x, p.z))
     }
 
     /// The highest the rock can reach.
