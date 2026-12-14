@@ -331,7 +331,12 @@ impl Columns {
     fn ent_front(&self, p: Vec3) -> f32 {
         let q = xz(p);
         let ragged = ENT_RAGGED * (1.0 + perlin(Vec3::new(self.frame(q).0, p.y, 0.5) * ENT_RAGGED_FREQ, self.nseed ^ 53));
-        (self.soil_edge() + ragged - self.behind(q)) / (self.face_steepest() + ENT_RAGGED * ENT_RAGGED_FREQ * PERLIN_SLOPE * std::f32::consts::SQRT_2)
+        (self.soil_edge() + ragged - self.behind(q)) / self.ent_front_steepest()
+    }
+
+    /// The most the entablature face's `behind` changes per metre: the face's own bends and its wander.
+    fn ent_front_steepest(&self) -> f32 {
+        self.face_steepest() + ENT_RAGGED * ENT_RAGGED_FREQ * PERLIN_SLOPE * std::f32::consts::SQRT_2
     }
 
     /// The entablature's thin column at `p`, and how far `p` lies from its nearest cross fracture.
@@ -389,7 +394,7 @@ impl Columns {
         let surface = sink(flow + SOIL + lumps).min(lip);
         // It lies on the entablature's top and is not asked below it: a thin turf at the edge, deeper back from it.
         let floor = flow - SOIL_ROOT * (SOIL_EDGE_ROOT + (1.0 - SOIL_EDGE_ROOT) * smoothstep(set, set + 2.0, behind)) - p.y;
-        ((p.y - surface).max(floor) / self.soil_steepest()).max(self.ent_front(p) - SOIL_PROUD)
+        ((p.y - surface).max(floor) / self.soil_steepest()).max(self.ent_front(p) - SOIL_PROUD / self.ent_front_steepest())
     }
 
     /// The most `behind` changes per metre across, through the face's bow and wander.
