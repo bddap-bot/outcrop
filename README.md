@@ -16,22 +16,26 @@ three forms (a dome, for example, as a whaleback, a round bornhardt or a rounded
 
 One lava flow that cracked into long, narrow polygonal columns of uneven width as it cooled, all leaning a few degrees
 the same way and all ending at the flow's one top. A valley has cut the flow, and the colonnade is the face of the
-cut: a ragged plane through the columns. Cross joints at uneven spacing, each tilted a little off level, break every
-column into drums, so no joint runs on into the next column. A few columns at the edge have lost one to three drums,
-in runs, and the drums lie in the rubble at the foot.
+cut: a ragged plane through the columns. Cross joints at uneven spacing, each tilted a little off level and notched
+into the column, break every column into drums set back from each other, so no joint runs on into the next column. A
+few columns at the edge have lost one to three drums, in runs, and the drums lie in the rubble at the foot. Over the
+colonnade lies the flow's entablature, a fifth to nearly half as thick, which cooled faster into thin, crooked
+columns; its face is set back a few metres from the colonnade's edge.
 
 The face is the bare stretch of a valley side that runs on past it both ways, which the formation gives the land it
-stands in: beyond each end of the face a rim of the flow stands over a slope of its rubble, which buries the face's
-ends. The rim and slope away from the face are smooth ground with stones on it, with no columns of their own.
+stands in: beside each end of the face a fan of rubble buries it nearly to the top, and further along a rim of the
+flow stands over a slope of its rubble. The rim and slopes are smooth ground with stones on it, with no columns of
+their own.
 
-From standing height the pictures show a long cliff of jointed columns under one top, broken where drums have
-fallen, between grey slopes of rubble that rise to the same rim.
+From standing height the pictures show a cliff of jointed columns under one top, with the entablature's crooked
+columns above, broken where drums have fallen, between smooth grey slopes of rubble. Close to, the face fills the
+view; from further back the whole cliff shows between its slopes, and it can still read as a wall standing alone.
 
 ![columns](docs/columns.jpg)
 
 ![columns beside a real cliff of them](docs/colonnade.jpg)
 
-Left, columns seed 1 from standing height. Right,
+Left, columns seed 1 from standing height, close to the foot of its talus. Right,
 [Sheepeater Cliff, Yellowstone](https://commons.wikimedia.org/wiki/File:Sheepeater_Cliff,_Yellowstone,_June_21,_2010.jpg)
 by A Softer Answer, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), cropped
 (`docs/columns-photo.jpg`).

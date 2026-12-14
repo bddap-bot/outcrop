@@ -43,7 +43,7 @@ magick montage $(for k in butte cuesta tor columns arch hoodoos karst dome; do e
 shot spires --kind hoodoos --seed 4
 magick "$tmp/spires.png" hoodoos-photo.jpg +append -resize 2400x -quality 88 spires.jpg
 
-voxel=0.1 shot colonnade --kind columns --seed 1 --zoom 0.45
+voxel=0.1 shot colonnade --kind columns --seed 1 --zoom 0.12
 magick "$tmp/colonnade.png" columns-photo.jpg +append -resize 2400x -quality 88 colonnade.jpg
 
 shot dome-sheets --kind dome --seed 13 --az 125 --zoom 0.45
