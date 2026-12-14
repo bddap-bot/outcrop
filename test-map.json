@@ -7,6 +7,11 @@
       "why": "prose, pictures and the licence: nothing executes them"
     },
     {
+      "paths": ["video/cut.py", "docs/explainer-part1.mp4"],
+      "tests": ["python3 -B -c 'from video.cut import frame, lines; assert len(lines) == 14; [frame(i, t) for i in range(1, 15) for t in (0, .5, 1)]'", "ffmpeg -v error -xerror -i docs/explainer-part1.mp4 -map 0:v -map 0:a -f null -"],
+      "why": "exercise the storyboard and decode both streams without synthesizing the narration again"
+    },
+    {
       "paths": ["docs/render.sh"],
       "tests": ["bash -n docs/render.sh"],
       "why": "it needs a GPU to run; the syntax check is what a landing can afford, and its output is looked at by whoever regenerates the pictures"

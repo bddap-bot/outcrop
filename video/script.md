@@ -40,7 +40,7 @@ Open staggered cuts across the same rotating model. Follow with a butte, a cuest
 
 ## 07 / One wall
 
-Build hoodoos in four matched views. Wipe from mass to strata to structure to weathering, then pull back to the full scene.
+Build hoodoos in four stages. Wipe from mass to strata to structure to weathering, then pull back to the full scene.
 
 > Watch this wall. First the outline. Then the beds bite into it. Slots open from the top, deep enough to leave towers. Look across the row. The same soft layer can pinch several towers at once. Weathering roughens the surface, and broken stone banks up at the foot.
 
@@ -82,6 +82,6 @@ Refine only the grid near a circle. Compare proportional timing bars for the arc
 
 ## 14 / Through the hole
 
-Return to the opening frame without type. Ease towards the sky inside the span.
+Return to the opening frame without type. Ease towards the landscape inside the span. Hold the answer over the last frame.
 
 > And that positive number in the middle of the hole? If it's big enough to rule out a whole block of space, it's just saved us the trouble of building anything there at all.
