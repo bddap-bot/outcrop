@@ -8,7 +8,7 @@
     },
     {
       "paths": ["video/cut.py", "docs/explainer-part1.mp4"],
-      "tests": ["python3 -B -c 'from video.cut import frame, lines; assert len(lines) == 14; [frame(i, t) for i in range(1, 15) for t in (0, .5, 1)]'", "ffmpeg -v error -xerror -i docs/explainer-part1.mp4 -map 0:v -map 0:a -f null -"],
+      "tests": ["python3 -B -c 'from video.cut import frame, lines, sentences, CUES; assert len(lines) == 14; assert all(any(s.startswith(a) for s in sentences(lines[n - 1])) for n in CUES for a in CUES[n]); [frame(i, t, [(k + 1) / (len(CUES.get(i, [])) + 1) for k in range(len(CUES.get(i, [])))]) for i in range(1, 15) for t in (0, .5, 1)]'", "ffmpeg -v error -xerror -i docs/explainer-part1.mp4 -map 0:v -map 0:a -f null -"],
       "why": "exercise the storyboard and decode both streams without synthesizing the narration again"
     },
     {

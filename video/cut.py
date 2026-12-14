@@ -1,16 +1,31 @@
-"""Run from the repository root with a voice model and an output directory."""
+"""Run from the repository root with the Kokoro model, its voices and an output directory."""
 
+import json
 import math
-import shutil
+import re
 import subprocess
 import sys
-import tempfile
 import wave
 from functools import cache
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 W, H, FPS = 1280, 720, 24
+VOICE, RATE = "am_michael", 24000
+SAY = {"butte": "bute", "cuesta": "kwesta"}
+CUES = {
+    1: ["And the further"],
+    4: ["The arch uses"],
+    6: ["Keep the beds", "Tip them", "For a granite"],
+    7: ["Then the beds", "Slots open", "Weathering"],
+    8: ["Granite sheds", "In limestone"],
+    9: ["Narrow down where"],
+    10: ["Which way", "Extend the faces"],
+    11: ["Around one", "Join their four"],
+    12: ["Watch the light"],
+    13: ["Even with", "The long column"],
+    14: ["If it's big"],
+}
 night = "#101d2b"
 stone = "#b76a42"
 gold = "#ffbb72"
@@ -25,28 +40,38 @@ lines = [
 ]
 
 
-def voice(model, out):
-    with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run(
-            [
-                "piper",
-                "-m",
-                model,
-                "-d",
-                tmp,
-                "--length-scale",
-                "1.04",
-                "--sentence-silence",
-                "0.16",
-            ],
-            input="\n".join(lines),
-            text=True,
-            check=True,
-        )
-        clips = sorted(Path(tmp).glob("*.wav"), key=lambda f: int(f.stem))
-        assert len(clips) == len(lines) == 14
-        for i, clip in enumerate(clips, 1):
-            shutil.move(clip, out / f"{i}.wav")
+def sentences(line):
+    return re.split(r"(?<=[.?!]) ", line)
+
+
+def voice(model, voices, out):
+    import numpy
+    from kokoro_onnx import Kokoro
+
+    tts = Kokoro(model, voices)
+    gap = numpy.zeros(round(RATE * 0.3), numpy.float32)
+    cues = {}
+    for n, line in enumerate(lines, 1):
+        parts, starts = [], []
+        for sentence in sentences(line):
+            for word, spoken in SAY.items():
+                sentence = re.sub(rf"\b{word}\b", spoken, sentence)
+            if parts:
+                parts.append(gap)
+            starts.append(max(0, sum(map(len, parts)) - len(gap) / 2) / RATE)
+            audio, rate = tts.create(sentence, voice=VOICE, lang="en-us")
+            assert rate == RATE
+            parts.append(audio)
+        cues[n] = [
+            starts[next(i for i, s in enumerate(sentences(line)) if s.startswith(a))]
+            for a in CUES.get(n, [])
+        ]
+        with wave.open(str(out / f"{n}.wav"), "wb") as clip:
+            clip.setparams((1, 2, RATE, 0, "NONE", ""))
+            clip.writeframes(
+                (numpy.concatenate(parts).clip(-1, 1) * 32767).astype("<i2").tobytes()
+            )
+    (out / "cues.json").write_text(json.dumps(cues))
 
 
 def ease(t, a=0, b=1):
@@ -191,14 +216,14 @@ def beds(d, n, t):
             d.polygon(cap, gold if i != 1 else "#cf7952", night, 2)
 
 
-def corner(d, n, t):
+def corner(d, n, t, cues):
     avg = n == 10
     heading(
         d,
         "07    /    FACE DIRECTIONS" if avg else "06    /    SAMPLING",
         "A tiny chisel" if avg else "Find the skin",
         "nearest to both faces"
-        if avg and t > 0.59
+        if avg and t > cues[0]
         else "average"
         if avg
         else "−    stone      +    air",
@@ -215,19 +240,19 @@ def corner(d, n, t):
     d.rectangle((705, 90, 1005, 390), outline=white, width=3)
     for sign in [-1, 1]:
         x = 855 + sign * 150
-        if avg or t > 0.48:
+        if avg or t > cues[0]:
             dot(d, x, 300, 11, mint)
         if avg:
-            f = ease(t, 0.48, 0.72)
+            f = ease(t, cues[0], cues[1])
             d.line((x, 300, x + sign * f * 74, 300 - f * 74), sky, 5)
-            g = ease(t, 0.70, 0.94)
+            g = ease(t, cues[1], 0.94)
             d.line((x, 300, x - sign * 150 * g, 300 - 150 * g), mint, 6)
     if avg:
         d.line((705, 300, 1005, 300), gold, 4)
-        dot(d, 855, 300 - 150 * ease(t, 0.72, 0.94), 14, white)
+        dot(d, 855, 300 - 150 * ease(t, cues[1], 0.94), 14, white)
 
 
-def patch(d, t):
+def patch(d, t, cues):
     heading(
         d, "08    /    DUAL CONTOURING", "One crossing", "4 cells   /   2 triangles"
     )
@@ -247,20 +272,20 @@ def patch(d, t):
                 d.line([p(-210, i, z), p(210, i, z)], "#62788b", 3)
     d.line([p(0, 0, -112), p(0, 0, 112)], sky, 5)
     points = [p(-105, -105, 22), p(105, -105, 38), p(105, 105, -22), p(-105, 105, -38)]
-    if t > 0.64:
+    if t > cues[1]:
         d.polygon(points, stone, gold, 4)
-    if t > 0.78:
+    if t > cues[1] + 0.14:
         d.line([points[1], points[3]], mint, 4)
     for j, q in enumerate(points):
-        if t > 0.20 + j * 0.095:
+        if t > cues[0] + j * 0.06:
             dot(d, *q, 11, white)
     d.line([p(0, 0, 0), p(0, 0, 112)], sky, 5)
     dot(d, *p(0, 0, 0), 13, mint)
     d.text((883, 336), "0", mint, font(30, False), stroke_width=3, stroke_fill=night)
 
 
-def speed(d, t):
-    if t < 0.34:
+def speed(d, t, cues):
+    if t < cues[0]:
         heading(d, "09    /    COST", "Skip empty space", "fine samples near zero")
         d.ellipse((695, 190, 1035, 530), stone, mint, 4)
         for x in range(577, 1154, 72):
@@ -286,7 +311,7 @@ def speed(d, t):
     for j, (name, secs) in enumerate(
         [("Arch", [0.81, 0.63, 0.58]), ("Columns", [183.49, 31.02, 19.45])]
     ):
-        start = 0.36 + j * 0.24
+        start = cues[j]
         if t < start:
             continue
         y = 284 + j * 147
@@ -352,12 +377,12 @@ def wipe(frames, t, cues, names):
     return im
 
 
-def frame(n, t):
-    if n in [1, 14] or (n == 4 and t > 0.57):
-        im = view("arch", t if n != 4 else (t - 0.57) * 2)
-        if n == 14 and t > 0.52:
+def frame(n, t, cues):
+    if n in [1, 14] or (n == 4 and t > cues[0]):
+        im = view("arch", t if n != 4 else (t - cues[0]) / (1 - cues[0]))
+        if n == 14 and t > cues[0]:
             badge(im, "One sample can rule out a whole block.")
-        if n == 1 and t < 0.65:
+        if n == 1 and t < cues[0]:
             d = ImageDraw.Draw(im)
             d.text(
                 (64, 67),
@@ -369,25 +394,26 @@ def frame(n, t):
             )
         return im
     if n == 7:
-        if t > 0.86:
-            im = view("hoodoos", 1 - (t - 0.86) / 0.14)
+        hoodoos = (cues[2] + 1) / 2
+        if t > hoodoos:
+            im = view("hoodoos", 1 - (t - hoodoos) / (1 - hoodoos))
             badge(im, "Hoodoos")
             return im
         return wipe(
             strip("stages", 4),
             t,
-            [0.13, 0.26, 0.67],
+            cues,
             ["Mass", "Strata", "Structure", "Weathering"],
         )
     if n == 12:
         return wipe(
-            strip("detail", 2), t, [0.40], ["6 cm grid", "Same mesh   /   pixel detail"]
+            strip("detail", 2), t, cues, ["6 cm grid", "Same mesh   /   pixel detail"]
         )
-    if n == 8 or (n == 6 and t > 0.49):
+    if n == 8 or (n == 6 and t > cues[0]):
         names, cues = (
-            (["Columns", "Dome", "Karst"], [0, 0.4, 0.58])
+            (["Columns", "Dome", "Karst"], [0] + cues)
             if n == 8
-            else (["Butte", "Cuesta", "Tor"], [0.49, 0.67, 0.80])
+            else (["Butte", "Cuesta", "Tor"], cues)
         )
         i = sum(t >= a for a in cues) - 1
         im = view(names[i].lower(), (t - cues[i]) / ((cues + [1])[i + 1] - cues[i]))
@@ -398,13 +424,13 @@ def frame(n, t):
     if n <= 4:
         field(d, n, t)
     elif n <= 6:
-        beds(d, n, t if n == 5 else t / 0.49)
+        beds(d, n, t if n == 5 else t / cues[0])
     elif n <= 10:
-        corner(d, n, t)
+        corner(d, n, t, cues)
     elif n == 11:
-        patch(d, t)
+        patch(d, t, cues)
     elif n == 13:
-        speed(d, t)
+        speed(d, t, cues)
     else:
         raise ValueError(n)
     return im
@@ -412,8 +438,10 @@ def frame(n, t):
 
 def render(out):
     counts = {}
+    seconds = json.loads((out / "cues.json").read_text())
     with wave.open(str(out / "mix.wav"), "wb") as mix:
-        rate = 22050
+        rate = RATE
+        lead = bytes(rate // 2)
         mix.setparams((1, 2, rate, 0, "NONE", ""))
         total = 0
         for n in range(1, len(lines) + 1):
@@ -424,13 +452,14 @@ def render(out):
                 total += counts[n]
                 samples = round(total * rate / FPS) - mix.tell()
                 mix.writeframes(
-                    bytes(11024)
+                    lead
                     + src.readframes(length)
-                    + bytes(2 * (samples - length) - 11024)
+                    + bytes(2 * (samples - length) - len(lead))
                 )
     cmd = ["ffmpeg", "-loglevel", "error", "-y"]
     for n in [2, 3, 5, 9, 10, 11, 13, 1, 4, 6, 7, 8, 12, 14]:
         print(n, counts[n], flush=True)
+        cues = [c * FPS / (counts[n] - 20) for c in seconds[str(n)]]
         with subprocess.Popen(
             cmd
             + [
@@ -460,7 +489,7 @@ def render(out):
         ) as enc:
             for j in range(counts[n]):
                 t = max(0, min(1, (j - 6) / (counts[n] - 20)))
-                im = frame(n, t)
+                im = frame(n, t, cues)
                 enc.stdin.write(im.tobytes())
         if enc.returncode:
             raise RuntimeError(n)
@@ -494,8 +523,8 @@ def render(out):
 
 
 if __name__ == "__main__":
-    model, directory = sys.argv[1:]
+    model, voices, directory = sys.argv[1:]
     out = Path(directory)
     out.mkdir(exist_ok=True, parents=True)
-    voice(model, out)
+    voice(model, voices, out)
     render(out)
