@@ -58,7 +58,7 @@ into the softer beds.
 
 Soft bedded rock left standing as a fin, then cut down through by widened joints into spires. Below the floors of the
 slots between them the fin stays one wall from end to end: its top dips to each slot's floor and climbs toward the
-spires either side. About half the slots are shallow notches over which the wall runs on; the others cut deep, deeper
+spires either side. Most slots are shallow notches over which the wall runs on; a few cut deep, and all run deeper
 toward the fin's ends. Spires differ in width, from squat to thin, and in height. The soft beds draw in the wall's
 faces as they do the spires' sides, and a gully runs down the wall under each slot, so wall and spires bulge at the
 hard beds and narrow at the soft ones together. A cap of harder stone shelters most spires; a spire that lost its cap
