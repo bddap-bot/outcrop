@@ -65,12 +65,12 @@ const VALLEY_TALUS_WANDER: f32 = 0.12;
 const CONES: f32 = 0.16;
 const CONE_FREQ: f32 = 0.12;
 const RIM_RAGGED: f32 = 0.7;
-// Past the stretch a picture frames the rim rises and falls by up to this share of the flow's height, over this run, so the skyline is
-// no ruled line; and the rubble lies in lumps this high, about this often.
+// Past the stretch a picture frames the rim rises and falls by up to this share of the flow's height, over this run,
+// starting over the next run, so the skyline is no ruled line.
 const RIM_SWELL: f32 = 0.15;
 const RIM_SWELL_RUN: f32 = 25.0;
-// Over this run past the stretch a picture frames, the rim starts to rise and fall.
 const SWELL_IN: f32 = 10.0;
+// The rubble lies in lumps this high, about this often.
 const SLOPE_LUMPS: f32 = 0.35;
 const SLOPE_LUMP_FREQ: f32 = 0.6;
 const RIM_FREQ: f32 = 0.3;
@@ -570,7 +570,8 @@ impl Body for Columns {
         let share = self.valley_talus + VALLEY_TALUS_WANDER * along(1) * 2.0 + CONES * (cones - 0.5);
         let talus = plateau * (share + (FAN - share) * fan);
         let bend = 2.0 - FAN_BEND * fan;
-        let w = self.behind(q) - wander - rag;
+        // The valley side bends with the face but does not curl: the face's ends turn back into it and are buried.
+        let w = v - self.bow * 2.0 * self.shown * settle(u.abs(), self.shown) - wander - rag;
         let cliff = plateau + VALLEY_CLIFF * w;
         // Out from the rimrock's foot the slope falls on a curve, as steep as repose at the top and level at its toe.
         let toe = bend * talus / VALLEY_SLOPE;

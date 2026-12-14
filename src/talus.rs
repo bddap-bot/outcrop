@@ -161,7 +161,7 @@ impl Talus {
             _ => (tallest * COARSEST.0).clamp(COARSEST.1, COARSEST.2),
         };
         let spread = (height / slope).max(tallest * 0.6) * debris.scatter;
-        let outer = reach + spread * 1.3 + coarsest + 1.0;
+        let outer = reach + spread * 1.3 + height * debris.cones / slope + coarsest + 1.0;
         let n = (2.0 * outer / CELL).ceil() as usize + 1;
         let origin = Vec2::splat(-outer);
         let node = |i: usize, j: usize| origin + Vec2::new(i as f32, j as f32) * CELL;
@@ -257,9 +257,10 @@ impl Talus {
         ((p.y - self.surface(q) + LUMPS * fbm(p * LUMP_FREQ, 2, self.nseed ^ 0x7a3)) / self.steepest).max(wall)
     }
 
-    // How far past the foot the slope may reach: past the last pieces, where the cone has sunk under the plain.
+    // How far past the foot the slope may reach: past the last pieces, where the cone, even where it gathers highest, has
+    // sunk under the plain.
     fn edge(&self) -> f32 {
-        self.spread * 1.3 + self.coarsest + 0.5
+        self.spread * 1.3 + self.height * self.cones / self.slope + self.coarsest + 0.5
     }
 
     // The piece of size `s` in cell `cell`, if one lies there: more of them near the foot for the big sizes, and the

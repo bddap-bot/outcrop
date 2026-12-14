@@ -416,8 +416,8 @@ fn view_proj(eye: Vec3, look: Vec3, aspect: f32) -> Mat4 {
 }
 
 /// How far out from the formation's axis a person stands to see it from each of `azimuths` (radians): 1.2
-/// formation heights past the rock's near side, or further back where the rock would leave the frame. One
-/// distance for them all, so a turntable keeps its radius.
+/// formation heights past the near side of the rock a picture frames (`Formation::shown`), or further back where that
+/// rock would leave the frame. One distance for them all, so a turntable keeps its radius.
 fn standoff(f: &Formation, mesh: &Mesh, shot: &Shot, azimuths: impl Iterator<Item = f32>, aspect: f32) -> f32 {
     let look = shot.look.unwrap_or_else(|| center(f));
     let points: Vec<Vec3> =

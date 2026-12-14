@@ -150,7 +150,8 @@ height, at 12° to 18°, with what broke off them strewn past it. The slope fall
 outline, the outline being where the rock stands at any height the slope reaches. Its height rises and falls by up to
 30% around the foot, and where it meets the plain its fall flattens to a third as steep.
 
-The slope is fine debris of the cliff's colours that grades into the plain's sand over its lowest third,
+The slope is fine debris of the cliff's colours that grades into the plain's sand over its lowest third (under
+columns, whose grit is dark basalt, over its lowest tenth),
 studded with fallen pieces in two or three sizes, each half the one before: the biggest lie against the foot, and
 further out there are fewer pieces and only the smaller ones, in drifts rather than evenly. Each piece settles into the
 slope, a block more than half buried, a drum of column less so and a slab lying flat with its top showing, takes the colour of a point on the rock it fell from, and has the shape that
@@ -349,7 +350,7 @@ to include.
 ## Speed
 
 Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the faster of two runs on 16 threads of
-a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 50 to 66 through the runs, about 85 for columns), so an
+a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 50 to 66 through the runs, about 100 for columns), so an
 idle machine is faster than this. For every kind but karst, which stands in its own bedrock, most of the triangles are the talus:
 
 | kind | triangles | field | meshing | shading | total |
@@ -361,7 +362,7 @@ idle machine is faster than this. For every kind but karst, which stands in its 
 | hoodoos | 74k | 1.13 s | 0.68 s | 0.52 s | 2.36 s |
 | karst | 49k | 0.61 s | 0.32 s | 0.15 s | 1.09 s |
 | dome | 123k | 3.64 s | 1.35 s | 1.65 s | 6.68 s |
-| columns | 340k | 14.63 s | 5.64 s | 5.29 s | 25.80 s |
+| columns | 920k | 77.68 s | 21.31 s | 17.05 s | 117.79 s |
 
 Columns are the slowest: the face of one flow runs 60 to 80 m along its valley side, so it has the most rock and talus
 to mesh.
