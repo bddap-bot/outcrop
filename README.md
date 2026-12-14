@@ -20,7 +20,8 @@ cut: a ragged plane through the columns. Cross joints at uneven spacing, each ti
 into the column, break every column into drums set back from each other, so no joint runs on into the next column. A
 few columns at the edge have lost one to three drums, in runs, and the drums lie in the rubble at the foot. Over the
 colonnade lies the flow's entablature, a fifth to nearly half as thick, which cooled faster into thin, crooked
-columns; its face is set back a few metres from the colonnade's edge.
+columns; its face is set back a few metres from the colonnade's edge, and a thin turf of the plateau's soil crowns it,
+deepening back from the edge.
 
 The face is the bare stretch of a valley side that runs on past it both ways, which the formation gives the land it
 stands in: beside each end of the face a fan of rubble buries it nearly to the top, and further along a rim of the
@@ -28,8 +29,9 @@ flow stands over a slope of its rubble. The rim and slopes are smooth ground wit
 their own.
 
 From standing height the pictures show a cliff of jointed columns under one top, with the entablature's crooked
-columns above, broken where drums have fallen, between smooth grey slopes of rubble. Close to, the face fills the
-view; from further back the whole cliff shows between its slopes, and it can still read as a wall standing alone.
+columns and a line of turf above, broken where drums have fallen. Close to, the face fills the view and reads as the
+edge of a plateau; from further back the whole cliff shows between smooth grey slopes of rubble, and there it can
+still read as a block standing between two mounds.
 
 ![columns](docs/columns.jpg)
 

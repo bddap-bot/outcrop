@@ -98,6 +98,11 @@ const HACKLE: f32 = 0.8;
 const HACKLE_BEND: f32 = 0.25;
 const HACKLE_FREQ: f32 = 0.35;
 const HACKLE_JOINTS: (f32, f32) = (1.5, 3.5);
+// At the entablature's edge the soil stands this far over its top, and this far proud of its face.
+const SOIL_EDGE: f32 = 0.1;
+const SOIL_PROUD: f32 = 0.1;
+// At the edge the soil reaches this share of its full depth into the rock.
+const SOIL_EDGE_ROOT: f32 = 0.3;
 const SOIL_COLOR: Vec3 = Vec3::new(0.30, 0.26, 0.19);
 const ROUGH: f32 = 0.02;
 const ROUGH_FREQ: f32 = 1.6;
@@ -305,10 +310,7 @@ impl Columns {
     fn entablature(&self, p: Vec3, stage: Stage) -> f32 {
         let q = xz(p);
         let flow = self.flow_top(q);
-        // Its face wanders about a line set back past every column that may have lost drums, by the most it wanders.
-        let ragged = ENT_RAGGED * (1.0 + perlin(Vec3::new(self.frame(q).0, p.y, 0.5) * ENT_RAGGED_FREQ, self.nseed ^ 53));
-        let front = (self.soil_edge() + ragged - self.behind(q))
-            / (self.face_steepest() + ENT_RAGGED * ENT_RAGGED_FREQ * PERLIN_SLOPE * std::f32::consts::SQRT_2);
+        let front = self.ent_front(p);
         let rises = 1.0 + self.flow_steepest();
         let top = (p.y - self.roof(q)) / (rises + ENT_UNDULATION * ENT_UNDULATION_FREQ * PERLIN_SLOPE);
         // Only where the flow stands above the ground. It reaches down behind the colonnade's tops to the ground, so
@@ -322,6 +324,14 @@ impl Columns {
         let notch = (0.6 * NOTCH - NOTCH_SLOPE * joint).max(0.0);
         let stretch = 1.0 + HACKLE_BEND * HACKLE_FREQ * PERLIN_SLOPE * std::f32::consts::SQRT_2;
         mass.max((0.75 * GAP + notch - cell.edge * self.width * HACKLE) / (stretch + NOTCH_SLOPE))
+    }
+
+    /// A lower bound on the distance from `p` forward to the entablature's face, negative behind it. The face wanders
+    /// behind a line set back past every column that may have lost drums.
+    fn ent_front(&self, p: Vec3) -> f32 {
+        let q = xz(p);
+        let ragged = ENT_RAGGED * (1.0 + perlin(Vec3::new(self.frame(q).0, p.y, 0.5) * ENT_RAGGED_FREQ, self.nseed ^ 53));
+        (self.soil_edge() + ragged - self.behind(q)) / (self.face_steepest() + ENT_RAGGED * ENT_RAGGED_FREQ * PERLIN_SLOPE * std::f32::consts::SQRT_2)
     }
 
     /// The entablature's thin column at `p`, and how far `p` lies from its nearest cross fracture.
@@ -370,16 +380,16 @@ impl Columns {
     fn soil(&self, p: Vec3) -> f32 {
         let q = xz(p);
         let (flow, behind) = (self.roof(q), self.behind(q));
-        // It starts past the furthest the entablature's face wanders back, so it never hangs over its edge.
+        // It crowns the entablature's face as a band of topsoil a little proud of it, thin at the edge and thickening
+        // back from it.
         let ragged = 0.5 + 0.5 * perlin(Vec3::new(self.frame(q).0 * SET_FREQ, 2.5, 0.0), self.nseed ^ 23);
-        let back = self.soil_edge() + 2.0 * ENT_RAGGED;
-        let set = back + 0.4 + SET_RAGGED * ragged;
-        let lip = flow - 0.3 + SOIL_RISE * (behind - set);
+        let set = self.soil_edge() + SET_RAGGED * ragged;
+        let lip = flow + SOIL_EDGE + SOIL_RISE * (behind - set);
         let lumps = SOIL_LUMPS * perlin(Vec3::new(q.x, 3.5, q.y) * SOIL_LUMP_FREQ, self.nseed ^ 29);
         let surface = sink(flow + SOIL + lumps).min(lip);
-        // It lies on the columns' tops and is not asked below them.
-        let floor = flow - SOIL_ROOT - p.y;
-        ((p.y - surface).max(floor) / self.soil_steepest()).max((back - behind) / self.face_steepest())
+        // It lies on the entablature's top and is not asked below it: a thin turf at the edge, deeper back from it.
+        let floor = flow - SOIL_ROOT * (SOIL_EDGE_ROOT + (1.0 - SOIL_EDGE_ROOT) * smoothstep(set, set + 2.0, behind)) - p.y;
+        ((p.y - surface).max(floor) / self.soil_steepest()).max(self.ent_front(p) - SOIL_PROUD)
     }
 
     /// The most `behind` changes per metre across, through the face's bow and wander.
