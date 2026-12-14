@@ -525,17 +525,24 @@ mod tests {
                     }
                 }
             }
-            // Behind the face's middle, over the flow's full depth, the land stays under the columns' rims.
+            // Behind the face's middle, wherever the flow stands above the land, the land lies inside the columns or their
+            // soil; behind its full depth the flow dips under the land, which buries it.
+            let mut inside = 0;
             for i in -20..=20 {
                 let u = i as f32 / 20.0 * (c.half_len - BURIED_IN * c.top - BROW_WANDER);
-                for k in 0..((c.soil_edge() + 3.0).min(c.depth) / 0.25) as i32 {
+                for k in 0..((c.soil_edge() + 4.0) / 0.25) as i32 {
                     let q = c.along * u + c.out * (c.shift - k as f32 * 0.25);
-                    if c.behind(q) >= 0.0 {
-                        let (h, rim) = (c.country_top(q).unwrap(), c.flow_top(q) - PAVEMENT);
-                        assert!(h < rim, "seed {seed}: land at {h} m over rims at {rim} m, {u} along");
+                    let h = c.country_top(q).unwrap();
+                    let rim = c.flow_top(q) - PAVEMENT;
+                    assert!(k as f32 * 0.25 > c.depth || h < rim, "seed {seed}: land at {h} m over rims at {rim} m, {u} along");
+                    if c.behind(q) >= 0.0 && h > 0.1 && rim > h {
+                        let d = c.carve(Vec3::new(q.x, h, q.y), Stage::Weathering);
+                        assert!(d < 0.0, "seed {seed}: land at {h} m stands {d} m out of the rock, {u} along");
+                        inside += 1;
                     }
                 }
             }
+            assert!(inside > 100, "seed {seed}: the land rises behind the face at only {inside} points");
             for side in [-1.0, 1.0] {
                 for k in 0..4 {
                     let u = side * (c.half_len + BURIED_OUT * c.top + k as f32 * 1.5);
