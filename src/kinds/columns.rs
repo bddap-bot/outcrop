@@ -305,7 +305,8 @@ impl Columns {
     fn entablature(&self, p: Vec3, stage: Stage) -> f32 {
         let q = xz(p);
         let flow = self.flow_top(q);
-        let ragged = ENT_RAGGED * perlin(Vec3::new(self.frame(q).0, p.y, 0.5) * ENT_RAGGED_FREQ, self.nseed ^ 53);
+        // Its face wanders about a line set back past every column that may have lost drums, by the most it wanders.
+        let ragged = ENT_RAGGED * (1.0 + perlin(Vec3::new(self.frame(q).0, p.y, 0.5) * ENT_RAGGED_FREQ, self.nseed ^ 53));
         let front = (self.soil_edge() + ragged - self.behind(q))
             / (self.face_steepest() + ENT_RAGGED * ENT_RAGGED_FREQ * PERLIN_SLOPE * std::f32::consts::SQRT_2);
         let rises = 1.0 + self.flow_steepest();
@@ -369,15 +370,16 @@ impl Columns {
     fn soil(&self, p: Vec3) -> f32 {
         let q = xz(p);
         let (flow, behind) = (self.roof(q), self.behind(q));
-        // It starts past the entablature's face, so it never hangs over its edge.
+        // It starts past the furthest the entablature's face wanders back, so it never hangs over its edge.
         let ragged = 0.5 + 0.5 * perlin(Vec3::new(self.frame(q).0 * SET_FREQ, 2.5, 0.0), self.nseed ^ 23);
-        let set = self.soil_edge() + ENT_RAGGED + 0.4 + SET_RAGGED * ragged;
+        let back = self.soil_edge() + 2.0 * ENT_RAGGED;
+        let set = back + 0.4 + SET_RAGGED * ragged;
         let lip = flow - 0.3 + SOIL_RISE * (behind - set);
         let lumps = SOIL_LUMPS * perlin(Vec3::new(q.x, 3.5, q.y) * SOIL_LUMP_FREQ, self.nseed ^ 29);
         let surface = sink(flow + SOIL + lumps).min(lip);
         // It lies on the columns' tops and is not asked below them.
         let floor = flow - SOIL_ROOT - p.y;
-        ((p.y - surface).max(floor) / self.soil_steepest()).max((self.soil_edge() - behind) / self.face_steepest())
+        ((p.y - surface).max(floor) / self.soil_steepest()).max((back - behind) / self.face_steepest())
     }
 
     /// The most `behind` changes per metre across, through the face's bow and wander.
@@ -612,8 +614,9 @@ mod tests {
                     }
                 }
             }
-            // Behind the face's middle, wherever the flow stands above the land, the land lies inside the columns or their
-            // soil; behind its full depth the flow dips under the land, which buries it.
+            // Behind the face's middle, wherever the flow stands above the land, the land lies inside the rock: the
+            // colonnade, or the entablature's mass behind it, whose thin columns' cracks are a few centimetres wide.
+            // Behind its full depth the flow dips under the land, which buries it.
             let mut inside = 0;
             for i in -20..=20 {
                 let u = i as f32 / 20.0 * (c.half_len - BURIED_IN * c.top - BROW_WANDER);
@@ -623,8 +626,6 @@ mod tests {
                     let rim = c.flow_top(q) - PAVEMENT;
                     assert!(k as f32 * 0.25 > c.depth || h < rim, "seed {seed}: land at {h} m over rims at {rim} m, {u} along");
                     if c.behind(q) >= 0.0 && h > 0.1 && rim > h {
-                        // The colonnade with its lost drums, and the entablature's mass: its thin columns' cracks
-                        // are crooked and a few centimetres wide.
                         let p = Vec3::new(q.x, h, q.y);
                         let d = c.colonnade(p, Stage::Weathering).min(c.entablature(p, Stage::Strata) * c.warp()) / c.warp();
                         let d = d.min(c.soil(p));
