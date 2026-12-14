@@ -225,9 +225,12 @@ pub fn ground_at(p: Vec3) -> Vec3 {
     (GROUND * mottle).lerp(Vec3::new(0.36, 0.36, 0.27), scrub)
 }
 
-pub fn ground_tint(c: Vec3, p: Vec3) -> Vec3 {
-    c.lerp(ground_at(p), smoothstep(0.25, -0.05, p.y))
+/// The plain's dust on whatever stands within `depth` of it.
+pub fn ground_tint(c: Vec3, p: Vec3, depth: f32) -> Vec3 {
+    c.lerp(ground_at(p), smoothstep(depth, -0.2 * depth, p.y))
 }
+
+pub const DUSTED: f32 = 0.25;
 
 /// Roughness the mesh carries. Its finest octave spans a few cells at the default cell size; anything finer cannot be
 /// meshed, only aliased into lumps and flakes, and is drawn per pixel instead (`DETAIL_WGSL`).

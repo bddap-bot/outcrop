@@ -26,8 +26,9 @@ the edge, however far the face wanders, deepening back from it.
 The face is one valley side. A picture frames 24 to 32 m of it, and the same face of the same columns runs on 18 to 24
 m past that each way, out of the picture, bending as the valley does, its rim rising and falling by metres. Its talus
 of drums runs along the whole foot, gathered into cones under the chutes that feed them, and is dark rock grit down to
-the sand. Far along, the valley side's own slope of rubble buries the face's ends, and past them the land is a rim of
-the flow over that slope.
+the sand, spilling out over it in tongues; drums of four sizes, from long prisms to chips, lie across it and scatter
+past its toe onto the sand, so its foot is no line. Far along, the valley side's own slope of rubble buries the face's
+ends, and past them the land is a rim of the flow over that slope.
 
 From standing height the pictures show a cliff of jointed columns under one top running out of the picture on both
 sides, with the entablature and a line of turf above, broken where drums have fallen.
@@ -152,7 +153,7 @@ outline, the outline being where the rock stands at any height the slope reaches
 
 The slope is fine debris of the cliff's colours that grades into the plain's sand over its lowest third (under
 columns, whose grit is dark basalt, over its lowest tenth),
-studded with fallen pieces in two or three sizes, each half the one before: the biggest lie against the foot, and
+studded with fallen pieces in two to four sizes, each half the one before: the biggest lie against the foot, and
 further out there are fewer pieces and only the smaller ones, in drifts rather than evenly. Each piece settles into the
 slope, a block more than half buried, a drum of column less so and a slab lying flat with its top showing, takes the colour of a point on the rock it fell from, and has the shape that
 rock breaks into: angular blocks from bedded rock, slabs from granite, drums of column on their sides or on end. Karst
@@ -350,7 +351,7 @@ to include.
 ## Speed
 
 Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the faster of two runs on 16 threads of
-a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 50 to 66 through the runs, about 100 for columns), so an
+a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 50 to 66 through the runs), so an
 idle machine is faster than this. For every kind but karst, which stands in its own bedrock, most of the triangles are the talus:
 
 | kind | triangles | field | meshing | shading | total |
@@ -362,7 +363,7 @@ idle machine is faster than this. For every kind but karst, which stands in its 
 | hoodoos | 74k | 1.13 s | 0.68 s | 0.52 s | 2.36 s |
 | karst | 49k | 0.61 s | 0.32 s | 0.15 s | 1.09 s |
 | dome | 123k | 3.64 s | 1.35 s | 1.65 s | 6.68 s |
-| columns | 920k | 77.68 s | 21.31 s | 17.05 s | 117.79 s |
+| columns | 1201k | 183.49 s | 31.02 s | 19.45 s | 235.97 s |
 
 Columns are the slowest: the face of one flow runs 60 to 80 m along its valley side, so it has the most rock and talus
 to mesh.

@@ -1,7 +1,7 @@
 use crate::cover::{Coats, WATER};
 use crate::noise::{fbm, hash, perlin, unit, voronoi, Cell};
 use crate::shape::{by_seed, grain, sink, smoothstep, xz, Rng, PERLIN_SLOPE};
-use crate::talus::{Debris, Lump, TALUS};
+use crate::talus::{Debris, Lump};
 use crate::{Body, Stage, Surface, FRONT};
 use glam::{Vec2, Vec3};
 
@@ -585,12 +585,12 @@ impl Body for Columns {
         Some(Debris {
             lump: Lump::Prism(self.width),
             height: (0.3, 0.42),
+            sizes: 4,
             slope: (36.0, 40.0),
             soil: 0.0,
             toe: 0.1,
-            scatter: 0.6,
+            scatter: 1.3,
             cones: 0.6,
-            ..TALUS
         })
     }
 }

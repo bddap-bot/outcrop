@@ -271,13 +271,20 @@ impl Formation {
             None => {}
         }
         let (color, mut cover) = self.cover.apply(s.color, s.fresh, p, n, e);
+        let mut dusted = shape::DUSTED;
         match fallen {
-            Some(Fallen::Piece(_)) => cover[3] = NO_VEIN,
+            Some(Fallen::Piece(_)) => {
+                cover[3] = NO_VEIN;
+                dusted = self.talus.as_ref().map_or(dusted, |t| t.dusted());
+            }
             // Loose debris is the dust, and is turned over too often to grow lichen or moss.
-            Some(Fallen::Fines(_)) => cover = [-1.0, -1.0, -1.0, NO_VEIN],
+            Some(Fallen::Fines(_)) => {
+                cover = [-1.0, -1.0, -1.0, NO_VEIN];
+                dusted = self.talus.as_ref().map_or(dusted, |t| t.dusted());
+            }
             None => {}
         }
-        s.color = shape::ground_tint(color, p);
+        s.color = shape::ground_tint(color, p, dusted);
         (s, cover)
     }
 }
