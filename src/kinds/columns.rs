@@ -37,9 +37,9 @@ const BROW_FREQ: f32 = 0.18;
 const PAVEMENT: f32 = 0.12;
 // How far below the lower of two neighbouring tops the crack between them closes.
 const CRACK_FLOOR: f32 = 0.14;
-const DRUM_INSET: f32 = 0.06;
+const DRUM_INSET: f32 = 0.12;
 // How deep a cross joint's notch is at the joint, and how fast it closes away from it.
-const NOTCH: f32 = 0.05;
+const NOTCH: f32 = 0.09;
 const NOTCH_SLOPE: f32 = 0.6;
 // How far a top rises or sinks from its rim toward its centre.
 const CROWN: f32 = 0.06;
@@ -76,6 +76,11 @@ const RIM_FREQ: f32 = 0.3;
 // many past it.
 const BURIED_IN: f32 = 0.15;
 const BURIED_OUT: f32 = 0.35;
+// Beside the face's ends the rubble stands this share of the flow's height, fading to the slope's own share over this
+// run, and its profile straightens from a parabola by this much.
+const FAN: f32 = 0.9;
+const FAN_RUN: f32 = 12.0;
+const FAN_BEND: f32 = 0.8;
 // Out past the face the valley side wanders back and forth by up to this many formation heights, over this run.
 const VALLEY_WANDER: f32 = 0.8;
 const VALLEY_RUN: f32 = 60.0;
@@ -443,14 +448,19 @@ impl Body for Columns {
         let rag = RIM_RAGGED * perlin(Vec3::new(u * RIM_FREQ, 5.5, v * RIM_FREQ), self.nseed ^ 37);
         // Rubble pours from chutes in the rim and stands in cones below them.
         let cones = 1.0 - (perlin(Vec3::new(u * CONE_FREQ, 6.5, 0.5), self.nseed ^ 41) * 2.0).abs();
-        let talus = plateau * (self.valley_talus + VALLEY_TALUS_WANDER * along(1) * 2.0 + CONES * (cones - 0.5));
+        // Beside the face's ends the rubble is banked nearly to the rim, a fan that buries them, and falls straight at
+        // repose; further along the rim stands bare over a slope that runs out to its toe.
+        let fan = 1.0 - smoothstep(self.half_len + BURIED_OUT * self.top, self.half_len + BURIED_OUT * self.top + FAN_RUN, u.abs());
+        let share = self.valley_talus + VALLEY_TALUS_WANDER * along(1) * 2.0 + CONES * (cones - 0.5);
+        let talus = plateau * (share + (FAN - share) * fan);
+        let bend = 2.0 - FAN_BEND * fan;
         let w = v - wander - rag;
         let cliff = plateau + VALLEY_CLIFF * w;
-        // Out from the rimrock's foot the slope falls as a parabola, as steep as repose at the top and level at its toe.
-        let toe = 2.0 * talus / VALLEY_SLOPE;
+        // Out from the rimrock's foot the slope falls on a curve, as steep as repose at the top and level at its toe.
+        let toe = bend * talus / VALLEY_SLOPE;
         let out = ((-w - (plateau - talus) / VALLEY_CLIFF) / toe).clamp(0.0, 1.0);
         let lumps = SLOPE_LUMPS * perlin(Vec3::new(q.x, 7.5, q.y) * SLOPE_LUMP_FREQ, self.nseed ^ 43) * 4.0 * out * (1.0 - out);
-        Some((ends.max(covered) * cliff.max(talus * (1.0 - out).powi(2) + lumps).clamp(0.0, plateau)).min(lid))
+        Some((ends.max(covered) * cliff.max(talus * (1.0 - out).powf(bend) + lumps).clamp(0.0, plateau)).min(lid))
     }
 
     fn debris(&self) -> Option<Debris> {
