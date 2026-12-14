@@ -27,6 +27,8 @@ enum Form {
 const SLOPE: f32 = 0.35;
 // Points within this many metres of a parting ease from one bed's width to the next, as a fraction of the bed.
 const BLEND: f32 = 0.5;
+// How steeply the wall's top climbs from a slot's floor toward the spires either side, least and most.
+const CLIMB: (f32, f32) = (0.8, 2.5);
 
 struct Spire {
     along: f32,
@@ -35,9 +37,19 @@ struct Spire {
     half: Vec2,
     capped: bool,
     phase: f32,
-    /// How far down the slots either side of it reach, the one toward the fin's start first: below them it is joined to
-    /// its neighbours. The fin's ends have none.
-    floors: [f32; 2],
+}
+
+/// Where the fin is cut through between two spires: down to `floor`, below which the wall stays whole.
+struct Slot {
+    along: f32,
+    floor: f32,
+    /// How steeply the wall's top climbs from the slot's floor toward the spires either side, and how far it climbs.
+    climb: f32,
+    rise: f32,
+    /// How far along the fin the slot's spires stand from it, the further one.
+    reach: f32,
+    /// How deep a gully the slot runs down the wall's faces, as a fraction of the wall's width.
+    gully: f32,
 }
 
 struct Fin {
@@ -47,8 +59,8 @@ struct Fin {
     half_width: f32,
     height: f32,
     bend: f32,
-    spacing: f32,
     spires: Vec<Spire>,
+    slots: Vec<Slot>,
 }
 
 fn profile(height: f32, half_length: f32, along: f32) -> f32 {
@@ -67,25 +79,43 @@ pub struct Hoodoos {
 
 impl Fin {
     fn new(r: &mut Rng, origin: Vec2, dir: Vec2, count: usize, half_width: f32, height: f32) -> Self {
-        let spacing = 2.0 * half_width * r.range(0.85, 1.1);
-        let half_length = spacing * count as f32 * 0.5;
+        let widths: Vec<f32> = (0..count).map(|_| 2.0 * half_width * r.range(0.6, 1.5)).collect();
+        let half_length = widths.iter().sum::<f32>() * 0.5;
         let bend = if count > 2 { r.range(-0.05, 0.05) } else { 0.0 };
-        let mut spires = (0..count)
-            .map(|i| {
-                let along = -half_length + spacing * (i as f32 + 0.5 + r.range(-0.1, 0.1));
+        let mut start = -half_length;
+        let spires = widths
+            .iter()
+            .map(|&w| {
+                let along = start + w * 0.5;
+                start += w;
                 // Caps are one hard bed, so they stand level; a spire that lost its cap wears down faster and to a point.
                 let capped = count == 1 || r.f() >= 0.25;
-                let height = profile(height, half_length, along) * if capped { r.range(0.97, 1.0) } else { r.range(0.75, 0.9) };
-                let half = Vec2::new(spacing * 0.5 * r.range(1.05, 1.2), half_width * r.range(0.75, 0.9));
-                Spire { along, height, half, capped, phase: r.range(0.0, 40.0), floors: [-height; 2] }
+                let height = profile(height, half_length, along) * if capped { r.range(0.8, 1.0) } else { r.range(0.6, 0.85) };
+                let half = Vec2::new(w * 0.5 * r.range(0.8, 1.0), half_width * r.range(0.6, 0.95));
+                Spire { along, height, half, capped, phase: r.range(0.0, 40.0) }
             })
             .collect::<Vec<_>>();
-        for i in 1..count {
-            let floor = spires[i - 1].height.min(spires[i].height) * r.range(0.42, 0.7);
-            spires[i - 1].floors[1] = floor;
-            spires[i].floors[0] = floor;
-        }
-        Fin { origin, dir, half_length, half_width, height, bend, spacing, spires }
+        let slots: Vec<Slot> = spires
+            .windows(2)
+            .map(|pair| {
+                let low = pair[0].height.min(pair[1].height);
+                let along = (pair[0].along + pair[0].half.x + pair[1].along - pair[1].half.x) * 0.5;
+                let end = along / half_length;
+                // Some stretches of the top are barely notched and the wall runs on; spires break free toward its ends.
+                let depth = if r.f() < 0.5 { r.range(0.06, 0.2) } else { r.range(0.25, 0.5) } + 0.25 * end.powi(4);
+                let floor = low * (1.0 - depth.min(0.7));
+                let reach = (pair[1].along - along).max(along - pair[0].along);
+                Slot {
+                    along,
+                    floor,
+                    reach,
+                    climb: r.range(CLIMB.0, CLIMB.1),
+                    rise: (low - 1.0 - floor).max(0.0) * r.range(0.3, 1.0),
+                    gully: r.range(0.12, 0.35),
+                }
+            })
+            .collect();
+        Fin { origin, dir, half_length, half_width, height, bend, spires, slots }
     }
 
     fn local(&self, p: Vec3) -> Vec2 {
@@ -95,9 +125,31 @@ impl Fin {
     }
 
     /// The fin as it stood before it was cut.
-    fn wall(&self, at: Vec2, y: f32, width: f32) -> f32 {
+    fn block(&self, at: Vec2, y: f32, width: f32) -> f32 {
         let half_width = self.half_width * width;
         smax(rect(at, Vec2::new(self.half_length, half_width), half_width), y - profile(self.height, self.half_length, at.x), 0.6)
+    }
+
+    /// The fin below its slots, whole from end to end, its faces drawn in by the soft beds and by a gully under each slot.
+    fn wall(&self, at: Vec2, y: f32, narrow: f32, rills: f32) -> Option<f32> {
+        let (first, last) = (self.spires.first()?, self.spires.last()?);
+        let top = self
+            .slots
+            .iter()
+            .map(|s| {
+                let off = (at.x - s.along).abs();
+                let climbed = if s.rise > 0.0 { s.rise * (1.0 - (-off * s.climb / s.rise).exp()) } else { 0.0 };
+                // Past the spire either side, the slot no longer holds the wall down.
+                s.floor + climbed + CLIMB.1 * (off - s.reach).max(0.0)
+            })
+            .reduce(|a, b| smin(a, b, 0.5))?;
+        let gully = self.slots.iter().map(|s| s.gully * (-((at.x - s.along) / 0.7).powi(2)).exp()).fold(0.0, f32::max);
+        let half_width = self.half_width * narrow * (1.0 - gully);
+        let mid = (first.along + last.along) * 0.5;
+        let half_length = (last.along - first.along) * 0.5;
+        // Rills cut less than a third of the way in, so the wall never opens through.
+        let side = rect(Vec2::new(at.x - mid, at.y), Vec2::new(half_length, half_width), half_width) + 0.3 * half_width * rills;
+        Some(smax(side, (y - top) / (1.0 + CLIMB.1 * CLIMB.1).sqrt(), 0.5))
     }
 }
 
@@ -109,14 +161,14 @@ impl Hoodoos {
         let height = r.range(8.0, 11.0);
         let (fins, neck) = match by_seed(seed, &[Form::Row, Form::Fins, Form::Tower]) {
             Form::Row => {
-                let (count, half_width) = (5 + r.below(5) as usize, r.range(0.7, 1.0));
+                let (count, half_width) = (8 + r.below(6) as usize, r.range(0.7, 1.0));
                 (vec![Fin::new(r, Vec2::ZERO, dir, count, half_width, height)], r.range(0.38, 0.5))
             }
             Form::Fins => {
-                let (half_width, count) = (r.range(0.7, 0.95), 4 + r.below(3) as usize);
+                let (half_width, count) = (r.range(0.7, 0.95), 5 + r.below(4) as usize);
                 let front = Fin::new(r, -dir.perp() * half_width * 1.15, dir, count, half_width, height);
                 let back_dir = (dir + dir.perp() * r.range(-0.12, 0.12)).normalize();
-                let (shift, count, low) = (r.range(-1.0, 1.0), 4 + r.below(3) as usize, r.range(0.75, 0.9));
+                let (shift, count, low) = (r.range(-1.0, 1.0), 5 + r.below(4) as usize, r.range(0.75, 0.9));
                 let back = Fin::new(r, dir.perp() * half_width * 1.15 + dir * shift, back_dir, count, half_width, height * low);
                 (vec![front, back], r.range(0.38, 0.5))
             }
@@ -144,7 +196,7 @@ impl Hoodoos {
         }
     }
 
-    fn spire(&self, fin: &Fin, s: &Spire, at: Vec2, p: Vec3, soft: f32, flute: f32) -> f32 {
+    fn spire(&self, s: &Spire, at: Vec2, p: Vec3, soft: f32, flute: f32) -> f32 {
         let t = (p.y / s.height).clamp(0.0, 1.0);
         let cap = Self::cap(s, p.y);
         let taper = if s.capped { 1.0 - 0.2 * t } else { 1.0 - 0.7 * t * t };
@@ -153,11 +205,8 @@ impl Hoodoos {
         let rel = Vec2::new(at.x - s.along, at.y);
         let around = rel.normalize_or_zero();
         width *= 1.0 + 0.12 * perlin(Vec3::new(around.x * 1.3 + s.phase, p.y * 0.3, around.y * 1.3), self.nseed ^ 13);
-        let joined = |floor: f32| smoothstep(floor + 1.2, floor - 0.8, p.y);
-        let joined = joined(s.floors[0]) + (joined(s.floors[1]) - joined(s.floors[0])) * smoothstep(-0.3, 0.3, rel.x);
         let width = width.max(0.18);
-        // Joined, a spire reaches past the slot's middle into its neighbour, still bulging and necking with the beds.
-        let half = Vec2::new(s.half.x * width + joined * fin.spacing * (0.25 + 0.3 * width), s.half.y * width);
+        let half = s.half * width;
         // A rounded rectangle rather than an ellipse: its distance grows by no more than its half widths do with height.
         let side = rect(rel, half, 0.8 * half.min_element());
         let top = s.height + if s.capped { 0.3 * perlin(Vec3::new(p.x * 0.6, s.phase, p.z * 0.6), self.nseed ^ 29) } else { 0.0 };
@@ -168,15 +217,17 @@ impl Hoodoos {
     fn fin(&self, fin: &Fin, p: Vec3, stage: Stage) -> f32 {
         let at = fin.local(p);
         if stage == Stage::Mass {
-            return fin.wall(at, p.y, 1.0);
+            return fin.block(at, p.y, 1.0);
         }
         let soft = self.softness(p);
-        let wall = fin.wall(at, p.y, 1.0 - self.neck * soft);
+        let narrow = 1.0 - self.neck * soft;
         if stage == Stage::Strata {
-            return wall;
+            return fin.block(at, p.y, narrow);
         }
         let flute = ridged(Vec3::new(p.x * 1.4, p.y * 0.12, p.z * 1.4), 3, self.nseed ^ 99);
-        fin.spires.iter().map(|s| self.spire(fin, s, at, p, soft, flute)).reduce(|a, b| smin(a, b, 0.4)).expect("a fin has a spire")
+        let spires = fin.spires.iter().map(|s| self.spire(s, at, p, soft, flute)).reduce(|a, b| smin(a, b, 0.4)).expect("a fin has a spire");
+        let wall = fin.wall(at, p.y, narrow, flute * (0.4 + 0.6 * soft));
+        wall.map_or(spires, |w| smin(spires, w, 0.5))
     }
 }
 
@@ -217,7 +268,7 @@ impl Body for Hoodoos {
             .fins
             .iter()
             .map(|f| {
-                let along = f.half_length + f.spacing;
+                let along = f.half_length + f.half_width;
                 f.origin.length() + Vec2::new(along, f.half_width + f.bend.abs() * along * along).length() + 1.0
             })
             .fold(0.0, f32::max);
@@ -230,5 +281,34 @@ impl Body for Hoodoos {
 
     fn debris(&self) -> Option<Debris> {
         Some(Debris { height: (0.18, 0.28), ..TALUS })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Along the middle of every fin, from the ground to a little below its lowest slot, there is rock: the wall below
+    /// the spires has no hole through it and no spire stands apart from its neighbours down to the ground.
+    #[test]
+    fn spires_stand_on_one_unbroken_wall() {
+        for seed in 0..24 {
+            let (mut r, nseed) = crate::stream(seed);
+            let h = Hoodoos::new(seed, nseed, &mut r);
+            for fin in h.fins.iter().filter(|f| f.spires.len() > 1) {
+                let floor = fin.slots.iter().map(|s| s.floor).fold(f32::INFINITY, f32::min);
+                let (first, last) = (fin.spires[0].along, fin.spires[fin.spires.len() - 1].along);
+                assert!(floor > 0.3 * fin.height, "seed {seed}: a slot reaches down to {floor} m");
+                for i in 0..=200 {
+                    let along = first + (last - first) * i as f32 / 200.0;
+                    let q = fin.origin + fin.dir * along + fin.dir.perp() * fin.bend * along * along;
+                    for j in 0..=20 {
+                        let y = (floor - 0.5) * j as f32 / 20.0;
+                        let d = h.carve(Vec3::new(q.x, y, q.y), Stage::Weathering);
+                        assert!(d < 0.0, "seed {seed}: open at {along:.2} m along the fin, {y:.2} m up ({d})");
+                    }
+                }
+            }
+        }
     }
 }
