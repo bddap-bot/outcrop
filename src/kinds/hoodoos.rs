@@ -146,7 +146,7 @@ impl Fin {
         let at = Vec2::new(at.x - (first + last) * 0.5, at.y);
         // Rills cut less than a third of the way in, so the wall never opens through.
         let wear = 0.3 * half_width * rills;
-        slab(at, Vec2::new((last - first) * 0.5, half_width), wear, (y - top) / (1.0 + CLIMB.1 * CLIMB.1).sqrt(), 0.5)
+        slab(at, Vec2::new(((last - first) * 0.5 - 0.5 * half_width).max(0.0), half_width), wear, (y - top) / (1.0 + CLIMB.1 * CLIMB.1).sqrt(), 0.5)
     }
 }
 
@@ -227,7 +227,9 @@ impl Hoodoos {
         if fin.slots.is_empty() {
             return spires;
         }
-        smin(spires, fin.wall(at, p.y, width, rills), 0.5)
+        // The wall's broad faces stand in the weather longer than a spire's, so its soft beds have retreated further.
+        let recessed = (1.0 - 1.4 * self.neck * soft).max(0.35);
+        smin(spires, fin.wall(at, p.y, recessed, rills), 0.5)
     }
 }
 
