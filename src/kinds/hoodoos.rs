@@ -21,7 +21,37 @@ enum Form {
     Fins,
     /// What is left when a fin has worn down to its stoutest spire.
     Tower,
+    /// A short fin of spires nearly all of a height and a width, shoulder to shoulder, joined below slots cut halfway
+    /// down.
+    Crown,
 }
+
+const FORMS: [Form; 4] = [Form::Row, Form::Fins, Form::Tower, Form::Crown];
+
+/// How a fin weathered: how alike its spires stand and how deep and wide its slots go.
+struct Habit {
+    /// Each spire's stretch of the fin, least and most, as a share of the fin's width.
+    stretch: (f32, f32),
+    /// Each spire's width at its foot, least and most, as a share of its stretch: past one, neighbours stand shoulder to
+    /// shoulder.
+    girth: (f32, f32),
+    /// A capped spire's height, least and most, as a share of the fin's at that point along it.
+    capped: (f32, f32),
+    /// The share of spires that lost their caps.
+    bare: f32,
+    /// How far a shallow slot cuts down from its lower spire's top, least and most, as a share of that spire.
+    notch: (f32, f32),
+    /// Whether some slots cut down nearly to the talus, more of them toward the fin's ends.
+    deep: bool,
+    /// Half a shallow slot's width, least and most, as a share of the narrower spire's stretch beside it: spires
+    /// shoulder to shoulder are parted by the slot alone, and a slit thinner than the mesh's cells would close.
+    slit: (f32, f32),
+}
+
+const WALL: Habit =
+    Habit { stretch: (0.6, 1.5), girth: (0.8, 1.0), capped: (0.8, 1.0), bare: 0.25, notch: (0.05, 0.45), deep: true, slit: (0.05, 0.25) };
+const CROWN: Habit =
+    Habit { stretch: (0.95, 1.1), girth: (1.05, 1.2), capped: (0.96, 1.0), bare: 0.1, notch: (0.3, 0.58), deep: false, slit: (0.15, 0.3) };
 
 // Bed relief and taper make the field change faster with height than distance does; this brings it back under.
 const SLOPE: f32 = 0.35;
@@ -51,6 +81,8 @@ struct Slot {
     climb: f32,
     /// How deep a gully the slot runs down the wall's faces, as a fraction of the wall's width.
     gully: f32,
+    /// Half the width of the cut through the fin above its floor.
+    half_width: f32,
 }
 
 struct Fin {
@@ -85,8 +117,8 @@ pub struct Hoodoos {
 }
 
 impl Fin {
-    fn new(r: &mut Rng, origin: Vec2, dir: Vec2, count: usize, half_width: f32, height: f32) -> Self {
-        let widths: Vec<f32> = (0..count).map(|_| 2.0 * half_width * r.range(0.6, 1.5)).collect();
+    fn new(r: &mut Rng, habit: &Habit, origin: Vec2, dir: Vec2, count: usize, half_width: f32, height: f32) -> Self {
+        let widths: Vec<f32> = (0..count).map(|_| 2.0 * half_width * r.range(habit.stretch.0, habit.stretch.1)).collect();
         let half_length = widths.iter().sum::<f32>() * 0.5;
         // The bow from end to end is the same share of the fin's length however long it is.
         let bend = if count > 2 { r.range(-0.25, 0.25) / half_length } else { 0.0 };
@@ -97,22 +129,31 @@ impl Fin {
                 let along = start + w * 0.5;
                 start += w;
                 // Caps are one hard bed, so they stand level; a spire that lost its cap wears down faster and to a point.
-                let capped = count == 1 || r.f() >= 0.25;
-                let height = profile(height, half_length, along) * if capped { r.range(0.8, 1.0) } else { r.range(0.6, 0.85) };
-                let half = Vec2::new(w * 0.5 * r.range(0.8, 1.0), half_width * r.range(0.6, 0.95));
+                let capped = count == 1 || r.f() >= habit.bare;
+                let height = profile(height, half_length, along) * if capped { r.range(habit.capped.0, habit.capped.1) } else { r.range(0.6, 0.85) };
+                let half = Vec2::new(w * 0.5 * r.range(habit.girth.0, habit.girth.1), half_width * r.range(0.6, 0.95));
                 Spire { along, span: w * 0.5, height, half, capped, phase: r.range(0.0, 40.0), shoulder: 0.0 }
             })
             .collect::<Vec<_>>();
+        let posts = (habit.deep && count > 1).then(|| r.below(count as u32 - 1) as usize);
         let slots: Vec<Slot> = spires
             .windows(2)
-            .map(|pair| {
+            .enumerate()
+            .map(|(i, pair)| {
                 let low = pair[0].height.min(pair[1].height);
                 let along = (pair[0].along + pair[0].half.x + pair[1].along - pair[1].half.x) * 0.5;
                 let end = along / half_length;
-                // Most notches are shallow and the wall runs on over them; a few cut deep, more of them toward its ends.
-                let depth = 0.05 + 0.55 * r.f().powf(1.5) + 0.25 * end.powi(4);
-                let floor = (low * (1.0 - depth.min(0.7))).max(0.3 * height);
-                Slot { along, floor, climb: r.range(CLIMB.0, CLIMB.1), gully: r.range(0.15, 0.35) }
+                let narrow = pair[0].span.min(pair[1].span);
+                // Most notches are shallow and the wall runs on over them; a few cut down nearly to the talus, and there
+                // the wall stands as separate posts. A cut takes less than half of either spire beside it.
+                let deep = posts == Some(i) || habit.deep && r.f() < 0.15 + 0.4 * end.powi(4);
+                let (floor, half_width) = if deep {
+                    (height * r.range(0.3, 0.4), narrow * r.range(0.3, 0.45))
+                } else {
+                    let notch = r.range(habit.notch.0, habit.notch.1);
+                    ((low * (1.0 - notch)).max(0.3 * height), narrow * r.range(habit.slit.0, habit.slit.1))
+                };
+                Slot { along, floor, climb: r.range(CLIMB.0, CLIMB.1), gully: r.range(0.15, 0.35), half_width }
             })
             .collect();
         for (i, s) in spires.iter_mut().enumerate() {
@@ -121,6 +162,16 @@ impl Fin {
             s.shoulder = floor + (s.height - 1.0 - floor).max(0.0) * r.range(0.2, 1.0);
         }
         Fin { origin, dir, half_length, half_width, height, bend, spires, slots }
+    }
+
+    /// The slots as one cutter, open through the fin above each floor.
+    fn opening(&self, at: Vec2, y: f32) -> f32 {
+        self.slots.iter().map(|s| smax((at.x - s.along).abs() - s.half_width, s.floor - y, 0.3)).fold(f32::INFINITY, f32::min)
+    }
+
+    #[cfg(test)]
+    fn world(&self, along: f32) -> Vec2 {
+        self.origin + self.dir * along + self.dir.perp() * self.bend * along * along
     }
 
     fn local(&self, p: Vec3) -> Vec2 {
@@ -134,8 +185,9 @@ impl Fin {
         slab(at, Vec2::new(self.half_length, self.half_width * width), 0.0, y - profile(self.height, self.half_length, at.x), 0.6)
     }
 
-    /// The fin below its slots, whole from end to end, its faces drawn in by the soft beds and by a gully under each
-    /// slot. Its top dips to each slot's floor and climbs toward the spires either side, no higher than their shoulders.
+    /// The fin below its slots, whole from the first spire's axis to the last's, its faces drawn in by the soft beds and
+    /// by a gully under each slot. Its top dips to each slot's floor and climbs toward the spires either side, no higher
+    /// than their shoulders.
     fn wall(&self, at: Vec2, y: f32, width: f32, rills: f32) -> f32 {
         let dips = self.slots.iter().map(|s| s.floor + s.climb * (at.x - s.along).abs()).reduce(|a, b| smin(a, b, 0.5));
         let shoulders = self.spires.iter().map(|s| s.shoulder + CLIMB.1 * ((at.x - s.along).abs() - s.span).max(0.0)).fold(f32::INFINITY, f32::min);
@@ -144,9 +196,9 @@ impl Fin {
         let half_width = self.half_width * width * (1.0 - gully);
         let (first, last) = (self.spires[0].along, self.spires[self.spires.len() - 1].along);
         let at = Vec2::new(at.x - (first + last) * 0.5, at.y);
-        // Rills cut less than a third of the way in, so the wall never opens through.
-        let wear = 0.3 * half_width * rills;
-        slab(at, Vec2::new(((last - first) * 0.5 - 0.5 * half_width).max(0.0), half_width), wear, (y - top) / (1.0 + CLIMB.1 * CLIMB.1).sqrt(), 0.5)
+        // Rills alone cut less than half of the way in, so they never open the wall through.
+        let wear = 0.5 * half_width * rills;
+        slab(at, Vec2::new((last - first) * 0.5, half_width), wear, (y - top) / (1.0 + CLIMB.1 * CLIMB.1).sqrt(), 0.5)
     }
 }
 
@@ -156,22 +208,26 @@ impl Hoodoos {
         let az = 125f32.to_radians() + r.range(-0.6, 0.6);
         let dir = Vec2::new(az.cos(), az.sin());
         let height = r.range(8.0, 11.0);
-        let (fins, neck) = match by_seed(seed, &[Form::Row, Form::Fins, Form::Tower]) {
+        let (fins, neck) = match by_seed(seed, &FORMS) {
             Form::Row => {
                 let (count, half_width) = (8 + r.below(6) as usize, r.range(0.7, 1.0));
-                (vec![Fin::new(r, Vec2::ZERO, dir, count, half_width, height)], r.range(0.38, 0.5))
+                (vec![Fin::new(r, &WALL, Vec2::ZERO, dir, count, half_width, height)], r.range(0.38, 0.5))
+            }
+            Form::Crown => {
+                let (count, half_width) = (5 + r.below(3) as usize, r.range(0.8, 1.0));
+                (vec![Fin::new(r, &CROWN, Vec2::ZERO, dir, count, half_width, height)], r.range(0.42, 0.5))
             }
             Form::Fins => {
                 let (half_width, count) = (r.range(0.7, 0.95), 5 + r.below(4) as usize);
-                let front = Fin::new(r, -dir.perp() * half_width * 1.15, dir, count, half_width, height);
+                let front = Fin::new(r, &WALL, -dir.perp() * half_width * 1.15, dir, count, half_width, height);
                 let back_dir = (dir + dir.perp() * r.range(-0.12, 0.12)).normalize();
                 let (shift, count, low) = (r.range(-1.0, 1.0), 5 + r.below(4) as usize, r.range(0.75, 0.9));
-                let back = Fin::new(r, dir.perp() * half_width * 1.15 + dir * shift, back_dir, count, half_width, height * low);
+                let back = Fin::new(r, &WALL, dir.perp() * half_width * 1.15 + dir * shift, back_dir, count, half_width, height * low);
                 (vec![front, back], r.range(0.38, 0.5))
             }
             Form::Tower => {
                 let (half_width, tall) = (r.range(1.3, 1.6), r.range(1.0, 1.15));
-                (vec![Fin::new(r, Vec2::ZERO, dir, 1, half_width, height * tall)], r.range(0.5, 0.6))
+                (vec![Fin::new(r, &WALL, Vec2::ZERO, dir, 1, half_width, height * tall)], r.range(0.5, 0.6))
             }
         };
         let palette = by_seed(seed, &PALETTES);
@@ -208,7 +264,7 @@ impl Hoodoos {
         let side = rect(rel, half, 0.8 * half.min_element());
         let top = s.height + if s.capped { 0.3 * perlin(Vec3::new(p.x * 0.6, s.phase, p.z * 0.6), self.nseed ^ 29) } else { 0.0 };
         // The cap is too hard to take rills.
-        smax(side + 0.4 * half.min_element() * rills * (1.0 - cap), p.y - top, if s.capped { 0.35 } else { 0.8 })
+        smax(side + 0.6 * half.min_element() * rills * (1.0 - cap), p.y - top, if s.capped { 0.35 } else { 0.8 })
     }
 
     fn fin(&self, fin: &Fin, p: Vec3, stage: Stage) -> f32 {
@@ -221,15 +277,15 @@ impl Hoodoos {
         if stage == Stage::Strata {
             return fin.block(at, p.y, width);
         }
-        // Rain runs down the soft beds in rills.
-        let rills = ridged(Vec3::new(p.x * 1.4, p.y * 0.12, p.z * 1.4), 3, self.nseed ^ 99) * (0.4 + 0.6 * soft);
+        // Rain runs straight down every bed in rills, cutting the soft ones a little deeper.
+        let rills = ridged(Vec3::new(p.x * 1.1, p.y * 0.05, p.z * 1.1), 3, self.nseed ^ 99) * (0.75 + 0.25 * soft);
         let spires = fin.spires.iter().map(|s| self.spire(s, at, p, soft, rills)).reduce(|a, b| smin(a, b, 0.4)).expect("a fin has a spire");
         if fin.slots.is_empty() {
             return spires;
         }
         // The wall's broad faces stand in the weather longer than a spire's, so its soft beds have retreated further.
         let recessed = (1.0 - 1.4 * self.neck * soft).max(0.35);
-        smin(spires, fin.wall(at, p.y, recessed, rills), 0.5)
+        smax(smin(spires, fin.wall(at, p.y, recessed, rills), 0.5), -fin.opening(at, p.y), 0.15)
     }
 }
 
@@ -244,7 +300,7 @@ impl Body for Hoodoos {
 
     fn surface(&self, p: Vec3) -> Surface {
         let (layer, _, _) = self.strata.layer_at(self.strata.coord(p));
-        let c = self.strata.banded(p, layer);
+        let c = self.strata.banded(p, layer).lerp(self.strata.plain(p), 0.5);
         let cap = self
             .fins
             .iter()
@@ -303,11 +359,43 @@ mod tests {
                 assert!(floor >= 0.3 * fin.height, "seed {seed}: a slot reaches down to {floor} m");
                 for i in 0..=200 {
                     let along = first + (last - first) * i as f32 / 200.0;
-                    let q = fin.origin + fin.dir * along + fin.dir.perp() * fin.bend * along * along;
+                    let q = fin.world(along);
                     for j in 0..=20 {
                         let y = (floor - 0.5) * j as f32 / 20.0;
                         let d = h.carve(Vec3::new(q.x, y, q.y), Stage::Weathering);
                         assert!(d < 0.0, "seed {seed}: open at {along:.2} m along the fin, {y:.2} m up ({d})");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Every fin of more than one spire, but a crown's, has a slot cut down to under two fifths of its height; every such
+    /// slot is open across the whole fin from just above its floor, and every spire beside it stands whole on its axis.
+    #[test]
+    fn a_slot_cuts_nearly_to_the_talus_and_leaves_its_posts_standing() {
+        for seed in 0..24 {
+            let (mut r, nseed) = crate::stream(seed);
+            let h = Hoodoos::new(seed, nseed, &mut r);
+            let rock = |q: Vec2, y: f32| h.carve(Vec3::new(q.x, y, q.y), Stage::Weathering);
+            for fin in &h.fins {
+                for s in &fin.spires {
+                    let q = fin.world(s.along);
+                    assert!((0..=20).all(|j| rock(q, 0.5 + (s.height - 2.0) * j as f32 / 20.0) < 0.0), "seed {seed}: a spire is cut away");
+                }
+                if fin.spires.len() == 1 || matches!(by_seed(seed, &FORMS), Form::Crown) {
+                    continue;
+                }
+                let deep: Vec<&Slot> = fin.slots.iter().filter(|s| s.floor <= 0.4 * fin.height).collect();
+                assert!(!deep.is_empty(), "seed {seed}: no slot reaches down to {:.2} m", 0.4 * fin.height);
+                for s in deep {
+                    for j in 0..=26 {
+                        let along = s.along + s.half_width * 0.7 * ((j % 3) as f32 - 1.0);
+                        let q = fin.world(along) + fin.dir.perp() * fin.half_width * (0.25 * (j / 3) as f32 - 1.0);
+                        let shut = (0..=8)
+                            .map(|k| s.floor + 0.8 + 2.0 * k as f32 / 8.0)
+                            .find(|&y| h.fin(fin, Vec3::new(q.x, y, q.y), Stage::Weathering) <= 0.0);
+                        assert!(shut.is_none(), "seed {seed}: the slot at {:.2} m is shut {:.2} m up", s.along, shut.unwrap_or(0.0));
                     }
                 }
             }
