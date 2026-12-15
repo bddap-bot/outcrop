@@ -1,4 +1,4 @@
-"""Run from the repository root with the Kokoro model, its voices and an output directory."""
+"""Run from the repository root with the narrator's model files and an output directory."""
 
 import json
 import math
@@ -11,10 +11,12 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 W, H, FPS = 1280, 720, 24
-VOICE, RATE = "am_michael", 24000
+VOICE = "kokoro", "am_michael"
 SAY = {"butte": "bute", "cuesta": "kwesta"}
 CUES = {
     1: ["And the further"],
+    2: ["Right on the skin", "Half a metre"],
+    3: ["Round off"],
     4: ["The arch uses"],
     6: ["Keep the beds", "Tip them", "For a granite"],
     7: ["Then the beds", "Slots open", "Weathering"],
@@ -44,30 +46,48 @@ def sentences(line):
     return re.split(r"(?<=[.?!]) ", line)
 
 
-def voice(model, voices, out):
-    import numpy
+def kokoro(model, voices):
     from kokoro_onnx import Kokoro
 
     tts = Kokoro(model, voices)
-    gap = numpy.zeros(round(RATE * 0.3), numpy.float32)
+    return lambda sentence: tts.create(sentence, voice=VOICE[1], lang="en-us")
+
+
+def velvet(weights):
+    from velvet_tts import VelvetVoice
+
+    tts = VelvetVoice(load_mode="tts", bundle="small", device="cpu", cache_dir=weights)
+    tts.tts.use_voice(VOICE[1])
+
+    def say(sentence):
+        result = tts.tts.generate([sentence])
+        return result.waveforms[0].numpy(), result.sample_rate
+
+    return say
+
+
+def voice(files, out):
+    import numpy
+
+    say = {"kokoro": kokoro, "velvet": velvet}[VOICE[0]](*files)
     cues = {}
     for n, line in enumerate(lines, 1):
         parts, starts = [], []
         for sentence in sentences(line):
             for word, spoken in SAY.items():
                 sentence = re.sub(rf"\b{word}\b", spoken, sentence)
+            audio, rate = say(sentence)
+            gap = numpy.zeros(round(rate * 0.3), numpy.float32)
             if parts:
                 parts.append(gap)
-            starts.append(max(0, sum(map(len, parts)) - len(gap) / 2) / RATE)
-            audio, rate = tts.create(sentence, voice=VOICE, lang="en-us")
-            assert rate == RATE
+            starts.append(max(0, sum(map(len, parts)) - len(gap) / 2) / rate)
             parts.append(audio)
         cues[n] = [
             starts[next(i for i, s in enumerate(sentences(line)) if s.startswith(a))]
             for a in CUES.get(n, [])
         ]
         with wave.open(str(out / f"{n}.wav"), "wb") as clip:
-            clip.setparams((1, 2, RATE, 0, "NONE", ""))
+            clip.setparams((1, 2, rate, 0, "NONE", ""))
             clip.writeframes(
                 (numpy.concatenate(parts).clip(-1, 1) * 32767).astype("<i2").tobytes()
             )
@@ -100,7 +120,7 @@ def heading(d, k, title, formula):
     label(d, 74, 604, formula, 34, gold)
 
 
-def field(d, n, t):
+def field(d, n, t, cues):
     if n == 2:
         heading(
             d,
@@ -115,7 +135,11 @@ def field(d, n, t):
                 mint if r == 220 else slate,
                 4 if r == 220 else 1,
             )
-        x = 330 - 110 * ease(t, 0.39, 0.65) - 55 * ease(t, 0.73, 0.91)
+        x = (
+            330
+            - 110 * ease(t, cues[0], cues[0] + 0.06)
+            - 55 * ease(t, cues[1], cues[1] + 0.06)
+        )
         d.line((826, 360, 1156, 360), white, 2)
         d.line((1046, 360, 826 + x, 360), mint, 7)
         dot(d, 826, 360, 7, white)
@@ -125,7 +149,7 @@ def field(d, n, t):
     elif n == 3:
         cx = 853
         a = 190 - 76 * ease(t, 0, 0.35)
-        k = 122 * ease(t, 0.61, 0.94)
+        k = 122 * ease(t, cues[0], min(1, cues[0] + 0.3))
         heading(
             d,
             "02    /    UNION",
@@ -422,7 +446,7 @@ def frame(n, t, cues):
     im = Image.new("RGB", (W, H), night)
     d = ImageDraw.Draw(im)
     if n <= 4:
-        field(d, n, t)
+        field(d, n, t, cues)
     elif n <= 6:
         beds(d, n, t if n == 5 else t / cues[0])
     elif n <= 10:
@@ -439,8 +463,9 @@ def frame(n, t, cues):
 def render(out):
     counts = {}
     seconds = json.loads((out / "cues.json").read_text())
+    with wave.open(str(out / "1.wav"), "rb") as first:
+        rate = first.getframerate()
     with wave.open(str(out / "mix.wav"), "wb") as mix:
-        rate = RATE
         lead = bytes(rate // 2)
         mix.setparams((1, 2, rate, 0, "NONE", ""))
         total = 0
@@ -523,8 +548,8 @@ def render(out):
 
 
 if __name__ == "__main__":
-    model, voices, directory = sys.argv[1:]
+    *files, directory = sys.argv[1:]
     out = Path(directory)
     out.mkdir(exist_ok=True, parents=True)
-    voice(model, voices, out)
+    voice(files, out)
     render(out)
