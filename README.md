@@ -56,19 +56,22 @@ into the softer beds.
 
 ### hoodoos
 
-Soft bedded rock left standing as a fin, then cut down through by widened joints into spires. Below the floors of the
-slots between them the fin stays one wall from end to end: its top dips to each slot's floor and climbs toward the
-spires either side. Most slots are shallow notches over which the wall runs on; a few cut deep, and all run deeper
-toward the fin's ends. Spires differ in width, from squat to thin, and in height. From standing height the wall
-reads as a straight-sided slab banded by its beds; the spires above it bulge at the hard beds and narrow at the soft
-ones. A cap of harder stone shelters most spires; a spire that lost its cap
-has worn lower and to a point. Some seeds give two fins side by side, some a single stepped tower under its cap.
+Soft bedded rock left standing as a fin, then cut down through by widened joints into spires. Most slots between them
+are shallow notches over which the fin stays one wall. A few cut down nearly to the talus, and there the wall stands as
+separate posts. Rain runs straight down every face in rills, so the wall and the spires are fluted from top to foot by
+vertical gullies; the beds' colours show only faintly under them. Spires differ in width, from squat to thin, and in
+height; where they stand free they bulge at the hard beds and narrow at the soft ones. A cap of harder stone shelters
+most spires; a spire that lost its cap has worn lower and to a point. Some seeds give two fins side by side, some a
+single stepped tower under its cap, and some a crown (seed 19 below): a short fin of chunky capped spires, shoulder to
+shoulder at their feet and joined below slots cut a half to two thirds of the way down.
 
 ![hoodoos](docs/hoodoos.jpg)
 
+![a crown of hoodoos](docs/crown.jpg)
+
 ![hoodoos beside real ones](docs/spires.jpg)
 
-Left, hoodoos seed 6 from standing height. Right,
+Left, hoodoos seed 4 from standing height. Right,
 [backlit hoodoos in Bryce Canyon, Utah](https://commons.wikimedia.org/wiki/File:Backlit_hoodoos_-_Bryce_Canyon,_Utah_(26270818442).jpg)
 by Jon Gudorf Photography, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/), cropped
 (`docs/hoodoos-photo.jpg`).
@@ -352,19 +355,19 @@ to include.
 ## Speed
 
 Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the faster of two runs on 16 threads of
-a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 155 to 197 through the runs), so an
+a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 64 to 72 through the runs), so an
 idle machine is faster than this. For every kind but karst, which stands in its own bedrock, most of the triangles are the talus:
 
 | kind | triangles | field | meshing | shading | total |
 |---|---|---|---|---|---|
-| butte | 72k | 4.21 s | 1.66 s | 1.30 s | 7.32 s |
-| cuesta | 83k | 5.41 s | 2.43 s | 3.70 s | 11.81 s |
-| tor | 34k | 2.08 s | 1.34 s | 0.76 s | 4.37 s |
-| arch | 87k | 1.82 s | 1.27 s | 0.90 s | 4.06 s |
-| hoodoos | 105k | 5.42 s | 2.50 s | 1.64 s | 9.62 s |
-| karst | 49k | 2.06 s | 0.54 s | 0.29 s | 2.90 s |
-| dome | 123k | 9.93 s | 3.87 s | 4.29 s | 18.15 s |
-| columns | 1201k | 251.96 s | 70.83 s | 36.76 s | 364.01 s |
+| butte | 72k | 3.09 s | 1.95 s | 2.45 s | 7.71 s |
+| cuesta | 83k | 4.48 s | 2.44 s | 3.21 s | 10.42 s |
+| tor | 34k | 1.74 s | 1.48 s | 1.48 s | 4.82 s |
+| arch | 87k | 2.27 s | 1.53 s | 0.80 s | 4.73 s |
+| hoodoos | 79k | 3.45 s | 1.32 s | 1.06 s | 5.90 s |
+| karst | 49k | 1.70 s | 1.17 s | 0.79 s | 3.69 s |
+| dome | 123k | 6.19 s | 3.73 s | 2.77 s | 12.75 s |
+| columns | 1201k | 161.90 s | 32.22 s | 16.32 s | 213.39 s |
 
 Columns are the slowest: the face of one flow runs 60 to 80 m along its valley side, so it has the most rock and talus
 to mesh.

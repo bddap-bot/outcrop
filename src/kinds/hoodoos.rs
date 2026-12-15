@@ -51,7 +51,7 @@ struct Habit {
 const WALL: Habit =
     Habit { stretch: (0.6, 1.5), girth: (0.8, 1.0), capped: (0.8, 1.0), bare: 0.25, notch: (0.05, 0.45), deep: true, slit: (0.05, 0.25) };
 const CROWN: Habit =
-    Habit { stretch: (0.95, 1.1), girth: (1.05, 1.2), capped: (0.96, 1.0), bare: 0.1, notch: (0.3, 0.58), deep: false, slit: (0.15, 0.3) };
+    Habit { stretch: (0.95, 1.1), girth: (1.05, 1.2), capped: (0.96, 1.0), bare: 0.25, notch: (0.3, 0.58), deep: false, slit: (0.15, 0.3) };
 
 // Bed relief and taper make the field change faster with height than distance does; this brings it back under.
 const SLOPE: f32 = 0.35;
@@ -148,7 +148,7 @@ impl Fin {
                 // the wall stands as separate posts. A cut takes less than half of either spire beside it.
                 let deep = posts == Some(i) || habit.deep && r.f() < 0.15 + 0.4 * end.powi(4);
                 let (floor, half_width) = if deep {
-                    (height * r.range(0.3, 0.4), narrow * r.range(0.3, 0.45))
+                    (height * r.range(0.2, 0.3), narrow * r.range(0.3, 0.45))
                 } else {
                     let notch = r.range(habit.notch.0, habit.notch.1);
                     ((low * (1.0 - notch)).max(0.3 * height), narrow * r.range(habit.slit.0, habit.slit.1))
@@ -310,7 +310,7 @@ impl Body for Hoodoos {
             })
             .fold(0.0, f32::max);
         let pale = c.lerp(self.cap_color, 0.45) * (0.92 + 0.12 * perlin(p * 1.1, self.nseed ^ 19));
-        Surface { color: c.lerp(pale, cap), lamination: 0.7 - 0.4 * cap, grain: 0.75, cracks: 0.1 + 0.3 * cap, fresh: 0.0 }
+        Surface { color: c.lerp(pale, cap), lamination: 0.4 - 0.2 * cap, grain: 0.75, cracks: 0.1 + 0.3 * cap, fresh: 0.0 }
     }
 
     fn coats(&self) -> Coats {
@@ -356,7 +356,7 @@ mod tests {
             for fin in h.fins.iter().filter(|f| f.spires.len() > 1) {
                 let floor = fin.slots.iter().map(|s| s.floor).fold(f32::INFINITY, f32::min);
                 let (first, last) = (fin.spires[0].along, fin.spires[fin.spires.len() - 1].along);
-                assert!(floor >= 0.3 * fin.height, "seed {seed}: a slot reaches down to {floor} m");
+                assert!(floor >= 0.2 * fin.height, "seed {seed}: a slot reaches down to {floor} m");
                 for i in 0..=200 {
                     let along = first + (last - first) * i as f32 / 200.0;
                     let q = fin.world(along);
@@ -370,8 +370,9 @@ mod tests {
         }
     }
 
-    /// Every fin of more than one spire, but a crown's, has a slot cut down to under two fifths of its height; every such
-    /// slot is open across the whole fin from just above its floor, and every spire beside it stands whole on its axis.
+    /// Every fin of more than one spire, but a crown's, has a slot cut down to three tenths of its height or lower; every
+    /// such slot is open across the whole fin from just above its floor, and every spire beside it stands whole on its
+    /// axis.
     #[test]
     fn a_slot_cuts_nearly_to_the_talus_and_leaves_its_posts_standing() {
         for seed in 0..24 {
@@ -386,8 +387,8 @@ mod tests {
                 if fin.spires.len() == 1 || matches!(by_seed(seed, &FORMS), Form::Crown) {
                     continue;
                 }
-                let deep: Vec<&Slot> = fin.slots.iter().filter(|s| s.floor <= 0.4 * fin.height).collect();
-                assert!(!deep.is_empty(), "seed {seed}: no slot reaches down to {:.2} m", 0.4 * fin.height);
+                let deep: Vec<&Slot> = fin.slots.iter().filter(|s| s.floor <= 0.3 * fin.height).collect();
+                assert!(!deep.is_empty(), "seed {seed}: no slot reaches down to {:.2} m", 0.3 * fin.height);
                 for s in deep {
                     for j in 0..=26 {
                         let along = s.along + s.half_width * 0.7 * ((j % 3) as f32 - 1.0);
