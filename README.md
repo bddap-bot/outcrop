@@ -352,19 +352,19 @@ to include.
 ## Speed
 
 Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the faster of two runs on 16 threads of
-a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 50 to 66 through the runs), so an
+a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 155 to 197 through the runs), so an
 idle machine is faster than this. For every kind but karst, which stands in its own bedrock, most of the triangles are the talus:
 
 | kind | triangles | field | meshing | shading | total |
 |---|---|---|---|---|---|
-| butte | 72k | 1.44 s | 0.82 s | 1.00 s | 3.36 s |
-| cuesta | 83k | 2.56 s | 0.87 s | 1.06 s | 4.72 s |
-| tor | 34k | 0.86 s | 0.55 s | 0.47 s | 1.99 s |
-| arch | 87k | 0.81 s | 0.63 s | 0.58 s | 2.07 s |
-| hoodoos | 74k | 1.13 s | 0.68 s | 0.52 s | 2.36 s |
-| karst | 49k | 0.61 s | 0.32 s | 0.15 s | 1.09 s |
-| dome | 123k | 3.64 s | 1.35 s | 1.65 s | 6.68 s |
-| columns | 1201k | 183.49 s | 31.02 s | 19.45 s | 235.97 s |
+| butte | 72k | 4.21 s | 1.66 s | 1.30 s | 7.32 s |
+| cuesta | 83k | 5.41 s | 2.43 s | 3.70 s | 11.81 s |
+| tor | 34k | 2.08 s | 1.34 s | 0.76 s | 4.37 s |
+| arch | 87k | 1.82 s | 1.27 s | 0.90 s | 4.06 s |
+| hoodoos | 105k | 5.42 s | 2.50 s | 1.64 s | 9.62 s |
+| karst | 49k | 2.06 s | 0.54 s | 0.29 s | 2.90 s |
+| dome | 123k | 9.93 s | 3.87 s | 4.29 s | 18.15 s |
+| columns | 1201k | 251.96 s | 70.83 s | 36.76 s | 364.01 s |
 
 Columns are the slowest: the face of one flow runs 60 to 80 m along its valley side, so it has the most rock and talus
 to mesh.
