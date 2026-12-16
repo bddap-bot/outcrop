@@ -1,6 +1,6 @@
 # The rock math
 
-How each kind of rock is built, term by term, as the code at commit `c27062f` has it. It assumes you know signed
+How each kind of rock is built, term by term, as the code has it. It assumes you know signed
 distance fields, smooth blends and noise; the one paragraph of background is the notation below. Every slice and
 build-up here is drawn from this repository by [`math/render.sh`](math/render.sh).
 
@@ -92,7 +92,11 @@ block's own cell (found by sampling the cell on a 12×9×9 grid and bisecting ou
 \text{inset} = 0.12 + (\delta - 0.12)\,u, \qquad \delta = \min\!\big(\delta_{\text{kind}}, \tfrac{\text{bed}}{3}\big), \quad u \sim \text{hash}
 ```
 
-with $\delta_{\text{kind}}$ 0.25 m (butte), 0.3 m (cuesta). What is removed is the union over the block and
+with $\delta_{\text{kind}}$ 0.25 m (butte), 0.3 m (cuesta). A block whose sampled rock spans less than 0.5 m along
+its face's normal or either joint's, or that no sample finds, is a sliver left between a joint and the face or a flag of
+a thin bed: cut back, it would leave a plate beside the cut block behind it or a skin on the bed below, so it falls
+whole, with what it held up of the bed above ($\text{removed}_c = \text{outside}_c$), and its joints and partings
+are the face. What is removed is the union over the block and
 the neighbours within reach (eight, or 24 where joints are close) of "this cell, beyond its plane":
 
 ```math
@@ -281,7 +285,7 @@ field from steepening. The escarpment is the box's other side, where the soft be
 
 Its joints are spread: in each bed the $k$-th joint of a set lies at $k + 0.4\,(\mathrm{hash}(k) - 0.5)$ along the
 even coordinate, so blocks run 0.6 to 1.4 spacings wide, and distances to joints are measured in the even coordinate,
-which does not jump where it crosses one. Half the blocks take a short fracture beside a joint: a plane at 20–80% of
+which does not jump where it crosses one. Half the blocks take a short fracture beside a joint: a plane at 35–65% of
 the block across the set, running in from one edge 30–70% of the way across the other set and down from one parting
 35–75% of the bed, and shallowing to nothing over its last 0.8 m. Seven draws in ten ask a block to chip the edge where its face
 meets a joint or a parting not parallel to the face (the planes' nominal directions decide, so a block chips the same
@@ -459,7 +463,7 @@ and the rock is $\min_k \text{shell}_k$ over the few sheets whose edges are near
 the second is its broken edge, carried inward along the normal so it stands across the sheet, and leaning back by
 $\arctan 0.5 = 27°$, because a square edge leaves a crease at its foot that meshes as a row of teeth.
 
-At the structure stage a thicker outer sheet lies on the crown and shoulders, broken into slabs. Cross joints are the
+At the structure stage a thicker outer sheet lies on the crown, broken into slabs. Cross joints are the
 walls of the Voronoi cells of $s/1.7$ in the dome's turned frame, so slabs run about 1.7 m across; with $a$ the cell of
 $s$ and $j$ the distance in metres in from its nearest wall, slab $a$ of thickness $T_a$ over the sheeted rock $d$ is
 
@@ -474,8 +478,8 @@ cell keeps its slab when $S(h_0 - 0.15, h_0 + 0.25, u)\,S(0.7, 0.92, n_y)(1 + 0.
 with $x$ its cell's centre, $u$ that centre's height as a share of the dome's, $n_y$ the upward part of the mass's
 normal there and $h_0 = U(0.62, 0.78)$: the sheet holds on the crown and where the dome is gentle, thins in patches
 down the shoulders and ends whole slabs at a time. A kept slab is $T_a = T(0.6 + 0.8\,\mathrm{hash})$
-thick, $T = U(0.22, 0.38)$ m, so neighbours stand at different heights. Four to nine slabs have slid off: rounded
-boxes 0.6–1.6 × 0.6–1.4 m and 70–120% of $T$ thick, lying on the face bared below at heights $u = 0.35$ to $h_0 - 0.05$,
+thick, $T = U(0.22, 0.38)$ m, so neighbours stand at different heights. A few slid slabs lie lower down: rounded
+boxes 0.6–1.6 × 0.6–1.4 m and 70–120% of $T$ thick on the face bared below at heights $u = 0.35$ to $h_0 - 0.05$,
 turned at random about its normal and tipped 0.02–0.1 rad. Then one to three
 vertical joints groove it ($+0.22\,S(0.9, 0, |\text{distance to plane}|)$), weathering pits pock its upper half
 ($+0.16$ near Worley points above 55% of its height), and the whole is multiplied by 0.4 to keep it under distance. A

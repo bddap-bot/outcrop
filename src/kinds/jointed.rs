@@ -26,9 +26,10 @@ enum Form {
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy)]
-struct Face {
-    normal: Vec3,
-    touch: Option<Vec3>,
+enum Face {
+    Held,
+    Fallen,
+    Cut { normal: Vec3, at: Vec3 },
 }
 
 type Faces = HashMap<[i32; 3], Face>;
@@ -95,6 +96,10 @@ const DEEP: f32 = 1.2;
 // A block with no rock this near the surface is not broken out: its cut would only reach the surface through the rock
 // of its neighbours, leaving thin rock there.
 const SKIN: f32 = 0.4;
+// A block thinner than this along its face's normal or either joint's is a sliver left between a joint and the face, or a
+// flag of a thin bed: cut back, it would leave a plate beside the cut block behind it or a skin on the bed below, so it
+// falls whole.
+const BLOCK_LEAST: f32 = 0.5;
 const SEAM: f32 = 0.04;
 // A cut under rock it leaves standing opens a gap as deep as itself, which the default grid holds only from two cells.
 const CUT_LEAST: f32 = 0.12;
@@ -322,15 +327,25 @@ impl Jointed {
                 (v < 0.0 && mine(p)).then_some((p, v))
             })
             .collect();
+        if rock.is_empty() {
+            return Face::Fallen;
+        }
         if rock.iter().all(|r| r.1 <= -SKIN) {
-            return Face { normal: Vec3::Y, touch: None };
+            return Face::Held;
         }
         let g = gradient(|q| self.stratified(q, stage), c, 0.15).try_normalize().unwrap_or(Vec3::Y);
         let jitter =
             Vec3::new(unit(hash(ids[0], ids[1], ids[2], 1)), unit(hash(ids[0], ids[1], ids[2], 2)), unit(hash(ids[0], ids[1], ids[2], 3))) - 0.5;
         let g = (g + jitter * 0.15).normalize();
-        let best = rock.iter().map(|r| r.0).max_by(|a, b| (*a - c).dot(g).total_cmp(&(*b - c).dot(g)));
-        let touch = best.map(|inside| {
+        let extent = |dir: Vec3| {
+            let along = rock.iter().map(|r| r.0.dot(dir));
+            along.clone().fold(f32::MIN, f32::max) - along.fold(f32::MAX, f32::min)
+        };
+        if [g, self.joints[0].normal, self.joints[1].normal].into_iter().any(|dir| extent(dir) < BLOCK_LEAST) {
+            return Face::Fallen;
+        }
+        let inside = rock.iter().map(|r| r.0).max_by(|a, b| (*a - c).dot(g).total_cmp(&(*b - c).dot(g))).expect("the block has rock");
+        let at = {
             let (mut a, mut b) = (0.0, 0.0);
             while self.stratified(inside + g * b, stage) < 0.0 {
                 a = b;
@@ -345,8 +360,8 @@ impl Jointed {
                 }
             }
             inside + g * b
-        });
-        Face { normal: g, touch }
+        };
+        Face::Cut { normal: g, at }
     }
 
     // The rock before it cracks, and its bed, asking for the cuts of blocks and beds out to `ask` metres off.
@@ -388,8 +403,14 @@ impl Jointed {
                     }
                     let ids = [l as i32, cell[0], cell[1]];
                     let h = hash(ids[0], ids[1], ids[2], self.nseed ^ 0xb10c);
-                    let Face { normal, touch: Some(at) } = self.block_face(ids, stage) else {
-                        continue;
+                    let (normal, at) = match self.block_face(ids, stage) {
+                        Face::Held => continue,
+                        // What it held up of the bed above falls with it, as an undercut cliff retreats.
+                        Face::Fallen => {
+                            removed = removed.min(outside);
+                            continue;
+                        }
+                        Face::Cut { normal, at } => (normal, at),
                     };
                     let inset = CUT_LEAST + (depth - CUT_LEAST).max(0.0) * unit(h);
                     let beyond = (p - at).dot(normal) + inset;
@@ -494,7 +515,7 @@ impl Jointed {
                         continue;
                     }
                     let (a, b) = (self.joint_at(k, l, j), self.joint_at(k + 1, l, j));
-                    let plane = a + (b - a) * (0.2 + 0.6 * roll(0x5c1));
+                    let plane = a + (b - a) * (0.35 + 0.3 * roll(0x5c1));
                     let (lo, hi) = (self.joint_at(m, l, 1 - j), self.joint_at(m + 1, l, 1 - j));
                     let reach_across = (hi - lo) * (0.3 + 0.4 * roll(0x5c2));
                     let edge = if roll(0x5c3) < 0.5 { (v - lo).min(lo + reach_across - v) } else { (hi - v).min(v - hi + reach_across) };

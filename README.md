@@ -118,10 +118,10 @@ Granite that swelled as the rock above it wore away and shed curved sheets paral
 A dome is wider than it is tall, and its skin is sixteen sheets, each 10 to 15 cm thick. How many have come off
 follows broad lobes, fewer on the crown than down the flanks, so an outer sheet mostly ends upslope of the one beneath
 it, its broken edge facing down the slope like a slate's; where each sheet ends wanders on its own, so they break into
-separate pieces whose edges step in low arcs over the dome. On the crown and shoulders lies a thicker outer sheet,
+separate pieces whose edges step in low arcs over the dome. Along the crest lies a thicker outer sheet,
 broken by cross joints into slabs about 1.7 m across and 13 to 53 cm thick, each its own thickness; the joints
 between them stand open, and where the sheet has gone whole slabs are missing, so its edge steps
-along the joints. A few slabs have slid off it and lie a little askew on the bare face below. Left to right: a
+along the joints. Left to right: a
 whaleback, a round bornhardt and a narrower rounded knob.
 
 ![whaleback, bornhardt and knob](docs/dome.jpg)
@@ -266,7 +266,10 @@ crossings instead. At a 15 cm cell the break makes meshing 1.2 to 2.4 times slow
 tor are the worst).
 
 In butte and cuesta, each block's face is cut only inside the block's own cell between its joints, so the step between two blocks
-lies on the joint instead of wherever the grid happened to sample it. Joints run square to the bedding, and a joint cracks
+lies on the joint instead of wherever the grid happened to sample it. A block whose rock is less than 50 cm thick across its
+face or either joint, a sliver left between a joint and the face or a flag of a thin bed, falls whole with what it
+held up of the bed above, so the face steps back to the joint instead of leaving a plate standing proud of the cut
+block behind it. Joints run square to the bedding, and a joint cracks
 open only where its plane meets the surface at more than 60°, so no crack runs along beneath a face and cuts a block
 loose to hover over the gap. Its floor is square to its walls. Partings
 do not crack: a soft bed's recess shows them. Where rock broke, the
@@ -280,6 +283,11 @@ across its sheet rather than as a wedge thinner than a cell. The edge leans 27°
 edge leaves a crease at its foot that meshes as a row of teeth.
 A straight-flanked karst blade stands at its full height for 0.1 m either side of its line, and its flanks fall more
 steeply to keep its footprint, so its crest is not a knife edge the break above would take off.
+
+![a butte's cap rim and a cuesta's upper edge from below, beside a real overhang](docs/lips.jpg)
+
+From standing height: butte seed 1 under its cap rim, cuesta seed 2 at its upper edge, and a sandstone overhang
+(`docs/lip-photo.jpg`, credited in [`docs/CREDITS.md`](docs/CREDITS.md)).
 
 The field of butte, cuesta and tor is built not to jump, since a jump shows as a serrated wall or crack floor wherever
 the grid happened to sample it. Each bed's cut ends at the top of the bed above it, and every bed near a point is
@@ -390,8 +398,8 @@ bedrock, most of the triangles are the talus:
 
 | kind | triangles | field | meshing | shading | total |
 |---|---|---|---|---|---|
-| butte | 98k | 2.83 s | 1.57 s | 0.55 s | 5.24 s |
-| cuesta | 83k | 2.71 s | 1.25 s | 0.61 s | 4.75 s |
+| butte | unmeasured | | | | |
+| cuesta | unmeasured | | | | |
 | tor | 67k | 0.27 s | 0.24 s | 0.08 s | 0.62 s |
 | arch | 87k | 0.40 s | 0.32 s | 0.10 s | 0.85 s |
 | hoodoos | 68k | 0.45 s | 0.28 s | 0.09 s | 0.82 s |

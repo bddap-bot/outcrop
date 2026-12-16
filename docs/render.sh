@@ -56,6 +56,10 @@ shot talus-tor --kind tor --seed 1
 magick "$tmp/talus-butte.png" butte-photo.jpg +append -resize 2400x -quality 88 butte.jpg
 magick \( "$tmp/talus-butte.png" butte-photo.jpg +append \) \( "$tmp/talus-tor.png" tor-ground-photo.jpg +append \) -append -resize 2400x -quality 88 talus.jpg
 
+shot lip-butte --kind butte --seed 1 --eye 7.04,3.8,1.27 --look -0.25,8.0,4.72
+shot lip-cuesta --kind cuesta --seed 2 --eye 5.5,3.2,5.5 --look 0,4.3,1.0
+magick "$tmp/lip-butte.png" "$tmp/lip-cuesta.png" lip-photo.jpg +append -resize 2400x -quality 88 lips.jpg
+
 close=(--kind butte --seed 3 --eye 3.77,6.4,2.64 --look 1.88,6.2,1.32 --sun-az -60 --sun-el 32)
 shot detail-off "${close[@]}" --detail 0
 shot detail-on "${close[@]}" --detail 1
