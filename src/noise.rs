@@ -77,6 +77,8 @@ pub struct Cell {
     pub id: [i32; 2],
     pub site: Vec2,
     pub edge: f32,
+    /// Distance to the second nearest bisector, which bounds the cell's side next to `edge` near a corner.
+    pub edge2: f32,
     pub neighbour: [i32; 2],
     pub neighbour_site: Vec2,
 }
@@ -103,7 +105,7 @@ pub fn voronoi(p: Vec2, jitter: f32, seed: u32) -> Cell {
         }
     }
     let (id, a, _) = best;
-    let mut edge = f32::MAX;
+    let (mut edge, mut edge2) = (f32::MAX, f32::MAX);
     let mut neighbour = (id, a);
     for j in id[1] - 2..=id[1] + 2 {
         for i in id[0] - 2..=id[0] + 2 {
@@ -113,12 +115,15 @@ pub fn voronoi(p: Vec2, jitter: f32, seed: u32) -> Cell {
             let b = site(i, j, jitter, seed);
             let e = ((a + b) * 0.5 - p).dot((b - a).normalize());
             if e < edge {
+                edge2 = edge;
                 edge = e;
                 neighbour = ([i, j], b);
+            } else if e < edge2 {
+                edge2 = e;
             }
         }
     }
-    Cell { id, site: a, edge, neighbour: neighbour.0, neighbour_site: neighbour.1 }
+    Cell { id, site: a, edge, edge2, neighbour: neighbour.0, neighbour_site: neighbour.1 }
 }
 
 pub struct Cell3 {

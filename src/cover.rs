@@ -1,6 +1,6 @@
 use crate::noise::{fbm, perlin};
 use crate::shape::{smoothstep, Rng};
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 
 /// What weathering and life leave on bare rock, each placed by slope and exposure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,12 +93,18 @@ pub(crate) struct Exposure {
     pub shelter: f32,
     /// How far up the face, in metres, its lip lies: where water running off the rock above starts down it.
     pub lip: f32,
+    /// The face's normal over about a metre, which the fall line follows without the grain's jitter.
+    pub broad: Vec3,
 }
 
 pub(crate) struct Cover {
     coats: Coats,
     veins: Vec<Vein>,
     seed: u32,
+    /// Height of the rock's top above the ground.
+    top: f32,
+    /// Sets how far apart streaks lie around a curved face.
+    radius: f32,
     pub layers: Layers,
 }
 
@@ -120,13 +126,13 @@ impl Cover {
                 }
             })
             .collect();
-        Cover { coats, veins, seed, layers: Layers::ALL }
+        Cover { coats, veins, seed, top: hi.y, radius: 0.3 * (hi.x - lo.x).max(hi.z - lo.z), layers: Layers::ALL }
     }
 
     /// Gives the rock its weathered rind or fresh break, darkens it along streaks, and gives the per-pixel layers'
     /// values for `Vertex::cover`: dust, lichen and moss cover where theirs is above 0, a vein where its value lies
     /// within ±1. A `loose` piece has lain in the open since it fell and shows no scars.
-    pub fn apply(&self, color: Vec3, fresh: f32, loose: bool, p: Vec3, n: Vec3, e: &Exposure) -> (Vec3, [f32; 4]) {
+    pub fn apply(&self, color: Vec3, fresh: f32, loose: bool, p: Vec3, n: Vec3, e: &Exposure) -> (Vec3, f32, [f32; 4]) {
         let c = &self.coats;
         let s = self.seed;
         let open = smoothstep(0.15, 1.0, e.sky);
@@ -134,23 +140,21 @@ impl Cover {
         let ledge = smoothstep(0.55, 0.9, n.y);
         let steep = smoothstep(0.75, 0.35, n.y);
         let low = smoothstep(1.6, 0.0, p.y);
-        // Rock under an overhang, out of the rain, keeps shedding grains and flakes and never builds a rind.
+        // Rock under an overhang, out of the rain, keeps shedding grains and flakes and never builds a rind; on open
+        // steep faces the rind flakes off in scars a hand to an arm across.
         let spalls = if loose { 0.0 } else { c.spalls };
-        let fresh = fresh.max(spalls * steep * smoothstep(0.35, 0.55, e.shelter).max(if self.spalled(p) { 1.0 } else { 0.0 }));
+        let scarred = smoothstep(0.35, 0.55, e.shelter).max(if self.spalled(p) { 1.0 } else { 0.0 });
+        let fresh = fresh.max(spalls * steep * scarred);
         let old = 1.0 - fresh;
         // Long exposure leaves a rind darker than the rock it coats, tinted by what stains it; a fresh break shows the
         // rock's own colour.
         let tint = (c.stain / (c.stain.element_sum() / 3.0)).powf(0.25);
-        let mut color = (color * tint * 0.95).lerp(color * 1.35f32.min(1.0 / color.max_element()), fresh);
+        let mut color = (color * tint * 0.85).lerp(color * 1.25f32.min(1.0 / color.max_element()), fresh);
         if self.layers.has(Layer::Streaks) {
-            // A streak runs straight down the fall line from the lip that feeds it, with sharp sides, and fades out at
-            // a length of its own.
-            let across = perlin(Vec3::new(p.x * 6.0, 0.0, p.z * 6.0), s ^ 31) + 0.3 * perlin(Vec3::new(p.x * 17.0, 0.0, p.z * 17.0), s ^ 37);
-            let stripe = smoothstep(0.1, 0.16, across);
-            let length = 1.0 + 5.0 * (0.5 + 0.5 * perlin(Vec3::new(p.x * 2.0, 7.0, p.z * 2.0), s ^ 41));
-            let fed = smoothstep(length, 0.3 * length, e.lip);
-            let w = steep * rained * old * smoothstep(0.1, 0.8, p.y) * stripe * fed;
-            color = color.lerp(c.stain, (0.85 * c.streaks * w).min(0.8));
+            // Water runs off any face steeper than a few tens of degrees, a dome's flanks included.
+            let sloped = smoothstep(0.93, 0.65, e.broad.y);
+            let w = sloped * rained * old * smoothstep(0.1, 0.8, p.y) * self.streak(p, e);
+            color = color.lerp(c.stain, (0.9 * c.streaks * w).min(0.7));
         }
         let off = -1.0;
         let dust = if self.layers.has(Layer::Dust) {
@@ -168,21 +172,43 @@ impl Cover {
             off
         };
         let moss = if self.layers.has(Layer::Moss) {
-            let damp = (1.0 - open) * (1.2 + 0.8 * low + 0.3 * ledge);
+            // A loose piece lies in the open and is turned by every fall; moss takes only in the shade of its foot.
+            let damp = (1.0 - open) * (1.2 + 0.8 * low + 0.3 * ledge) * if loose { 0.35 } else { 1.0 };
             let home = (0.4 + 0.6 * old) * damp * rained * smoothstep(-0.5, 0.0, n.y);
-            c.moss * home * (0.7 + 0.7 * perlin(p * 1.3, s ^ 53) + 0.3 * perlin(p * 4.1, s ^ 59)) - 0.45
+            c.moss * home * (0.6 + 0.6 * perlin(p * 1.3, s ^ 53) + 0.4 * perlin(p * 4.1, s ^ 59)) - 0.6
         } else {
             off
         };
         let vein = if self.layers.has(Layer::Veins) { self.vein(p) } else { NO_VEIN };
-        (color, [dust, lichen, moss, vein])
+        (color, fresh, [dust, lichen, moss, vein])
+    }
+
+    // How strongly a streak stains here, 0 to 1. A streak is fed from a lip or from high on the face, runs straight
+    // down the fall line, fades, and breaks off. Across the fall line it is told apart by the face's horizontal
+    // tangent and by which way the face looks: on a dome the first is constant along each fall line and the second
+    // turns around it, on a cliff the second is constant and the first slides along it, so either way a streak keeps
+    // its place across the fall line however far it runs.
+    fn streak(&self, p: Vec3, e: &Exposure) -> f32 {
+        let s = self.seed;
+        let facing = Vec2::new(e.broad.x, e.broad.z).try_normalize().unwrap_or(Vec2::X);
+        let along = facing.perp().dot(Vec2::new(p.x, p.z));
+        let q = Vec3::new(facing.x * self.radius, along, facing.y * self.radius);
+        let across = perlin(q * 1.6, s ^ 31) + 0.4 * perlin(q * 4.7, s ^ 37);
+        let stripe = smoothstep(0.06, 0.2, across + 0.15 * perlin(q * 0.4, s ^ 39));
+        let start = self.top * (0.6 + 0.4 * perlin(q * 0.5, s ^ 41));
+        let length = self.top * (0.45 + 0.4 * perlin(q * 0.7, s ^ 43).max(-0.9));
+        let high = smoothstep(start - length, start - 0.5 * length, p.y) * smoothstep(start + 0.5, start, p.y);
+        let run = 1.5 + 4.0 * (0.5 + 0.5 * perlin(q * 0.9, s ^ 47));
+        let lipped = smoothstep(run, 0.3 * run, e.lip);
+        let unbroken = smoothstep(-0.45, -0.15, perlin(Vec3::new(q.x * 1.6, p.y * 0.5, q.z * 1.6) + Vec3::Y * along, s ^ 49));
+        stripe * high.max(lipped) * unbroken
     }
 
     // Where the weathered rind has flaked off, leaving a scar of fresh rock. A threshold eased over a band would blur
     // the rim wherever the face runs along the noise's level sets, so the scar ends within a cell.
     fn spalled(&self, p: Vec3) -> bool {
-        let q = p + 0.4 * Vec3::new(perlin(p * 1.9, self.seed ^ 67), perlin(p * 1.9, self.seed ^ 71), perlin(p * 1.9, self.seed ^ 73));
-        fbm(q, 3, self.seed ^ 79) > 0.245
+        let q = 1.8 * p + 0.5 * Vec3::new(perlin(p * 2.5, self.seed ^ 67), perlin(p * 2.5, self.seed ^ 71), perlin(p * 2.5, self.seed ^ 73));
+        fbm(q, 3, self.seed ^ 79) > 0.3
     }
 
     // The nearest vein's signed distance in half-widths: linear across a triangle, so the shader can draw a vein

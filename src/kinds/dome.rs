@@ -251,7 +251,7 @@ impl Body for Dome {
             spalls: 0.3,
             lichen: 0.9,
             moss: 0.6,
-            streaks: 0.35,
+            streaks: 0.8,
             stain: WATER.lerp(self.stain * 0.5, 0.35),
             veins: 1.0,
             vein_width: (0.015, 0.06),

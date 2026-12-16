@@ -74,6 +74,8 @@ fn detail(p: vec3<f32>, geo: vec3<f32>, m: vec4<f32>, bed_normal: vec3<f32>, foo
     out.albedo = clamp(1.04 + mean * 42.0, 0.62, 1.25);
     out.albedo *= 1.0 + m.y * keep(31.0, footprint) * 0.22 * (vnoise1(wavy(m.x, p) * 31.0 + 40.0) - 0.5);
     out.albedo *= 1.0 + keep(60.0, footprint) * 0.18 * (vnoise(p * 60.0) - 0.5);
+    // Grains of different minerals, a millimetre or two across, keep a close face matte.
+    out.albedo *= 1.0 + keep(150.0, footprint) * 0.35 * m.z * (vnoise(p * 150.0) - 0.5);
     return out;
 }
 
@@ -114,16 +116,18 @@ fn coat(p: vec3<f32>, rock: vec3<f32>, c: vec4<f32>, fp: f32) -> Coat {
     a = mix(a, sand, 0.9 * dust);
 
     let hue = vnoise(p * 0.8 + 5.0);
-    var lichen = mix(linear(vec3<f32>(0.42, 0.45, 0.38)), linear(vec3<f32>(0.60, 0.60, 0.55)), smoothstep(0.35, 0.65, vnoise(p * 2.1 + 19.0)));
+    var lichen = mix(linear(vec3<f32>(0.42, 0.45, 0.38)), linear(vec3<f32>(0.52, 0.53, 0.48)), smoothstep(0.35, 0.65, vnoise(p * 2.1 + 19.0)));
     lichen = mix(lichen, linear(vec3<f32>(0.72, 0.46, 0.20)), smoothstep(0.8, 0.86, hue));
-    lichen = mix(lichen, linear(vec3<f32>(0.62, 0.64, 0.48)), smoothstep(0.82, 0.88, 1.0 - hue));
+    lichen = mix(lichen, linear(vec3<f32>(0.56, 0.57, 0.50)), smoothstep(0.82, 0.88, 1.0 - hue));
     // A crust's rim, where it is still growing, is paler than its centre.
     lichen *= mix(1.1, 0.85, smoothstep(0.0, 0.2, c.y + lace)) * (1.0 + 0.45 * keep(90.0, fp) * speck);
-    a = mix(a, lichen, 0.75 * above(c.y + lace));
+    a = mix(a, lichen, 0.55 * above(c.y + lace));
 
-    var moss = mix(linear(vec3<f32>(0.16, 0.19, 0.09)), linear(vec3<f32>(0.25, 0.27, 0.12)), vnoise(p * 3.0 + 29.0));
+    // Moss on rock is a thin dull felt, olive to grey-green, through which the rock still shows in places.
+    var moss = mix(linear(vec3<f32>(0.21, 0.22, 0.16)), linear(vec3<f32>(0.30, 0.31, 0.22)), vnoise(p * 3.0 + 29.0));
     moss *= 1.0 + 0.8 * keep(120.0, fp) * (vnoise(p * 120.0 + 13.0) - 0.5);
-    a = mix(a, moss, 0.85 * above(c.z + lace));
+    let felt = 0.55 + 0.3 * smoothstep(0.0, 0.25, c.z) + 0.15 * keep(45.0, fp) * (vnoise(p * 45.0 + 17.0) - 0.5);
+    a = mix(a, moss, felt * above(c.z + lace));
 
     var out: Coat;
     out.albedo = a;

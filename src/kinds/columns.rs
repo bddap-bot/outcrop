@@ -1,6 +1,6 @@
 use crate::cover::{Coats, WATER};
 use crate::noise::{fbm, hash, perlin, unit, voronoi, Cell};
-use crate::shape::{by_seed, grain, sink, smoothstep, xz, Rng, PERLIN_SLOPE};
+use crate::shape::{by_seed, grain, sink, smin, smoothstep, xz, Rng, PERLIN_SLOPE};
 use crate::talus::{Debris, Lump};
 use crate::{Body, Stage, Surface, FRONT};
 use glam::{Vec2, Vec3};
@@ -41,6 +41,8 @@ const PAVEMENT: f32 = 0.12;
 // How far below the lower of two neighbouring tops the crack between them closes.
 const CRACK_FLOOR: f32 = 0.14;
 const DRUM_INSET: f32 = 0.12;
+// The smooth minimum's reach at a column's edges, as shares of its width; an edge is set back a quarter of it.
+const WORN: (f32, f32) = (0.08, 0.45);
 // How deep a cross joint's notch is at the joint, and how fast it closes away from it.
 const NOTCH: f32 = 0.09;
 const NOTCH_SLOPE: f32 = 0.6;
@@ -380,6 +382,14 @@ impl Columns {
         (cell, spacing * (0.5 - (along - 0.5).abs()))
     }
 
+    // Weathering rounds a column's edges, some columns' more than others' and unevenly up each. A smooth minimum of the
+    // distances to the two nearest edges keeps the field a distance bound at the cells' 120° corners.
+    fn worn(&self, p: Vec3, c: &Column) -> f32 {
+        let h = hash(c.cell.id[0], c.cell.id[1], 37, self.nseed);
+        let r = self.width * (WORN.0 + (WORN.1 - WORN.0) * unit(h)) * (0.75 + 0.5 * perlin(p * 1.7, self.nseed ^ 79)).max(0.2);
+        smin(c.cell.edge * self.width, c.cell.edge2 * self.width, r)
+    }
+
     fn colonnade(&self, p: Vec3, stage: Stage, at: &Plan) -> f32 {
         let c = self.column(p, stage);
         let e = c.cell.edge * self.width;
@@ -389,7 +399,7 @@ impl Columns {
         let crown = CROWN * (unit(hash(c.cell.id[0], c.cell.id[1], 2, self.nseed)) - 0.4) * c.cell.edge / 0.5;
         // A cross joint is a shallow notch round the column, its lips chipped back.
         let notch = (NOTCH - NOTCH_SLOPE * c.joint).max(0.0);
-        let shaft = (GAP + c.inset + notch - e).max(p.y - tilted - crown);
+        let shaft = (GAP + c.inset + notch - self.worn(p, &c)).max(p.y - tilted - crown);
         // The crack closes below the lower top on both sides alike, untilted, and below any tilted rim. Beside an empty
         // cell it stays open to the ground.
         let floor = CRACK_FLOOR + JOINT_TILT * self.width * CELL_REACH;
@@ -513,8 +523,8 @@ impl Body for Columns {
         let id = c.cell.id;
         let mut color = self.base * (0.88 + 0.24 * unit(hash(id[0], id[1], 11, self.nseed)));
         color *= 0.9 + 0.2 * perlin(p * 0.9, self.nseed ^ 17);
-        color *= 0.6 + 0.4 * (c.cell.edge * self.width / (GAP * 3.0)).clamp(0.0, 1.0);
-        color *= 0.35 + 0.65 * smoothstep(0.0, CRACK, c.joint);
+        color *= 0.85 + 0.15 * (c.cell.edge * self.width / (GAP * 3.0)).clamp(0.0, 1.0);
+        color *= 0.7 + 0.3 * smoothstep(0.0, CRACK, c.joint);
         Surface { color, lamination: 0.0, grain: 0.6, cracks: 0.5, fresh: 0.0 }
     }
 

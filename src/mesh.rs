@@ -45,6 +45,8 @@ const LIP: [f32; 5] = [0.3, 0.8, 1.6, 2.8, 4.5];
 const LIP_FAR: f32 = 6.0;
 // Deep enough under the face that its grain and the recesses of its beds do not count as a lip.
 const LIP_DEPTH: f32 = 0.5;
+// Half the span the fall line is read over: wider than a granite block's lumps, narrower than a dome's curve.
+const BROAD: f32 = 1.0;
 
 /// The field as the mesher sampled and cleaned it, on its grid: exact near the surface, interpolated elsewhere.
 pub struct Sampled {
@@ -106,7 +108,8 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Sampled, Timi
                     }
                     below = (up, d);
                 }
-                f.surface(p, nrm, &Exposure { sky: ao, shelter: shelter / SHELTER.len() as f32, lip })
+                let broad = gradient(|q| sampled.at(q), p, BROAD).try_normalize().unwrap_or(nrm);
+                f.surface(p, nrm, &Exposure { sky: ao, shelter: shelter / SHELTER.len() as f32, lip, broad })
             } else {
                 (Surface { color: Vec3::splat(0.6), lamination: 0.0, grain: 0.0, cracks: 0.0, fresh: 0.0 }, [-1.0, -1.0, -1.0, NO_VEIN])
             };

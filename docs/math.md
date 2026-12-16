@@ -161,7 +161,7 @@ swell) gathers them toward a seeded direction $d$. Within the footprint a piece 
 rock's top, found on a 0.5 m grid by marching down the mass's field, is gentler than 37° and some rock within 0.45 of
 the formation's height across stands at least 0.15 of its height higher; it takes $t = 0$ and the top's slope. A block is a rounded box (radius 0.35 of its smallest half), a granite piece a flat slab (0.85), a basalt piece a
 hexagonal prism; each is tilted to the slope's normal, then sunk by a hashed share of its height, and takes the colour
-of a random point on the rock above the foot, darkened to 0.72–0.84 of it. The field asks only the 3×3 cells around $p$ and floors the answer at
+of a random point on the rock above the foot, darkened to about 0.61–0.83 of it. The field asks only the 3×3 cells around $p$ and floors the answer at
 the least distance any further piece could be, so it does not step as $p$ crosses a cell. The talus field is
 $\mathrm{smin}_{0.04}(\text{slab}, \text{pieces})$.
 
@@ -179,17 +179,25 @@ $\mathrm{smin}_{0.04}(\text{slab}, \text{pieces})$.
 What lies on the rock is colour, not shape, and is decided per vertex from the field: its normal $n$, its occlusion
 $\kappa$, its shelter (how much of three points 0.4, 1.2 and 2.5 m overhead is rock) and its lip (how far up the face,
 walking inside the rock, until it leaves). The rind darkens long-exposed rock toward the stain's hue,
-$c\,(\text{stain}/\overline{\text{stain}})^{1/4}\,0.95$; a fresh face (a spalled patch where $\mathrm{fbm}$ of a warped
-point passes 0.245, rock out of the rain, a newly bared dome sheet, a fallen block) shows the rock's own colour,
-brightened. Streaks are lerped toward the stain where a face is steep, rained on, old, inside a stripe of noise that
-reads only the horizontal position, $S(0.1, 0.16, N(6x, 6z) + 0.3N(17x,17z))$, so it runs straight down, and within its own random length of the lip. Dust, lichen and moss are
+$c\,(\text{stain}/\overline{\text{stain}})^{1/4}\,0.85$, and roughens it: the per-pixel grain is $1 + 0.8\,\text{old}$
+times the kind's. A fresh face (on a steep face, a spalled patch where $\mathrm{fbm}$ of a warped $3p$ passes 0.22, or
+rock out of the rain; a newly bared dome sheet; a fallen block) shows the rock's own colour, brightened by up to 1.25.
+Streaks are lerped toward the stain where the face, its normal $\bar n$ read over a metre, slopes more than about 23°
+($S(0.93, 0.65, \bar n_y)$), is rained on and old. Across the fall line a streak is placed by
+$q = (R\,\hat h_x,\ \hat h^\perp\!\cdot p_{xz},\ R\,\hat h_z)$, where $\hat h$ is the horizontal direction $\bar n$
+faces and $R$ half the rock's width: on a dome $\hat h^\perp\!\cdot p_{xz}$ is constant down each fall line and $\hat h$
+turns around the dome, on a cliff $\hat h$ is constant and $\hat h^\perp\!\cdot p_{xz}$ slides along it, so $q$ does not
+change down the fall line on either. The stripe is $S(0.06, 0.2, N(1.6q) + 0.4N(4.7q) + 0.15N(0.4q))$; it is fed
+either from its lip, within a length of 1.5–5.5 m set by $N(0.9q)$, or from high on the face, starting at
+$(0.6 + 0.4N(0.5q))$ of the rock's height and running down $(0.45 + 0.4N(0.7q))$ of it, and breaks where a noise of $q$
+and height falls low. Dust, lichen and moss are
 thresholds the shader draws per pixel; each is a habitat times a noise:
 
 ```math
 \begin{aligned}
 \text{dust} &= D\cdot\text{ledge}\,(0.45 + 0.9(1-\text{open}) + 0.3\,\text{low}) \cdots - 0.42\\
 \text{lichen} &= L\cdot\text{old}\cdot\text{open}\cdot S(-0.45, 0.35, n_y)\,S(0, 0.8, y)(1 - 0.7\,\text{shelter})\,(0.45 + 0.6N(0.45p)) + 0.35\,\text{crusts} - 0.6\\
-\text{moss} &= M\cdot(1-\text{open})(1.2 + 0.8\,\text{low} + 0.3\,\text{ledge})\cdot\text{rained} \cdots - 0.45
+\text{moss} &= M\cdot(1-\text{open})(1.2 + 0.8\,\text{low} + 0.3\,\text{ledge})\,(0.35\text{ on a fallen piece})\cdot\text{rained} \cdots - 0.6
 \end{aligned}
 ```
 
@@ -513,10 +521,13 @@ The lean $\vec\ell$ is 0.05–0.11, along the face and back into it (columns lea
 fallen). A column's shaft is
 
 ```math
-f_\text{col} = \max\big(0.04 + \iota + \nu - e\,\omega,\ \ y - T_\text{tilted} - \text{crown}\big)
+f_\text{col} = \max\big(0.04 + \iota + \nu - \tilde e,\ \ y - T_\text{tilted} - \text{crown}\big)
 ```
 
-The gap 0.04 m opens the cracks between columns. Cross joints fall at uneven heights, $(k + 0.45(2u_k - 1))\lambda -
+The gap 0.04 m opens the cracks between columns. $\tilde e = \mathrm{smin}_r(e\,\omega,\ e_2\,\omega)$ wears the
+edges round: $e_2$ is the distance to the second nearest edge, and $r = \omega\,(0.08 + 0.37u)(0.75 + 0.5N(1.7p))$, $u$
+hashed per column, so each edge is set back by up to $r/4$, some columns' barely and others' by a tenth of their width,
+unevenly up their length. Cross joints fall at uneven heights, $(k + 0.45(2u_k - 1))\lambda -
 o$ with $\lambda$ hashed per column between the drum spacings, each tilted up to 0.14 off level so no joint lines up
 with its neighbour's. $\nu = \max(0, 0.09 - 0.6\,d_\text{joint})$ notches each joint, and $\iota$ (up to 0.12 m) sets
 each drum back from the ones above and below. The top rises or sinks from the rim as a low pyramid on the cell (the

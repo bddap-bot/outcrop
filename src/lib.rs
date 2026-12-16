@@ -270,7 +270,7 @@ impl Formation {
             Some(Fallen::Fines(c)) => (s.color, s.fresh, s.lamination, s.grain, s.cracks) = (c, FINES, 0.0, 1.0, 0.0),
             None => {}
         }
-        let (color, mut cover) = self.cover.apply(s.color, s.fresh, matches!(fallen, Some(Fallen::Piece(_))), p, n, e);
+        let (color, fresh, mut cover) = self.cover.apply(s.color, s.fresh, matches!(fallen, Some(Fallen::Piece(_))), p, n, e);
         let mut dusted = shape::DUSTED;
         match fallen {
             Some(Fallen::Piece(_)) => {
@@ -283,6 +283,10 @@ impl Formation {
                 dusted = self.talus.as_ref().map_or(dusted, |t| t.dusted());
             }
             None => {}
+        }
+        // A rind is pitted and rough where a fresh break is clean; loose debris is neither.
+        if fallen.is_none() {
+            s.grain *= 1.0 + 0.8 * (1.0 - fresh);
         }
         s.color = shape::ground_tint(color, p, dusted);
         (s, cover)

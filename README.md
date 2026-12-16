@@ -189,8 +189,9 @@ The slope is fine debris of the cliff's colours that grades into the plain's san
 columns, whose grit is dark basalt, over its lowest tenth),
 studded with fallen pieces in three or four sizes, each half the one before. The biggest are about as big as the
 rock's own joint blocks where it has joints (a butte's or cuesta's spacing, a tor's blocks, a dome's slabs) and lie
-against the foot; further out there are fewer pieces and only the smaller ones. They lie in runs down the slope under
-the chutes that feed them, with drifts and bare stretches between, and more on one side of the rock than the other.
+against the foot; further out there are fewer pieces and only the smaller ones. Their numbers are seeded to gather in
+runs down the slope under the chutes that feed them and toward one side of the rock, though in the pictures the spread
+still reads fairly even.
 Pieces also lodge on the rock itself, on ledges and slopes gentler than 37° with rock rising above them, so a butte's
 skirt is strewn with blocks from its cap. Each piece settles into what it landed on, sunk to its own depth, takes the
 darkened colour of a point on the rock it fell from, without the pale patches where the cliff's weathered skin
@@ -212,8 +213,8 @@ by Christian David, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.
 Every render stands the formation in a landscape (`src/setting.rs`, `outcrop::setting`). The valley floor is level
 out past where the viewer stands, with low swells, then rises into hills of the formation's own country rock: soil holds
 on gentle ground, and slopes and high ground take the rock's colour, banded where the rock is bedded. Kilometres out,
-ridges close the view. Loose stones of the same rock, angular and of many sizes, lie about the floor, most near the
-foot, in the same runs and on the same side as the talus's pieces. Columns are
+ridges close the view. Loose stones of the same rock, of many sizes, lie about the floor, most near the
+foot and on the same side as the talus's pieces, shifted along its runs rather than in them. Columns are
 the edge of a larger flow, so their valley side runs on past them (see [columns](#columns)), and small stones lie
 thick on its rubble slopes.
 
@@ -337,15 +338,18 @@ Bare rock is only the start. Five layers lie on it, each placed by what the fiel
 it faces, how open it is to the sky (its ambient occlusion), whether rock overhangs it and keeps the rain off, how far
 below the lip that sheds water down it, and how high it stands. Under them, rock long exposed wears a rind, darker than
 the rock and tinted by what stains it, while a fresh face shows the rock's own colour: a scar where the rind flaked
-off a steep face, rock under an overhang that the rain never reaches, a dome's sheet bared when the one above it fell,
-a fallen block. A fresh face carries no lichen or streaks and less moss.
+off a steep face, a hand to an arm across, rock under an overhang that the rain never reaches, a dome's sheet bared
+when the one above it fell, a fallen block. The rind is rougher than a fresh break, and a fresh face carries no lichen
+or streaks and less moss.
 
 - Dust and sand lie on ledges, thickest in hollows and low down.
 - Lichen crusts open rock that faces the sky, less where an overhang keeps the rain off, in colonies of grey,
   pale green, sage and orange.
-- Moss grows in damp shade: low on the rock, in hollows and cracks, where the rain reaches.
-- Streaks start at the lip above a steep face and run straight down it with sharp sides, each fading out at a length
-  of its own: desert varnish on dry rock, grey water stains on wet.
+- Moss grows in damp shade: low on the rock, in hollows and cracks, where the rain reaches, as a thin dull olive
+  felt the rock shows through; fallen pieces, lying in the open, carry little.
+- Streaks start at a lip, or high on a face, and run down its fall line, fading and breaking off at lengths of
+  their own: desert varnish on dry rock, grey water stains on wet. A streak keeps its place across the fall line
+  however the face curves, so on a dome it runs the whole flank instead of breaking into dashes.
 - Veins of quartz or calcite are warped sheets through the rock that pinch out, so a vein runs on from one face of
   the rock to the next. Fallen blocks carry none.
 
