@@ -222,9 +222,9 @@ runs on past them (see [columns](#columns)), and small stones lie thick on its r
 
 The sun stands low by default, 16° up and off to one side of the viewer, so its light rakes the rock and models it.
 Sunlight crosses more air the lower the sun is and arrives warmer and dimmer for it. It casts shadows from two maps,
-one over the formation and one 3 km across over the land, filtered with a penumbra that widens with the distance
-from the blocker to the surface it shades. Shade is lit by the sky, blue and from above, and from below by the
-sunlit sand, warm on the undersides of overhangs; the ground near the formation sees less sky where the rock hides
+one over the formation and one 3 km across over the land, filtered with a penumbra meant to widen with the distance
+from the blocker to the surface it shades, but in the stills the shadows read as mostly hard-edged. Shade is lit by
+the sky, blue and from above, and from below by the sunlit sand; the ground near the formation sees less sky where the rock hides
 it, which darkens the sand at the foot. Haze thins with height and is blue against the land, so the near
 hills separate from the far ones and the far ones from the sky. `--sun-az` and `--sun-el` place the sun, `--fov`
 sets the lens, `--haze` the haze and `--cloud` how much of the sky is under cloud.
