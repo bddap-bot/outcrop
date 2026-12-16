@@ -57,8 +57,8 @@ into the softer beds.
 ### hoodoos
 
 Soft bedded rock left standing as a fin, then cut down through by widened joints into spires. Most slots between them
-are shallow notches over which the fin stays one wall. A few cut down nearly to the talus, and there the wall stands as
-separate posts. Rain runs straight down every face in rills, so the wall and the spires are fluted from top to foot by
+are shallow notches over which the fin stays one wall. A few cut down to between a fifth and three tenths of the fin's
+height, and there the wall stands as separate posts. Rain runs straight down every face in rills, so the wall and the spires are fluted from top to foot by
 vertical gullies; the beds' colours show only faintly under them. Spires differ in width, from squat to thin, and in
 height; where they stand free they bulge at the hard beds and narrow at the soft ones. A cap of harder stone shelters
 most spires; a spire that lost its cap has worn lower and to a point. Some seeds give two fins side by side, some a
@@ -89,6 +89,18 @@ Bedded rock cut into blocks by two families of joints. Left to right: a butte, f
 steep-sided; a cuesta, the same beds tilted; a tor, a stack of granite blocks.
 
 ![butte, cuesta and tor](docs/jointed.jpg)
+
+A butte is a cliff of hard cap rock standing on the softer beds below it, which have weathered back from under it into a
+broad sloping skirt. Down the skirt each soft bed lies at 26° to 36°, and each hard one stands as a short cliff at its lip
+over a slope of 40° to 50°, with a bench on it 0.4 to 1.5 m wide where the soft bed above has retreated, so the skirt
+steps out by metres from the cliff's foot to the ground. Clefts cut down through the cap along its joints and leave
+buttresses between them. Some buttes keep a spire standing free beside the cliff. Seeds give a broad cap, a mesa wider still, or a narrow tower. A bed's colour grades into its neighbours' across a
+contact that wanders, and the bed above stains the one below in streaks that fade downward; the beds of the cap are near
+one colour.
+
+![a butte beside a real one](docs/butte.jpg)
+
+Left, butte seed 1 from standing height. Right, the photograph credited under [Talus](#talus).
 
 ### dome
 
@@ -149,8 +161,9 @@ Pieces that end up touching nothing are removed: rock does not float.
 
 Rock that stands above a plain stands on what has fallen from it. Every kind but karst has a slope of debris banked
 against its foot, as part of its own field. Under butte, cuesta and columns it is talus at the angle of repose (32° to
-38°, and 36° to 40° for the columns' drums), banked 38% to 50% of the way up the rock under butte and cuesta, the share
-drawn from the seed; 30% to 42% under columns, whose cliff stands bare above it; and under hoodoos 18% to 28%. Tor, dome and
+38°, and 36° to 40° for the columns' drums), banked 38% to 50% of the way up the rock under a cuesta, the share
+drawn from the seed; 30% to 42% under columns, whose cliff stands bare above it; under hoodoos 18% to 28%; and under a
+butte, whose own soft beds are its slope, 7% to 12%, against the foot of the skirt. Tor, dome and
 arch stand in their own bedrock, so they rise from a low swell of weathered ground instead: 10% to 18% of their
 height, at 12° to 18°, with what broke off them strewn past it. The slope falls away from the rock by how far each point of the ground lies from the rock's
 outline, the outline being where the rock stands at any height the slope reaches. Its height rises and falls by up to
@@ -356,19 +369,19 @@ to include.
 ## Speed
 
 Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the faster of two runs on 16 threads of
-a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 64 to 72 through the runs), so an
+a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 95 to 138 through the runs), so an
 idle machine is faster than this. For every kind but karst, which stands in its own bedrock, most of the triangles are the talus:
 
 | kind | triangles | field | meshing | shading | total |
 |---|---|---|---|---|---|
-| butte | 72k | 3.09 s | 1.95 s | 2.45 s | 7.71 s |
-| cuesta | 83k | 4.48 s | 2.44 s | 3.21 s | 10.42 s |
-| tor | 34k | 1.74 s | 1.48 s | 1.48 s | 4.82 s |
-| arch | 87k | 2.27 s | 1.53 s | 0.80 s | 4.73 s |
-| hoodoos | 79k | 3.45 s | 1.32 s | 1.06 s | 5.90 s |
-| karst | 49k | 1.70 s | 1.17 s | 0.79 s | 3.69 s |
-| dome | 123k | 6.19 s | 3.73 s | 2.77 s | 12.75 s |
-| columns | 1201k | 161.90 s | 32.22 s | 16.32 s | 213.39 s |
+| butte | 98k | 15.15 s | 12.23 s | 7.74 s | 36.47 s |
+| cuesta | 83k | 5.54 s | 7.64 s | 4.40 s | 17.95 s |
+| tor | 34k | 2.28 s | 0.89 s | 1.28 s | 4.61 s |
+| arch | 87k | 1.38 s | 0.64 s | 0.41 s | 2.47 s |
+| hoodoos | 68k | 2.70 s | 2.01 s | 1.29 s | 6.02 s |
+| karst | 49k | 2.17 s | 2.44 s | 1.23 s | 5.92 s |
+| dome | 123k | 13.10 s | 5.77 s | 6.10 s | 25.08 s |
+| columns | 1201k | 227.53 s | 42.40 s | 29.85 s | 302.40 s |
 
 Columns are the slowest: the face of one flow runs 60 to 80 m along its valley side, so it has the most rock and talus
 to mesh.

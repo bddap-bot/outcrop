@@ -183,14 +183,36 @@ impl Strata {
         self.blended(b, |thickness| blend * thickness, |i| self.softness(i))
     }
 
+    /// Makes the beds above `b` one massive cap, hard and near one colour, over beds that lie flat.
     pub fn harden_above(&mut self, b: f32) {
-        for l in self.layers.iter_mut().filter(|l| l.bottom > b) {
+        self.fold_amp = 0.0;
+        let cap: Vec<&mut Layer> = self.layers.iter_mut().filter(|l| l.bottom > b).collect();
+        let mean = cap.iter().map(|l| l.color).sum::<Vec3>() / cap.len().max(1) as f32;
+        for l in cap {
             l.hardness = 1.0;
+            l.color = l.color.lerp(mean, 0.7);
         }
     }
 
-    pub fn banded(&self, p: Vec3, layer: usize) -> Vec3 {
-        self.layers[layer].color * self.mottle(p) * (1.0 - 0.05 * (self.coord(p) * 35.0).sin().abs())
+    /// A bed's colour, grading into its neighbours' across a contact that wanders, and stained below by the bed above,
+    /// whose colour washes down over it in streaks that fade with depth under the contact.
+    pub fn banded(&self, p: Vec3) -> Vec3 {
+        let b = self.coord(p) + 0.12 * perlin(p * 0.9, self.nseed ^ 61);
+        let (i, below, above) = self.layer_at(b);
+        let color = |k: usize| self.layers.get(k).map_or(self.layers[self.layers.len() - 1].color, |l| l.color);
+        let grade = 0.2 * (below + above);
+        let mut c = color(i);
+        if i > 0 && below < grade {
+            c = c.lerp(color(i - 1), 0.5 * smoothstep(grade, 0.0, below));
+        }
+        if above < grade {
+            c = c.lerp(color(i + 1), 0.5 * smoothstep(grade, 0.0, above));
+        }
+        let streak = smoothstep(0.1, 0.6, perlin(Vec3::new(p.x * 2.2, p.y * 0.12, p.z * 2.2), self.nseed ^ 63));
+        let run = 0.5 + 1.2 * unit_noise(perlin(p * 0.3, self.nseed ^ 67));
+        let stain = streak * (-above / run).exp();
+        c = c.lerp(color(i + 1) * 0.8, 0.55 * stain);
+        c * self.mottle(p) * (1.0 - 0.05 * (b * 35.0).sin().abs())
     }
 
     /// The beds' colours mixed: rock with no beds to show.
@@ -201,6 +223,10 @@ impl Strata {
     fn mottle(&self, p: Vec3) -> f32 {
         0.9 + 0.2 * perlin(p * 0.7, self.nseed ^ 17)
     }
+}
+
+fn unit_noise(n: f32) -> f32 {
+    (n * 0.5 + 0.5).clamp(0.0, 1.0)
 }
 
 pub const GROUND: Vec3 = Vec3::new(0.55, 0.47, 0.37);

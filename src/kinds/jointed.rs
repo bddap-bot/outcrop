@@ -1,9 +1,9 @@
 use crate::cover::{Coats, VARNISH, WATER};
 use crate::noise::{hash, perlin, ridged, unit};
-use crate::shape::{by_seed, gradient, grain, rounded_box, smin, smoothstep, warp, Rng, Strata};
+use crate::shape::{by_seed, gradient, grain, rect, rounded_box, smin, smoothstep, warp, xz, Rng, Strata};
 use crate::talus::{Debris, SWELL, TALUS};
 use crate::{Body, Kind, Stage, Surface};
-use glam::{Mat3, Vec3};
+use glam::{Mat2, Mat3, Vec2, Vec3};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -64,6 +64,8 @@ pub struct Jointed {
     faces: Mutex<HashMap<(u32, [i32; 3]), Face>>,
     nseed: u32,
     blobs: Vec<Blob>,
+    /// A butte's mass, in place of blobs.
+    outline: Option<Outline>,
     blob_k: f32,
     dip_cut: Option<f32>,
     warp_amp: f32,
@@ -108,6 +110,7 @@ impl Jointed {
         let turn = |r: &mut Rng| Mat3::from_rotation_y(r.range(0.0, std::f32::consts::PI));
         let form = by_seed(seed, &[Form::Plain, Form::Broad, Form::Tall]);
         let mut blobs = Vec::new();
+        let mut outline = None;
         let (tilt, blob_k, thickness, recess, facet_depth, spacing);
         match kind {
             Kind::Cuesta => {
@@ -174,44 +177,21 @@ impl Jointed {
                 (facet_depth, spacing) = (0.2, (1.2, 2.4));
             }
             _ => {
-                match form {
-                    Form::Plain => {
-                        for i in 0..1 + r.below(3) {
-                            let h = if i == 0 { r.range(3.0, 4.2) } else { r.range(1.8, 3.2) };
-                            let half = Vec3::new(r.range(1.8, 3.2), h, r.range(1.6, 2.8));
-                            let c = if i == 0 { Vec3::new(0.0, h - 0.6, 0.0) } else { Vec3::new(r.range(-2.5, 2.5), h - 0.6, r.range(-2.0, 2.0)) };
-                            blobs.push(Blob { center: c, half, rot: turn(r), radius: 0.0 });
-                        }
-                    }
-                    Form::Broad => {
-                        let h = r.range(2.0, 2.6);
-                        let half = Vec3::new(r.range(5.0, 6.2), h, r.range(3.2, 4.2));
-                        blobs.push(Blob { center: Vec3::new(0.0, h - 0.6, 0.0), half, rot: turn(r), radius: 0.0 });
-                    }
-                    Form::Tall => {
-                        let h = r.range(4.6, 5.6);
-                        let half = Vec3::new(r.range(1.4, 2.0), h, r.range(1.3, 1.8));
-                        blobs.push(Blob { center: Vec3::new(0.0, h - 0.6, 0.0), half, rot: turn(r), radius: 0.0 });
-                        let a = r.angle();
-                        let low = r.range(1.0, 1.8);
-                        let at = Vec3::new(a.cos(), 0.0, a.sin()) * r.range(3.0, 3.8);
-                        blobs.push(Blob {
-                            center: at + Vec3::Y * (low - 0.6),
-                            half: Vec3::new(r.range(1.0, 1.6), low, r.range(1.0, 1.4)),
-                            rot: turn(r),
-                            radius: 0.0,
-                        });
-                    }
-                }
-                tilt = r.range(0.0, 0.1);
-                (blob_k, thickness, recess) = (0.9, (0.3, 1.3), 0.4);
+                let (half, cliff, contact) = match form {
+                    Form::Plain => (Vec2::new(r.range(2.2, 3.4), r.range(1.6, 2.6)), r.range(4.0, 5.5), r.range(3.6, 5.0)),
+                    Form::Broad => (Vec2::new(r.range(4.5, 6.0), r.range(3.0, 4.0)), r.range(2.6, 3.6), r.range(2.8, 3.8)),
+                    Form::Tall => (Vec2::new(r.range(1.4, 2.0), r.range(1.2, 1.7)), r.range(5.0, 7.0), r.range(3.6, 5.0)),
+                };
+                outline = Some(Outline::new(r, half, contact, cliff, matches!(form, Form::Broad)));
+                tilt = r.range(0.0, 0.08);
+                (blob_k, thickness, recess) = (0.0, (0.3, 1.3), 0.4);
                 (facet_depth, spacing) = (0.25, (1.4, 3.0));
             }
         }
         let palette = by_seed(seed, if kind == Kind::Tor { &GRANITE } else { &BEDDED });
         let mut strata = Strata::new(r, nseed, tilt, thickness, palette);
-        if kind == Kind::Butte {
-            strata.harden_above(blobs[0].center.y + blobs[0].half.y - r.range(0.6, 1.2) - 0.8);
+        if let Some(o) = outline.as_mut() {
+            o.step_down(&mut strata, r);
         }
         // A cuesta's dip slope runs along its beds, through the middle of one: cut across the beds, or near a parting,
         // it would leave a plate of the bed thinner than a cell.
@@ -232,6 +212,7 @@ impl Jointed {
             faces: Mutex::default(),
             nseed,
             blobs,
+            outline,
             blob_k,
             dip_cut,
             warp_amp: r.range(0.25, 0.5),
@@ -253,7 +234,17 @@ impl Jointed {
                 Kind::Tor => {
                     Coats { dust: 0.45, spalls: 1.0, lichen: 1.4, moss: 0.9, streaks: 1.2, stain: WATER, veins: 1.0, vein_width: (0.01, 0.045) }
                 }
-                _ => Coats { dust: 1.0, spalls: 0.7, lichen: 0.45, moss: 0.25, streaks: 0.9, stain: VARNISH, veins: 0.35, vein_width: (0.006, 0.02) },
+                // A butte's skirt is all gentle slope, and dust as thick as on a cuesta's ledges frosts it white.
+                _ => Coats {
+                    dust: if kind == Kind::Butte { 0.35 } else { 1.0 },
+                    spalls: 0.7,
+                    lichen: 0.45,
+                    moss: 0.25,
+                    streaks: 0.9,
+                    stain: VARNISH,
+                    veins: 0.35,
+                    vein_width: (0.006, 0.02),
+                },
             },
             bedded: kind != Kind::Tor,
         }
@@ -261,6 +252,9 @@ impl Jointed {
 
     fn mass(&self, p: Vec3) -> f32 {
         let pw = p + warp(p, self.warp_freq, self.nseed) * self.warp_amp * 2.0;
+        if let Some(o) = &self.outline {
+            return o.field(xz(pw), p.dot(self.strata.normal));
+        }
         let mut d = f32::MAX;
         for b in &self.blobs {
             d = smin(d, rounded_box(b.rot.transpose() * (pw - b.center), b.half, b.radius), self.blob_k);
@@ -292,6 +286,10 @@ impl Jointed {
     fn beds_near(&self, bed: f32, slope: f32, reach: f32) -> std::ops::RangeInclusive<usize> {
         let at = |b: f32| self.strata.layer_at(b).0;
         at(bed - reach * slope).saturating_sub(1)..=at(bed + reach * slope)
+    }
+
+    fn mantled(&self, layer: usize) -> bool {
+        self.outline.is_some() && self.strata.softness(layer) > 0.5
     }
 
     fn stagger(&self, layer: usize, set: usize) -> f32 {
@@ -435,7 +433,8 @@ impl Jointed {
             };
             // A bed's cut ends at the top of the bed above, and every bed whose cut comes near is asked, so the field does
             // not depend on which bed p is in.
-            for l in self.beds_near(bed, bed_slope, ask) {
+            // A butte's soft beds lie under their own debris, with no blocks to show.
+            for l in self.beds_near(bed, bed_slope, ask).filter(|&l| !self.mantled(l)) {
                 face(l);
             }
             d = d.max(-DEEP);
@@ -484,7 +483,7 @@ impl Jointed {
         };
         let [bed_slope, j0, j1] = self.planes(p);
         let bed_slope = bed_slope.length().max(1e-3);
-        for l in self.beds_near(bed, bed_slope, ask) {
+        for l in self.beds_near(bed, bed_slope, ask).filter(|&l| !self.mantled(l)) {
             let (bottom, top) = self.strata.span(l);
             let inside = (bed - bottom).min(top - bed) / bed_slope;
             for (j, slope) in [(0, j0), (1, j1)] {
@@ -507,6 +506,154 @@ impl Jointed {
     }
 }
 
+// A butte's pillar of cap rock: a rounded rectangle in plan, turned, standing to its own top.
+struct Pillar {
+    at: Vec2,
+    half: Vec2,
+    turn: Mat2,
+    round: f32,
+    top: f32,
+}
+
+// A cleft cut down through the cap along a joint, leaving buttresses between.
+struct Slot {
+    at: Vec2,
+    half: Vec2,
+    turn: Mat2,
+}
+
+// Below this bed the steps run straight down, under the ground.
+const FLOOR: f32 = -2.0;
+
+/// A butte in profile: pillars of hard rock standing on beds that step out from the cliff's foot (the contact) down to
+/// the ground, each soft bed at its slope, each hard one as a short cliff, with a bench on a hard bed where the soft bed
+/// above it has retreated from its lip. The profile is a curve in the plane of the distance out from a pillar's plan
+/// and the bed coordinate, so its field is the distance to that curve.
+struct Outline {
+    pillars: Vec<Pillar>,
+    slots: Vec<Slot>,
+    /// (out, bed) from the contact down, out never shrinking and bed never rising.
+    steps: Vec<Vec2>,
+}
+
+impl Outline {
+    fn new(r: &mut Rng, half: Vec2, contact: f32, cliff: f32, broad: bool) -> Self {
+        let turn = Mat2::from_angle(r.angle());
+        let top = contact + cliff;
+        let mut pillars = vec![Pillar { at: Vec2::ZERO, half, turn, round: r.range(0.3, 0.7), top }];
+        // A side of the cap, its outward direction in plan, and a point `t` (-1 to 1) along it.
+        let side = |r: &mut Rng| {
+            let k = r.below(4);
+            let (out, along) = if k < 2 { (Vec2::X, Vec2::Y) } else { (Vec2::Y, Vec2::X) };
+            let sign = if k.is_multiple_of(2) { 1.0 } else { -1.0 };
+            let (depth, width) = if k < 2 { (half.x, half.y) } else { (half.y, half.x) };
+            let t = r.range(-0.8, 0.8);
+            (turn * (out * sign), turn * (out * sign * depth + along * t * width))
+        };
+        let slots = (0..if broad { 6 + r.below(5) } else { 3 + r.below(4) })
+            .map(|_| {
+                let (out, at) = side(r);
+                let half = Vec2::new(r.range(0.5, 1.8), r.range(0.16, 0.4));
+                Slot { at, half, turn: Mat2::from_cols(out, out.perp()) }
+            })
+            .collect();
+        if r.f() < if broad { 0.3 } else { 0.55 } {
+            let (out, edge) = side(r);
+            let spire = Vec2::new(r.range(0.45, 0.8), r.range(0.45, 0.8));
+            let at = edge + out * (r.range(0.5, 1.1) + spire.x);
+            pillars.push(Pillar { at, half: spire, turn: Mat2::from_cols(out, out.perp()), round: 0.3, top: top - cliff * r.range(0.1, 0.35) });
+        }
+        Outline { pillars, slots, steps: vec![Vec2::new(0.0, contact)] }
+    }
+
+    // The cliff's foot is the parting at or above where it was drawn: rock above it is cap.
+    fn step_down(&mut self, strata: &mut Strata, r: &mut Rng) {
+        let contact = strata.span(strata.layer_at(self.steps[0].y).0).1;
+        for p in &mut self.pillars {
+            p.top += contact - self.steps[0].y;
+        }
+        strata.harden_above(contact - 1e-3);
+        self.steps[0].y = contact;
+        let mut at = self.steps[0];
+        let mut i = strata.layer_at(at.y - 1e-3).0;
+        let mut soft_above = false;
+        while at.y > FLOOR {
+            let bottom = strata.span(i).0.max(FLOOR);
+            let soft = strata.softness(i) > 0.5;
+            if soft_above && !soft {
+                let bench = r.range(0.4, 1.5);
+                at += Vec2::new(bench, -(bench * r.range(0.1, 0.25)).min((at.y - bottom) * 0.5));
+                self.steps.push(at);
+            }
+            // A hard bed stands as a short cliff at its lip, and below that lies under its own debris, steeper than a
+            // soft bed's.
+            if !soft {
+                let lip = (at.y - bottom).min(r.range(0.25, 0.6));
+                at += Vec2::new(lip / r.range(70.0f32, 82.0).to_radians().tan(), -lip);
+                self.steps.push(at);
+            }
+            let slope: f32 = if soft { r.range(26.0, 36.0) } else { r.range(40.0, 50.0) };
+            at += Vec2::new((at.y - bottom) / slope.to_radians().tan(), bottom - at.y);
+            self.steps.push(at);
+            soft_above = soft;
+            i = i.saturating_sub(1);
+        }
+    }
+
+    fn extent(&self) -> (f32, f32) {
+        let out = self.steps.last().unwrap().x;
+        let reach = self.pillars.iter().map(|p| p.at.length() + p.half.length() + out).fold(0.0, f32::max);
+        (reach, self.pillars.iter().map(|p| p.top).fold(0.0, f32::max))
+    }
+
+    // How far out the beds reach at bed `b`.
+    fn out_at(&self, b: f32) -> f32 {
+        for w in self.steps.windows(2) {
+            if b >= w[0].y {
+                return w[0].x;
+            }
+            if b > w[1].y {
+                return w[0].x + (w[1].x - w[0].x) * (w[0].y - b) / (w[0].y - w[1].y);
+            }
+        }
+        self.steps.last().unwrap().x
+    }
+
+    // Signed distance in the profile's plane from (`h` out from a pillar's plan, bed `b`) to a pillar topped at `top`.
+    fn profile(&self, h: f32, b: f32, top: f32) -> f32 {
+        let q = Vec2::new(h, b);
+        let segment = |a: Vec2, c: Vec2| {
+            let ab = c - a;
+            let t = ((q - a).dot(ab) / ab.length_squared().max(1e-9)).clamp(0.0, 1.0);
+            q.distance(a + ab * t)
+        };
+        let corner = Vec2::new(0.0, top);
+        let mut d = if h <= 0.0 { (b - top).abs() } else { q.distance(corner) };
+        d = d.min(segment(corner, self.steps[0]));
+        for w in self.steps.windows(2) {
+            d = d.min(segment(w[0], w[1]));
+        }
+        let last = *self.steps.last().unwrap();
+        d = d.min(if b <= last.y { (h - last.x).abs() } else { q.distance(last) });
+        if b <= top && h <= self.out_at(b) {
+            -d
+        } else {
+            d
+        }
+    }
+
+    fn field(&self, q: Vec2, b: f32) -> f32 {
+        let cleft = self.slots.iter().map(|s| -rect(s.turn.transpose() * (q - s.at), s.half, 0.1)).fold(f32::MIN, f32::max);
+        self.pillars
+            .iter()
+            .map(|p| {
+                let h = rect(p.turn.transpose() * (q - p.at), p.half, p.round).max(cleft);
+                self.profile(h, b, p.top)
+            })
+            .fold(f32::MAX, f32::min)
+    }
+}
+
 // 0 where `g` is within acos(`cos`) of `axis` either way, rising to 1 where its component along `axis` is `width` below
 // `cos` × |g|. A short gradient (in a hollow, or between blocks, where the surface has no one direction) gates to
 // nothing: normalised, it would swing round within a centimetre and take whatever it gates with it.
@@ -526,7 +673,7 @@ impl Body for Jointed {
             return Surface { color: c, lamination: 0.0, grain: 0.7, cracks: 0.1, fresh: 0.0 };
         }
         let soft = self.strata.softness(cut.layer);
-        let c = self.strata.banded(p, cut.layer) * (0.65 + 0.35 * cut.crack);
+        let c = self.strata.banded(p) * (0.65 + 0.35 * cut.crack);
         Surface { color: c, lamination: 0.35 + 0.5 * soft, grain: 0.5 + 0.4 * soft, cracks: 0.6 - 0.3 * soft, fresh: 0.0 }
     }
 
@@ -539,13 +686,23 @@ impl Body for Jointed {
     }
 
     fn extent(&self) -> (f32, f32) {
+        if let Some(o) = &self.outline {
+            // The warp moves the surface by under a metre.
+            let (reach, top) = o.extent();
+            return (reach + 1.0, top + 1.0);
+        }
         let reach = self.blobs.iter().map(|b| (b.center * Vec3::new(1.0, 0.0, 1.0)).length() + b.half.length()).fold(0.0, f32::max);
         // The warp moves the surface by under a metre.
         (reach + 1.0, self.blobs.iter().map(|b| b.center.y + b.half.length()).fold(0.0, f32::max))
     }
 
     fn debris(&self) -> Option<Debris> {
-        Some(if self.bedded { TALUS } else { SWELL })
+        Some(match (&self.outline, self.bedded) {
+            // A butte's soft beds are its slope; what falls from the cliff banks only against their foot.
+            (Some(_), _) => Debris { height: (0.07, 0.12), scatter: 0.7, ..TALUS },
+            (None, true) => TALUS,
+            (None, false) => SWELL,
+        })
     }
 }
 

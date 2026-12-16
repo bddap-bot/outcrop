@@ -125,8 +125,7 @@ impl Body for Arch {
     }
 
     fn surface(&self, p: Vec3) -> Surface {
-        let (layer, _, _) = self.strata.layer_at(self.strata.coord(p));
-        Surface { color: self.strata.banded(p, layer), lamination: 0.9, grain: 0.35, cracks: 0.12, fresh: 0.0 }
+        Surface { color: self.strata.banded(p), lamination: 0.9, grain: 0.35, cracks: 0.12, fresh: 0.0 }
     }
 
     fn coats(&self) -> Coats {

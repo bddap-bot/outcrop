@@ -363,8 +363,7 @@ impl Body for Hoodoos {
     }
 
     fn surface(&self, p: Vec3) -> Surface {
-        let (layer, _, _) = self.strata.layer_at(self.strata.coord(p));
-        let c = self.strata.banded(p, layer).lerp(self.strata.plain(p), 0.5);
+        let c = self.strata.banded(p).lerp(self.strata.plain(p), 0.5);
         let cap = self
             .fins
             .iter()

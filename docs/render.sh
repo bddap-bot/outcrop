@@ -31,7 +31,7 @@ magick \( "$tmp/butte.png" "$tmp/cuesta.png" "$tmp/tor.png" +append \) -resize 2
 magick "$tmp"/dome[0-2].png +append -resize 2400x -quality 88 dome.jpg
 
 mkdir -p stills
-for ks in butte:4 cuesta:2 tor:0 columns:6 arch:6 hoodoos:4 karst:6 dome:0; do
+for ks in butte:1 cuesta:2 tor:0 columns:6 arch:6 hoodoos:4 karst:6 dome:0; do
   k=${ks%:*}
   v=0.06
   if [ "$k" = columns ]; then v=0.1; fi
@@ -53,6 +53,7 @@ magick "$tmp/dome-sheets.png" dome-photo.jpg +append -resize 2400x -quality 88 s
 
 shot talus-butte --kind butte --seed 1
 shot talus-tor --kind tor --seed 1
+magick "$tmp/talus-butte.png" butte-photo.jpg +append -resize 2400x -quality 88 butte.jpg
 magick \( "$tmp/talus-butte.png" butte-photo.jpg +append \) \( "$tmp/talus-tor.png" tor-ground-photo.jpg +append \) -append -resize 2400x -quality 88 talus.jpg
 
 close=(--kind butte --seed 3 --eye 3.77,6.4,2.64 --look 1.88,6.2,1.32 --sun-az -60 --sun-el 32)

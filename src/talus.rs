@@ -195,9 +195,13 @@ impl Talus {
             if edge.is_empty() {
                 break;
             }
+            // The rock a piece fell from may stand back from the foot, above slopes of its own: it is the first rock in
+            // from the foot at a height.
             let q = edge[r.below(edge.len() as u32) as usize];
-            let p = Vec3::new(q.x, r.range(0.3, tallest.max(0.4)), q.y);
-            if rock(p) < 0.3 {
+            let y = r.range(0.3, tallest.max(0.4));
+            let inward = -q.normalize_or_zero() * CELL;
+            if let Some(p) = (0..(q.length() / CELL) as usize).map(|k| q + inward * k as f32).map(|q| Vec3::new(q.x, y, q.y)).find(|&p| rock(p) < 0.3)
+            {
                 colors.push(color(p));
             }
         }
