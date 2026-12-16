@@ -1,7 +1,7 @@
 use crate::cover::NO_VEIN;
 use crate::noise::{fbm, ridged};
 use crate::shape::{smoothstep, Rng};
-use crate::{Formation, Mesh, Stage, Vertex};
+use crate::{Formation, Mesh, Sampled, Stage, Vertex};
 use glam::{Mat3, Vec2, Vec3};
 use rayon::prelude::*;
 
@@ -14,10 +14,10 @@ const BANDS: usize = 64;
 
 /// The land a formation stands in: a level floor out to `standing` metres from its axis (where the viewer stands),
 /// rising past it into hills and, kilometres out, ridges; loose stones of the formation's own rock lie on it. The floor
-/// meets the formation at height 0, where its debris ends.
-pub fn setting(f: &Formation, standing: f32) -> Mesh {
+/// meets the formation at height 0, where its debris ends. The rock is read as the mesher sampled it.
+pub fn setting(f: &Formation, rock: &Sampled, standing: f32) -> Mesh {
     let land = Land::new(f, standing);
-    let sky = SkyGrid::new(f);
+    let sky = SkyGrid::new(f, rock);
     let mut rings = vec![0.0f32];
     while *rings.last().unwrap() < EXTENT {
         let r = *rings.last().unwrap();
@@ -135,7 +135,8 @@ impl<'a> Land<'a> {
     }
 }
 
-/// How much sky the ground near the formation sees past it, on a grid over the formation's bounds.
+/// How much sky the ground near the formation sees past it, on a grid over the formation's bounds, marched through the
+/// sampled rock: its exact field costs a thousand samples a node.
 struct SkyGrid {
     lo: f32,
     step: f32,
@@ -146,7 +147,7 @@ struct SkyGrid {
 const SKY_STEP: f32 = 0.3;
 
 impl SkyGrid {
-    fn new(f: &Formation) -> Self {
+    fn new(f: &Formation, rock: &Sampled) -> Self {
         let side = f.bounds().1.x + 0.4 * f.top();
         let n = (2.0 * side / SKY_STEP).ceil() as usize + 1;
         let reach = 2.5 * f.top();
@@ -166,7 +167,7 @@ impl SkyGrid {
             .map(|i| {
                 // Above the formation's buried base and its debris toe, which lie level with the floor.
                 let p = Vec3::new(-side + (i % n) as f32 * SKY_STEP, 0.3, -side + (i / n) as f32 * SKY_STEP);
-                if f.eval(p, Stage::Weathering) < 0.0 {
+                if rock.at(p) < 0.0 {
                     return 0.3;
                 }
                 let open: f32 = dirs
@@ -174,7 +175,7 @@ impl SkyGrid {
                     .filter(|(d, _)| {
                         let mut t = 0.1;
                         for _ in 0..40 {
-                            let h = f.eval(p + *d * t, Stage::Weathering);
+                            let h = rock.at(p + *d * t);
                             if h < 0.02 {
                                 return false;
                             }

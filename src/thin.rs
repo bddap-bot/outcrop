@@ -120,7 +120,7 @@ mod tests {
 
     // Standing on the ground, or the mesher drops it as floating.
     fn meshed(field: impl Fn(Vec3) -> f32 + Sync) -> Mesh {
-        let (positions, indices) = contour(&field, Vec3::new(-1.2, -0.1, -1.2), Vec3::new(1.2, 2.3, 1.2), CELL, &mut Timings::default());
+        let (positions, indices, _) = contour(&field, Vec3::new(-1.2, -0.1, -1.2), Vec3::new(1.2, 2.3, 1.2), CELL, &mut Timings::default());
         Mesh { vertices: positions.iter().map(|p| Vertex { pos: p.to_array(), ..bytemuck::Zeroable::zeroed() }).collect(), indices }
     }
 

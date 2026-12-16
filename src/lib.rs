@@ -11,7 +11,7 @@ mod thin;
 use cover::{Coats, Cover, Exposure};
 pub use cover::{Layer, Layers, NO_VEIN};
 use glam::{Vec2, Vec3};
-pub use mesh::{generate, write_obj, Mesh, Timings, Vertex};
+pub use mesh::{generate, write_obj, Mesh, Sampled, Timings, Vertex};
 pub use setting::{setting, EXTENT};
 use shape::{bury, Rng, Strata};
 use talus::{Debris, Fallen, Talus};

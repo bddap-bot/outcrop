@@ -16,22 +16,13 @@ pub fn unit(h: u32) -> f32 {
     (h >> 8) as f32 / (1u32 << 24) as f32
 }
 
+// Branch-free: a branch per corner mispredicts nearly every time.
 #[inline]
 fn grad(h: u32, x: f32, y: f32, z: f32) -> f32 {
-    match h % 12 {
-        0 => x + y,
-        1 => -x + y,
-        2 => x - y,
-        3 => -x - y,
-        4 => x + z,
-        5 => -x + z,
-        6 => x - z,
-        7 => -x - z,
-        8 => y + z,
-        9 => -y + z,
-        10 => y - z,
-        _ => -y - z,
-    }
+    let m = h % 12;
+    let u = if m < 8 { x } else { y };
+    let v = if m < 4 { y } else { z };
+    f32::from_bits(u.to_bits() ^ ((m & 1) << 31)) + f32::from_bits(v.to_bits() ^ ((m & 2) << 30))
 }
 
 #[inline]

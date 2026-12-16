@@ -1,5 +1,5 @@
 use glam::{Mat4, Vec2, Vec3};
-use outcrop::{generate, setting, write_obj, Formation, Kind, Layer, Layers, Mesh, Stage, Vertex, EXTENT, FRONT, GROUND_COLOR};
+use outcrop::{generate, setting, write_obj, Formation, Kind, Layer, Layers, Mesh, Sampled, Stage, Vertex, EXTENT, FRONT, GROUND_COLOR};
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 
@@ -500,7 +500,7 @@ fn layers(args: &[String]) -> Layers {
     }
 }
 
-fn build(args: &[String]) -> (Formation, Mesh) {
+fn build(args: &[String]) -> (Formation, Mesh, Sampled) {
     let seed: u64 = arg(args, "--seed", 1);
     let voxel: f32 = arg(args, "--voxel", 0.06);
     let stage = Stage::numbered(arg(args, "--stage", 4)).expect("--stage is 1 to 4");
@@ -513,7 +513,7 @@ fn build(args: &[String]) -> (Formation, Mesh) {
     };
     let f = f.with_layers(layers(args));
     let setup = t.elapsed().as_secs_f64() * 1e3;
-    let (mesh, tm) = generate(&f, voxel, stage);
+    let (mesh, sampled, tm) = generate(&f, voxel, stage);
     let total = t.elapsed().as_secs_f64() * 1e3;
     println!(
         "seed {} kind {} stage {:?} voxel {voxel} m: {} tris {} verts, {} field samples, {} floating pieces dropped; setup {setup:.1} ms field {:.1} ms mesh {:.1} ms shade {:.1} ms total {total:.1} ms (threads {})",
@@ -529,7 +529,16 @@ fn build(args: &[String]) -> (Formation, Mesh) {
         tm.shade_ms,
         rayon::current_num_threads()
     );
-    (f, mesh)
+    (f, mesh, sampled)
+}
+
+/// Opens the GPU while `work` runs.
+fn with_renderer<T>(w: u32, h: u32, work: impl FnOnce() -> T) -> (Renderer, T) {
+    std::thread::scope(|s| {
+        let r = s.spawn(|| Renderer::new(w, h));
+        let t = work();
+        (r.join().unwrap(), t)
+    })
 }
 
 fn usage() -> String {
@@ -558,24 +567,23 @@ fn main() {
         look: point(&args, "--look"),
         detail: arg(&args, "--detail", 1) != 0,
     };
-    let scene = |r: &Renderer, f: &Formation, mesh: &Mesh, out: f32| {
-        let land = setting(f, shot.eye.map_or(out, |e| Vec2::new(e.x, e.z).length()) * 1.25);
+    let scene = |r: &Renderer, f: &Formation, mesh: &Mesh, rock: &Sampled, out: f32| {
+        let land = setting(f, rock, shot.eye.map_or(out, |e| Vec2::new(e.x, e.z).length()) * 1.25);
         [r.upload(&mesh.vertices, &mesh.indices), r.upload(&land.vertices, &land.indices)]
     };
     match cmd {
         "gen" => {
-            let (_, mesh) = build(&args);
+            let (_, mesh, _) = build(&args);
             let obj: String = arg(&args, "--obj", String::new());
             if !obj.is_empty() {
                 write_obj(&mesh, std::path::Path::new(&obj)).unwrap();
             }
         }
         "render" => {
-            let (f, mesh) = build(&args);
+            let (r, (f, mesh, rock)) = with_renderer(w, h, || build(&args));
             let out: String = arg(&args, "--out", format!("{}-{}.png", f.kind.name(), f.seed));
-            let r = Renderer::new(w, h);
             let standing = standoff(&f, &mesh, &shot, [az.to_radians()].into_iter(), aspect);
-            let [rock, g] = scene(&r, &f, &mesh, standing);
+            let [rock, g] = scene(&r, &f, &mesh, &rock, standing);
             let u = uniforms(&f, &shot, standing, az, w, h);
             r.frame(&[&rock, &g], &u);
             r.save_png(&out, ss);
@@ -585,11 +593,10 @@ fn main() {
             let dir: String = arg(&args, "--dir", "turntable".to_string());
             let frames: u32 = arg(&args, "--frames", 120);
             std::fs::create_dir_all(&dir).unwrap();
-            let (f, mesh) = build(&args);
-            let r = Renderer::new(w, h);
+            let (r, (f, mesh, rock)) = with_renderer(w, h, || build(&args));
             let at = |i: u32| az + 360.0 * i as f32 / frames as f32;
             let out = standoff(&f, &mesh, &shot, (0..frames).map(|i| at(i).to_radians()), aspect);
-            let [rock, g] = scene(&r, &f, &mesh, out);
+            let [rock, g] = scene(&r, &f, &mesh, &rock, out);
             for i in 0..frames {
                 r.frame(&[&rock, &g], &uniforms(&f, &shot, out, at(i), w, h));
                 r.save_png(&format!("{dir}/{i:04}.png"), ss);

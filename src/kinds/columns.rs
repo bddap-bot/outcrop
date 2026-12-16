@@ -109,6 +109,12 @@ const SOIL_COLOR: Vec3 = Vec3::new(0.30, 0.26, 0.19);
 const ROUGH: f32 = 0.02;
 const ROUGH_FREQ: f32 = 1.6;
 
+struct Plan {
+    behind: f32,
+    flow: f32,
+    roof: f32,
+}
+
 /// One lava flow that cooled into columns, seen where a valley has cut it: a face along its front, the flow running on
 /// under its soil behind it and dipping under the ground at its margins.
 pub struct Columns {
@@ -211,11 +217,19 @@ impl Columns {
             - RAGGED * perlin(Vec3::new(u * RAGGED_FREQ, 0.0, 0.5), self.nseed ^ 3)
     }
 
-    /// The flow's top, which every column would reach if none had broken.
-    fn flow_top(&self, q: Vec2) -> f32 {
+    /// How far `q` lies behind the face, and the flow's and the entablature's tops over it: what every part of the
+    /// field at `q` asks.
+    fn plan(&self, q: Vec2) -> Plan {
+        let behind = self.behind(q);
+        let flow = self.flow_top(q, behind);
+        Plan { behind, flow, roof: self.roof(q, flow) }
+    }
+
+    /// The flow's top, which every column would reach if none had broken, at `q`, `behind` the face.
+    fn flow_top(&self, q: Vec2, behind: f32) -> f32 {
         let u = self.frame(q).0;
         // Behind the face, which bends back along its run, the flow runs back at full thickness for its depth.
-        let margin = Vec2::new((u.abs() - self.half_len).max(0.0), (self.behind(q) - self.depth).max(0.0)).length();
+        let margin = Vec2::new((u.abs() - self.half_len).max(0.0), (behind - self.depth).max(0.0)).length();
         // The flow's top rolls over into its margins on a rounded brow, which wanders.
         let margin = (margin + BROW_WANDER * perlin(Vec3::new(q.x, 1.5, q.y) * BROW_FREQ, self.nseed ^ 11)).max(0.0);
         self.top + self.fall * u.clamp(-self.shown, self.shown) + self.swell(u) - SHOULDER * ease(margin, BROW)
@@ -271,7 +285,7 @@ impl Columns {
     fn top_of(&self, id: [i32; 2], site: Vec2, stage: Stage) -> Option<f32> {
         let q = site * self.width;
         let behind = self.behind(q);
-        let flow = self.flow_top(q);
+        let flow = self.flow_top(q, behind);
         if behind < 0.0 || flow < 0.0 {
             return None;
         }
@@ -311,23 +325,22 @@ impl Columns {
     }
 
     /// The colonnade and the entablature over it, in the colonnade's units: divided by `warp`, a distance.
-    fn solid(&self, p: Vec3, stage: Stage) -> f32 {
-        self.colonnade(p, stage).min(self.entablature(p, stage) * self.warp())
+    fn solid(&self, p: Vec3, stage: Stage, at: &Plan) -> f32 {
+        self.colonnade(p, stage, at).min(self.entablature(p, stage, at) * self.warp())
     }
 
-    /// The top of the entablature.
-    fn roof(&self, q: Vec2) -> f32 {
-        self.flow_top(q) + self.ent + ENT_UNDULATION * perlin(Vec3::new(q.x, 9.5, q.y) * ENT_UNDULATION_FREQ, self.nseed ^ 59)
+    /// The top of the entablature over the flow's top `flow`.
+    fn roof(&self, q: Vec2, flow: f32) -> f32 {
+        flow + self.ent + ENT_UNDULATION * perlin(Vec3::new(q.x, 9.5, q.y) * ENT_UNDULATION_FREQ, self.nseed ^ 59)
     }
 
     /// The entablature: a lower bound on the distance to it. It stands over the colonnade behind every column that may
     /// have lost drums, its face wandering, and is broken into thin columns that bend, and across them.
-    fn entablature(&self, p: Vec3, stage: Stage) -> f32 {
-        let q = xz(p);
-        let flow = self.flow_top(q);
-        let front = self.ent_front(p);
+    fn entablature(&self, p: Vec3, stage: Stage, at: &Plan) -> f32 {
+        let flow = at.flow;
+        let front = self.ent_front(p, at.behind);
         let rises = 1.0 + self.flow_steepest();
-        let top = (p.y - self.roof(q)) / (rises + ENT_UNDULATION * ENT_UNDULATION_FREQ * PERLIN_SLOPE);
+        let top = (p.y - at.roof) / (rises + ENT_UNDULATION * ENT_UNDULATION_FREQ * PERLIN_SLOPE);
         // Only where the flow stands above the ground. It reaches down behind the colonnade's tops to the ground, so
         // no slot opens under it where a column ends low.
         let ground = -flow / self.flow_steepest();
@@ -343,9 +356,8 @@ impl Columns {
 
     /// A lower bound on the distance from `p` forward to the entablature's face, negative behind it. The face wanders
     /// behind a line set back past every column that may have lost drums.
-    fn ent_front(&self, p: Vec3) -> f32 {
-        let q = xz(p);
-        (self.ent_set(q, p.y) - self.behind(q)) / self.ent_front_steepest()
+    fn ent_front(&self, p: Vec3, behind: f32) -> f32 {
+        (self.ent_set(xz(p), p.y) - behind) / self.ent_front_steepest()
     }
 
     /// Metres behind the face that the entablature's face stands at height `y`.
@@ -368,10 +380,10 @@ impl Columns {
         (cell, spacing * (0.5 - (along - 0.5).abs()))
     }
 
-    fn colonnade(&self, p: Vec3, stage: Stage) -> f32 {
+    fn colonnade(&self, p: Vec3, stage: Stage, at: &Plan) -> f32 {
         let c = self.column(p, stage);
         let e = c.cell.edge * self.width;
-        let (Some(top), Some(tilted)) = (c.top, c.tilted) else { return (e + GAP).max(self.clearance(p)) };
+        let (Some(top), Some(tilted)) = (c.top, c.tilted) else { return (e + GAP).max(self.clearance(p, at)) };
         // The top rises or sinks from its rim in flat facets that meet in ridges or valleys, a pyramid on the cell, so
         // the rim is the only crease around it. A cell's centre is about half a cell from its nearest edge.
         let crown = CROWN * (unit(hash(c.cell.id[0], c.cell.id[1], 2, self.nseed)) - 0.4) * c.cell.edge / 0.5;
@@ -391,19 +403,18 @@ impl Columns {
     /// A lower bound on the distance from `p` to the flow's columns, from how far it lies in front of the face or past
     /// the flow's ends: every column's site has the face behind it and the flow's top above the ground, and its cell
     /// reaches past its site by the cell's radius and the warp.
-    fn clearance(&self, p: Vec3) -> f32 {
-        let q = xz(p);
+    fn clearance(&self, p: Vec3, at: &Plan) -> f32 {
         let reach = self.width * CELL_REACH + BEND * std::f32::consts::SQRT_2 + self.lean.length() * p.y.abs().min(self.top_max());
-        let front = -self.behind(q) / self.face_steepest();
-        let ends = -self.flow_top(q) / self.flow_steepest();
+        let front = -at.behind / self.face_steepest();
+        let ends = -at.flow / self.flow_steepest();
         front.max(ends) - reach
     }
 
     /// The soil on the flow's top, which stops short of the face: it rises from among the columns' tops a little way
     /// back from the face, and thins to nothing where the flow dips under the ground.
-    fn soil(&self, p: Vec3) -> f32 {
+    fn soil(&self, p: Vec3, at: &Plan) -> f32 {
         let q = xz(p);
-        let (flow, behind) = (self.roof(q), self.behind(q));
+        let (flow, behind) = (at.roof, at.behind);
         // It crowns the entablature's face as a band of topsoil a little proud of it, thin at the edge however far the
         // face wanders, and thickening back from it.
         let set = self.ent_set(q, flow);
@@ -412,7 +423,7 @@ impl Columns {
         let surface = sink(flow + SOIL + lumps).min(lip);
         // It lies on the entablature's top and is not asked below it: a thin turf at the edge, deeper back from it.
         let floor = flow - SOIL_ROOT * (SOIL_EDGE_ROOT + (1.0 - SOIL_EDGE_ROOT) * smoothstep(set, set + 2.0, behind)) - p.y;
-        ((p.y - surface).max(floor) / self.soil_steepest()).max(self.ent_front(p) - SOIL_PROUD / self.ent_front_steepest())
+        ((p.y - surface).max(floor) / self.soil_steepest()).max(self.ent_front(p, behind) - SOIL_PROUD / self.ent_front_steepest())
     }
 
     /// The most `behind` changes per metre across, through the face's bow and wander.
@@ -470,13 +481,13 @@ impl Columns {
 
 impl Body for Columns {
     fn carve(&self, p: Vec3, stage: Stage) -> f32 {
-        let soil = self.soil(p);
+        let at = self.plan(xz(p));
+        let soil = self.soil(p, &at);
         if stage < Stage::Strata {
-            let q = xz(p);
-            let face = (-self.behind(q)).max(p.y - self.flow_top(q) - self.ent);
+            let face = (-at.behind).max(p.y - at.flow - self.ent);
             return soil.min(face * self.scale(stage));
         }
-        let mut d = self.solid(p, stage);
+        let mut d = self.solid(p, stage, &at);
         if stage >= Stage::Weathering {
             d += 0.01 * grain(p, self.nseed) + ROUGH * fbm(p * ROUGH_FREQ, 2, self.nseed ^ 0x2f);
         }
@@ -485,12 +496,13 @@ impl Body for Columns {
 
     fn surface(&self, p: Vec3) -> Surface {
         let c = self.column(p, Stage::Weathering);
-        if self.soil(p) < self.solid(p, Stage::Weathering) / self.warp() {
+        let at = self.plan(xz(p));
+        if self.soil(p, &at) < self.solid(p, Stage::Weathering, &at) / self.warp() {
             let color = SOIL_COLOR.lerp(self.base, 0.3) * (0.8 + 0.25 * perlin(p * 0.7, self.nseed ^ 19));
             return Surface { color, lamination: 0.0, grain: 1.0, cracks: 0.0, fresh: 0.1 };
         }
         // The entablature cooled faster and is a little darker, its thin columns and their fractures finer.
-        if self.entablature(p, Stage::Weathering) * self.warp() < self.colonnade(p, Stage::Weathering) {
+        if self.entablature(p, Stage::Weathering, &at) * self.warp() < self.colonnade(p, Stage::Weathering, &at) {
             let (cell, joint) = self.hackle(p);
             let mut color = self.base * 0.85 * (0.85 + 0.3 * unit(hash(cell.id[0], cell.id[1], 29, self.nseed)));
             color *= 0.9 + 0.2 * perlin(p * 0.9, self.nseed ^ 17);
@@ -629,16 +641,16 @@ mod tests {
             for i in -n..=n {
                 for k in 0..=m {
                     let q = c.along * (i as f32 * 0.2) + c.out * (c.shift - k as f32 * 0.2);
-                    let flow = c.flow_top(q);
+                    let flow = c.plan(q).flow;
                     if c.behind(q) < c.soil_edge() || flow < 0.5 * c.top {
                         continue;
                     }
                     let mut y = c.top_max() + 0.5;
                     while y > 0.0 {
-                        let d = c.colonnade(Vec3::new(q.x, y, q.y), Stage::Weathering) / c.warp();
+                        let d = c.colonnade(Vec3::new(q.x, y, q.y), Stage::Weathering, &c.plan(q)) / c.warp();
                         if d < 0.005 {
                             let site = c.column(Vec3::new(q.x, y, q.y), Stage::Weathering).cell.site * c.width;
-                            off.push((y - c.flow_top(site)).abs());
+                            off.push((y - c.plan(site).flow).abs());
                             break;
                         }
                         y -= d.max(0.005);
@@ -679,12 +691,13 @@ mod tests {
                 for k in 0..((c.soil_edge() + 4.0) / 0.25) as i32 {
                     let q = at(u, k as f32 * 0.25);
                     let h = c.country_top(q).unwrap();
-                    let rim = c.flow_top(q) - PAVEMENT;
+                    let rim = c.plan(q).flow - PAVEMENT;
                     assert!(k as f32 * 0.25 > c.depth || h < rim, "seed {seed}: land at {h} m over rims at {rim} m, {u} along");
                     if c.behind(q) >= 0.0 && h > 0.1 && rim > h {
                         let p = Vec3::new(q.x, h, q.y);
-                        let d = c.colonnade(p, Stage::Weathering).min(c.entablature(p, Stage::Strata) * c.warp()) / c.warp();
-                        let d = d.min(c.soil(p));
+                        let at = c.plan(q);
+                        let d = c.colonnade(p, Stage::Weathering, &at).min(c.entablature(p, Stage::Strata, &at) * c.warp()) / c.warp();
+                        let d = d.min(c.soil(p, &at));
                         assert!(d < 0.0, "seed {seed}: land at {h} m stands {d} m out of the rock, {u} along");
                         inside += 1;
                     }
@@ -719,7 +732,7 @@ mod tests {
                     let ground = c.country_top(at(u, -1.0)).unwrap();
                     assert!(ground < 1e-3, "seed {seed}: ground {ground} m high before the face {u} along");
                     let q = at(u, 1.0);
-                    let rim = c.flow_top(q);
+                    let rim = c.plan(q).flow;
                     assert!(rim > 0.6 * c.top, "seed {seed}: the rim stands {rim} m {u} along");
                     let face = Vec3::new(q.x, 0.6 * rim, q.y);
                     assert!(c.carve(face, Stage::Mass) < 0.0, "seed {seed}: no rock at {face}");
@@ -775,7 +788,7 @@ mod tests {
                 for k in -n..=n {
                     for j in 0..(top / cell) as i32 {
                         let p = Vec3::new(i as f32 * cell, j as f32 * cell, k as f32 * cell);
-                        if c.solid(p, Stage::Weathering) < 0.0 {
+                        if c.solid(p, Stage::Weathering, &c.plan(xz(p))) < 0.0 {
                             inside.push(p);
                         }
                     }
@@ -786,7 +799,7 @@ mod tests {
             let mut checked = 0;
             for _ in 0..3000 {
                 let p = Vec3::new(probe.range(-reach, reach), probe.range(0.0, top), probe.range(-reach, reach));
-                let room = c.clearance(p);
+                let room = c.clearance(p, &c.plan(xz(p)));
                 if room <= 0.0 {
                     continue;
                 }

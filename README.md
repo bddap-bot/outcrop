@@ -384,27 +384,28 @@ to include.
 
 ## Speed
 
-Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the faster of two runs on 16 threads of
-a 12-core desktop CPU while other work kept it beyond fully loaded (a load average of 95 to 138 through the runs), so an
-idle machine is faster than this. For every kind but karst, which stands in its own bedrock, most of the triangles are the talus:
+Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the faster of
+two runs on 8 threads of a desktop CPU with nothing else on those cores. For every kind but karst, which stands in its own
+bedrock, most of the triangles are the talus:
 
 | kind | triangles | field | meshing | shading | total |
 |---|---|---|---|---|---|
-| butte | 98k | 15.15 s | 12.23 s | 7.74 s | 36.47 s |
-| cuesta | unmeasured | | | | |
-| tor | unmeasured | | | | |
-| arch | 87k | 1.38 s | 0.64 s | 0.41 s | 2.47 s |
-| hoodoos | 68k | 2.70 s | 2.01 s | 1.29 s | 6.02 s |
-| karst | 49k | 2.17 s | 2.44 s | 1.23 s | 5.92 s |
-| dome | 123k | 13.10 s | 5.77 s | 6.10 s | 25.08 s |
-| columns | 1201k | 227.53 s | 42.40 s | 29.85 s | 302.40 s |
+| butte | 98k | 2.83 s | 1.57 s | 0.55 s | 5.24 s |
+| cuesta | 83k | 2.71 s | 1.25 s | 0.61 s | 4.75 s |
+| tor | 67k | 0.27 s | 0.24 s | 0.08 s | 0.62 s |
+| arch | 87k | 0.40 s | 0.32 s | 0.10 s | 0.85 s |
+| hoodoos | 68k | 0.45 s | 0.28 s | 0.09 s | 0.82 s |
+| karst | 49k | 0.26 s | 0.15 s | 0.04 s | 0.46 s |
+| dome | 106k | 4.00 s | 1.95 s | 1.04 s | 7.01 s |
+| columns | 1201k | 34.37 s | 12.44 s | 2.95 s | 50.71 s |
 
-Columns are the slowest: the face of one flow runs 60 to 80 m along its valley side, so it has the most rock and talus
-to mesh.
+Columns are the slowest: the face of one flow runs 60 to 80 m along its valley side, and nearly all of the flow's volume
+lies within the band near the surface that the mesher samples exactly.
 
-Evaluating the field is the slow part: sampling it, then again for the normal at every edge crossing and for shading
-each vertex (its normal, its occlusion and the rock above it), a few million evaluations of layered noise per formation.
-It is a pure function of position, which is what a GPU compute pass is good at; moving it there
+Evaluating the field is the slow part: sampling it near the surface, then again for the normal at every edge crossing and
+at every vertex, a few million evaluations of layered noise per formation. Each node is evaluated once; the occlusion,
+the rock overhead and the lip above a vertex, and the sky the land around the rock sees, are read from the field as the
+mesher sampled it. The field is a pure function of position, which is what a GPU compute pass is good at; moving it there
 is the next step for speed.
 
 The per-pixel detail evaluates the relief four times at every pixel, which a mobile headset cannot spare; there it

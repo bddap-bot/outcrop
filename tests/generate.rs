@@ -4,6 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
 const VOXEL: f32 = 0.3;
+// Whether a rock comes out the same twice needs only its shape: a coarser cell builds it in an eighth of the time.
+const SAME: f32 = 0.6;
 // Cracks and flakes narrower than a cell leave some faces ambiguous at this probe distance, so the bar is a
 // majority well clear of what a flipped mesh scores (under a tenth), not unanimity.
 const PROBE: f32 = 0.15;
@@ -34,8 +36,9 @@ fn bytes(mesh: &Mesh) -> (&[u8], &[u8]) {
 #[test]
 fn same_seed_same_mesh() {
     for kind in Kind::ALL {
-        let again = generate(&Formation::of_kind(kind, 3), VOXEL, Stage::Weathering).0;
-        assert!(bytes(&rock(kind, 3).1) == bytes(&again), "{kind:?}");
+        let make = || generate(&Formation::of_kind(kind, 3), SAME, Stage::Weathering).0;
+        let first = make();
+        assert!(!first.indices.is_empty() && bytes(&first) == bytes(&make()), "{kind:?}");
     }
 }
 

@@ -76,10 +76,8 @@ done
 magick "$tmp"/stage[1-4].png +append -resize 2400x -quality 88 stages.jpg
 
 mkdir "$tmp/seeds"
-for s in $(seq 0 35); do
-  v=0.08
-  if [ $((s % 8)) = 3 ]; then v=0.12; fi
-  "$bin" render --seed "$s" --voxel "$v" --w 800 --h 500 --ss 2 --out "$tmp/seeds/$s.png"
-done
+# Two tiles at once keep the cores busy through each render's serial stretches.
+seq 0 35 | xargs -P 2 -I{} bash -c 'v=0.08; if [ $(({} % 8)) = 3 ]; then v=0.12; fi
+  "$0" render --seed {} --voxel "$v" --w 800 --h 500 --ss 2 --out "$1/{}.png"' "$bin" "$tmp/seeds"
 magick montage -background '#1c1c1c' -font DejaVu-Sans -fill '#ddd' -pointsize 22 -label 'seed %t' \
   $(for s in $(seq 0 35); do echo "$tmp/seeds/$s.png"; done) -tile 8x -geometry 640x400+4+4 -quality 88 seeds.jpg

@@ -46,10 +46,32 @@ const LIP_FAR: f32 = 6.0;
 // Deep enough under the face that its grain and the recesses of its beds do not count as a lip.
 const LIP_DEPTH: f32 = 0.5;
 
-pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Timings) {
+/// The field as the mesher sampled and cleaned it, on its grid: exact near the surface, interpolated elsewhere.
+pub struct Sampled {
+    lo: Vec3,
+    voxel: f32,
+    n: [usize; 3],
+    field: Vec<f32>,
+}
+
+impl Sampled {
+    /// The field at `p`, interpolated between nodes; outside the grid, where there is no rock, that at the grid's edge
+    /// plus the way to it.
+    pub fn at(&self, p: Vec3) -> f32 {
+        let g = (p - self.lo) / self.voxel;
+        let last = Vec3::new(self.n[0] as f32, self.n[1] as f32, self.n[2] as f32) - 1.0;
+        let inside = g.clamp(Vec3::ZERO, last);
+        let i = inside.as_uvec3().min(last.as_uvec3() - 1);
+        let (x, y, z) = (i.x as usize, i.y as usize, i.z as usize);
+        let d = trilinear(|dx, dy, dz| self.field[((z + dz) * self.n[1] + y + dy) * self.n[0] + x + dx], inside - i.as_vec3());
+        d + (g - inside).length() * self.voxel
+    }
+}
+
+pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Sampled, Timings) {
     let mut t = Timings::default();
     let (lo, hi) = f.bounds();
-    let (positions, indices) = contour(&|p| f.eval(p, stage), lo, hi, voxel, &mut t);
+    let (positions, indices, sampled) = contour(&|p| f.eval(p, stage), lo, hi, voxel, &mut t);
 
     let t2 = std::time::Instant::now();
     let h = voxel * 0.5;
@@ -66,18 +88,18 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Timings) {
             let mut w = 1.0;
             for k in 1..=3 {
                 let hk = 0.2 * k as f32;
-                occ += w * (hk - f.eval(p + nrm * hk, stage) / slope).max(0.0);
+                occ += w * (hk - sampled.at(p + nrm * hk) / slope).max(0.0);
                 w *= 0.6;
             }
             let ao = (1.0 - 1.4 * occ).clamp(0.15, 1.0);
             let (s, cover) = if stage >= Stage::Weathering {
-                let shelter: f32 = SHELTER.iter().map(|&up| smoothstep(0.15, -0.15, f.eval(p + nrm * 0.1 + Vec3::Y * up, stage))).sum();
+                let shelter: f32 = SHELTER.iter().map(|&up| smoothstep(0.15, -0.15, sampled.at(p + nrm * 0.1 + Vec3::Y * up))).sum();
                 // Water reaches a face from the lip above it: walk up the face inside the rock until it leaves.
                 let upslope = (Vec3::Y - nrm * nrm.y).try_normalize().unwrap_or(Vec3::Y);
                 let mut lip = LIP_FAR;
                 let mut below = (0.0, -LIP_DEPTH);
                 for up in LIP {
-                    let d = f.eval(p - nrm * LIP_DEPTH + upslope * up, stage);
+                    let d = sampled.at(p - nrm * LIP_DEPTH + upslope * up);
                     if d > 0.0 {
                         lip = below.0 + (up - below.0) * below.1 / (below.1 - d);
                         break;
@@ -109,7 +131,7 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Timings) {
         })
         .collect();
     t.shade_ms = t2.elapsed().as_secs_f64() * 1e3;
-    (Mesh { vertices, indices }, t)
+    (Mesh { vertices, indices }, sampled, t)
 }
 
 // The node and the 26 around it, inside the grid.
@@ -169,43 +191,22 @@ fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32, 
             trilinear(|dx, dy, dz| coarse[cidx(bx + dx, by + dy, bz + dz)], Vec3::new(fx, fy, fz))
         })
         .collect();
-    let exact: Vec<Vec<f32>> = near
-        .par_iter()
-        .map(|&[bx, by, bz]| {
-            let mut out = Vec::with_capacity((BLOCK + 1).pow(3));
-            for z in 0..=BLOCK {
-                for y in 0..=BLOCK {
-                    for x in 0..=BLOCK {
-                        out.push(eval(node(bx * BLOCK + x, by * BLOCK + y, bz * BLOCK + z)));
-                    }
-                }
-            }
-            out
-        })
-        .collect();
-    for (blk, vals) in near.iter().zip(&exact) {
-        let mut k = 0;
-        for z in 0..=BLOCK {
-            for y in 0..=BLOCK {
-                for x in 0..=BLOCK {
-                    field[idx(blk[0] * BLOCK + x, blk[1] * BLOCK + y, blk[2] * BLOCK + z)] = vals[k];
-                    k += 1;
-                }
-            }
-        }
-    }
-    t.samples = coarse.len() + near.len() * (BLOCK + 1).pow(3);
     let mut surface_nodes: Vec<usize> = near
         .iter()
         .flat_map(|&[bx, by, bz]| {
             (0..(BLOCK + 1).pow(3)).map(move |k| {
                 let (x, y, z) = (k % (BLOCK + 1), (k / (BLOCK + 1)) % (BLOCK + 1), k / (BLOCK + 1).pow(2));
-                ((bz * BLOCK + z) * n[1] + by * BLOCK + y) * n[0] + bx * BLOCK + x
+                idx(bx * BLOCK + x, by * BLOCK + y, bz * BLOCK + z)
             })
         })
         .collect();
     surface_nodes.par_sort_unstable();
     surface_nodes.dedup();
+    let exact: Vec<f32> = surface_nodes.par_iter().map(|&i| eval(node(i % n[0], (i / n[0]) % n[1], i / (n[0] * n[1])))).collect();
+    for (&i, &v) in surface_nodes.iter().zip(&exact) {
+        field[i] = v;
+    }
+    t.samples = coarse.len() + exact.len();
     t.field_ms = t0.elapsed().as_secs_f64() * 1e3;
     Grid { n, field, surface: surface_nodes }
 }
@@ -232,7 +233,7 @@ fn break_rock(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, voxel: f32, grid: 
 }
 
 /// The surface where `eval` crosses zero inside `lo..hi`, as vertices and triangles.
-pub(crate) fn contour(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32, t: &mut Timings) -> (Vec<Vec3>, Vec<u32>) {
+pub(crate) fn contour(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32, t: &mut Timings) -> (Vec<Vec3>, Vec<u32>, Sampled) {
     let mut grid = sample(eval, lo, hi, voxel, t);
     let t1 = std::time::Instant::now();
     let (breaks, changed) = break_rock(eval, lo, voxel, &mut grid);
@@ -363,7 +364,7 @@ pub(crate) fn contour(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, 
     let (positions, indices, dropped) = drop_floating(positions, quads, 1.5 * voxel);
     t.floating_dropped = dropped;
     t.mesh_ms = t1.elapsed().as_secs_f64() * 1e3;
-    (positions, indices)
+    (positions, indices, Sampled { lo, voxel, n, field })
 }
 
 /// Air, then rock, thinner than a cell is a sign the grid catches at one node and misses at the next: meshed, a crack
@@ -955,7 +956,7 @@ mod tests {
         let stem = |p: Vec3| slab(p, Vec3::new(-0.6, 0.0, 0.707), Vec3::new(0.2, 0.9, 0.707 + thick));
         let block = |p: Vec3| slab(p, Vec3::new(-0.6, 0.9, 0.5), Vec3::new(0.2, 1.4, 1.0));
         let field = |p: Vec3| base(p).min(plate(p)).min(post(p)).min(stem(p)).min(block(p));
-        let (positions, _) = contour(&field, Vec3::new(-1.2, -0.1, -1.2), Vec3::new(1.2, 1.6, 1.2), cell, &mut Timings::default());
+        let (positions, ..) = contour(&field, Vec3::new(-1.2, -0.1, -1.2), Vec3::new(1.2, 1.6, 1.2), cell, &mut Timings::default());
         let top = |inside: &dyn Fn(Vec3) -> f32| positions.iter().filter(|&&p| inside(p) < 2.0 * cell).map(|p| p.y).fold(f32::MIN, f32::max);
         let plate_top = top(&|p| plate(p).max(-base(p) - 2.0 * cell));
         assert!(plate_top < 0.4 + 2.5 * cell, "a plate {thick} m thick still stands {plate_top} m high");
@@ -1048,7 +1049,7 @@ mod tests {
             let (along, up, across) = (frame * Vec3::Z, frame * Vec3::Y, frame * Vec3::X);
             let c = Vec3::new(0.013, 0.071, -0.029);
             let field = |p: Vec3| (p - c).dot(n1).max((p - c).dot(n2)).max((p - c).length() - 2.0);
-            let (positions, indices) = contour(&field, Vec3::splat(-2.5), Vec3::splat(2.5), voxel, &mut Timings::default());
+            let (positions, indices, _) = contour(&field, Vec3::splat(-2.5), Vec3::splat(2.5), voxel, &mut Timings::default());
             let (mut depth, mut width) = (0.0f32, 0.0f32);
             for k in -4..=4 {
                 let on = c + along * (k as f32 * 0.11);
