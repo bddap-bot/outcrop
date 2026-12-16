@@ -1,7 +1,7 @@
-use crate::cover::{Coats, VARNISH, WATER};
+use crate::cover::{Coats, VARNISH};
 use crate::noise::{hash, perlin, ridged, unit};
-use crate::shape::{by_seed, gradient, grain, rect, rounded_box, smin, smoothstep, warp, xz, Rng, Strata};
-use crate::talus::{Debris, SWELL, TALUS};
+use crate::shape::{by_seed, gradient, grain, rect, rounded_box, smoothstep, warp, xz, Rng, Strata};
+use crate::talus::{Debris, TALUS};
 use crate::{Body, Kind, Stage, Surface};
 use glam::{Mat2, Mat3, Vec2, Vec3};
 use std::cell::RefCell;
@@ -16,14 +16,6 @@ const BEDDED: [[[f32; 3]; 3]; 5] = [
     [[0.80, 0.70, 0.56], [0.66, 0.40, 0.26], [0.88, 0.84, 0.74]],
     [[0.62, 0.46, 0.46], [0.80, 0.70, 0.66], [0.46, 0.36, 0.40]],
 ];
-const GRANITE: [[[f32; 3]; 3]; 5] = [
-    [[0.45, 0.45, 0.44], [0.51, 0.50, 0.49], [0.39, 0.39, 0.39]],
-    [[0.56, 0.44, 0.40], [0.62, 0.50, 0.46], [0.48, 0.38, 0.35]],
-    [[0.56, 0.57, 0.58], [0.62, 0.62, 0.62], [0.50, 0.50, 0.52]],
-    [[0.53, 0.49, 0.40], [0.59, 0.55, 0.46], [0.46, 0.42, 0.35]],
-    [[0.34, 0.34, 0.35], [0.41, 0.41, 0.42], [0.29, 0.30, 0.31]],
-];
-
 #[derive(Clone, Copy)]
 enum Form {
     Plain,
@@ -41,13 +33,6 @@ struct Face {
 
 type Faces = HashMap<[i32; 3], Face>;
 
-struct Blob {
-    center: Vec3,
-    half: Vec3,
-    rot: Mat3,
-    radius: f32,
-}
-
 struct JointSet {
     normal: Vec3,
     spacing: f32,
@@ -63,11 +48,7 @@ pub struct Jointed {
     id: u64,
     faces: Mutex<HashMap<(u32, [i32; 3]), Face>>,
     nseed: u32,
-    blobs: Vec<Blob>,
-    /// A butte's mass, in place of blobs.
-    outline: Option<Outline>,
-    blob_k: f32,
-    dip_cut: Option<f32>,
+    plan: Plan,
     warp_amp: f32,
     warp_freq: f32,
     strata: Strata,
@@ -78,8 +59,22 @@ pub struct Jointed {
     crack_persistence: f32,
     flute_amp: f32,
     coats: Coats,
-    /// Granite has no beds to show, only the cuts that shaped it.
-    bedded: bool,
+    /// How far, in spacings, a joint may lie from its even place.
+    uneven: f32,
+    /// Whether blocks are broken further: their edges chipped and short fractures run into them.
+    broken: bool,
+}
+
+/// The mass the beds are cut from.
+enum Plan {
+    /// A cuesta: a box whose top is cut along its beds, through the middle of the bed at `dip_cut`.
+    Ridge {
+        center: Vec3,
+        half: Vec3,
+        rot: Mat3,
+        dip_cut: f32,
+    },
+    Butte(Outline),
 }
 
 const CRACK_DEPTH: f32 = 0.6;
@@ -107,11 +102,8 @@ const GRAIN: f32 = 0.015;
 
 impl Jointed {
     pub fn new(kind: Kind, seed: u64, nseed: u32, r: &mut Rng) -> Self {
-        let turn = |r: &mut Rng| Mat3::from_rotation_y(r.range(0.0, std::f32::consts::PI));
         let form = by_seed(seed, &[Form::Plain, Form::Broad, Form::Tall]);
-        let mut blobs = Vec::new();
-        let mut outline = None;
-        let (tilt, blob_k, thickness, recess, facet_depth, spacing);
+        let (mut plan, tilt, thickness, recess, facet_depth, spacing);
         match kind {
             Kind::Cuesta => {
                 let (half, t) = match form {
@@ -119,62 +111,11 @@ impl Jointed {
                     Form::Broad => (Vec3::new(r.range(5.5, 6.5), r.range(2.0, 2.6), r.range(3.0, 3.8)), r.range(0.2, 0.32)),
                     Form::Tall => (Vec3::new(r.range(5.5, 6.8), r.range(2.8, 3.4), r.range(1.3, 1.8)), r.range(0.85, 1.05)),
                 };
-                blobs.push(Blob { center: Vec3::new(0.0, half.y - 0.8, 0.0), half, rot: Mat3::from_rotation_y(r.range(-0.3, 0.3)), radius: 0.0 });
+                let rot = Mat3::from_rotation_y(r.range(-0.3, 0.3));
+                plan = Plan::Ridge { center: Vec3::new(0.0, half.y - 0.8, 0.0), half, rot, dip_cut: 0.0 };
                 tilt = t;
-                (blob_k, thickness, recess) = (0.6, (0.5, 1.2), 0.35);
+                (thickness, recess) = ((0.5, 1.2), 0.35);
                 (facet_depth, spacing) = (0.3, (1.4, 2.8));
-            }
-            // A tor's blocks are corestones, rounded by weathering underground before they were bared; the blocks of
-            // bedded rock are bounded by its joints and partings, so their mass is cut square.
-            Kind::Tor => {
-                let stack = |r: &mut Rng, blobs: &mut Vec<Blob>, x0: f32, count: u32, width: (f32, f32)| {
-                    let (mut x, mut y) = (x0, 0.0f32);
-                    for _ in 0..count {
-                        let hh = r.range(0.7, 1.4);
-                        let half = Vec3::new(r.range(width.0, width.1), hh, r.range(1.0, 2.0));
-                        blobs.push(Blob { center: Vec3::new(x, y + hh - 0.25, r.range(-0.6, 0.6)), half, rot: turn(r), radius: 0.6 });
-                        y += 2.0 * hh - 0.9;
-                        x += r.range(-0.6, 0.6);
-                    }
-                };
-                match form {
-                    Form::Plain => {
-                        let (x0, count) = (r.range(-1.0, 1.0), 3 + r.below(4));
-                        stack(r, &mut blobs, x0, count, (1.0, 2.2));
-                    }
-                    Form::Tall => {
-                        for side in [-1.0, 1.0] {
-                            let (x0, count) = (side * r.range(1.6, 2.2), 3 + r.below(2));
-                            stack(r, &mut blobs, x0, count, (0.8, 1.5));
-                        }
-                    }
-                    Form::Broad => {
-                        for i in 0..6 + r.below(4) {
-                            let a = r.angle();
-                            let at = if i == 0 { Vec3::ZERO } else { Vec3::new(a.cos(), 0.0, a.sin()) * r.range(1.5, 4.0) };
-                            let hh = r.range(0.9, 1.7) * (1.0 - 0.12 * at.length());
-                            let half = Vec3::new(r.range(1.1, 1.9), hh, r.range(1.0, 1.7));
-                            blobs.push(Blob { center: at + Vec3::Y * (hh - 0.3), half, rot: turn(r), radius: 0.7 });
-                            if r.f() < 0.4 && i > 0 {
-                                let top = Vec3::new(r.range(0.6, 1.1), r.range(0.5, 0.8), r.range(0.6, 1.0));
-                                blobs.push(Blob { center: at + Vec3::Y * (2.0 * hh + top.y - 0.6), half: top, rot: turn(r), radius: 0.5 });
-                            }
-                        }
-                    }
-                }
-                if !matches!(form, Form::Broad) && r.f() < 0.35 {
-                    let hh = r.range(0.8, 1.6);
-                    let side = if r.f() < 0.5 { -1.0 } else { 1.0 };
-                    blobs.push(Blob {
-                        center: Vec3::new(r.range(2.6, 3.6) * side, hh - 0.3, r.range(-1.5, 1.5)),
-                        half: Vec3::new(r.range(0.9, 1.6), hh, r.range(0.9, 1.5)),
-                        rot: turn(r),
-                        radius: 0.6,
-                    });
-                }
-                tilt = r.range(0.0, 0.15);
-                (blob_k, thickness, recess) = (0.25, (0.6, 1.6), 0.25);
-                (facet_depth, spacing) = (0.2, (1.2, 2.4));
             }
             _ => {
                 let (half, cliff, contact) = match form {
@@ -182,23 +123,22 @@ impl Jointed {
                     Form::Broad => (Vec2::new(r.range(4.5, 6.0), r.range(3.0, 4.0)), r.range(2.6, 3.6), r.range(2.8, 3.8)),
                     Form::Tall => (Vec2::new(r.range(1.4, 2.0), r.range(1.2, 1.7)), r.range(5.0, 7.0), r.range(3.6, 5.0)),
                 };
-                outline = Some(Outline::new(r, half, contact, cliff, matches!(form, Form::Broad)));
+                plan = Plan::Butte(Outline::new(r, half, contact, cliff, matches!(form, Form::Broad)));
                 tilt = r.range(0.0, 0.08);
-                (blob_k, thickness, recess) = (0.0, (0.3, 1.3), 0.4);
+                (thickness, recess) = ((0.3, 1.3), 0.4);
                 (facet_depth, spacing) = (0.25, (1.4, 3.0));
             }
         }
-        let palette = by_seed(seed, if kind == Kind::Tor { &GRANITE } else { &BEDDED });
-        let mut strata = Strata::new(r, nseed, tilt, thickness, palette);
-        if let Some(o) = outline.as_mut() {
-            o.step_down(&mut strata, r);
+        let mut strata = Strata::new(r, nseed, tilt, thickness, by_seed(seed, &BEDDED));
+        match &mut plan {
+            // A cuesta's dip slope runs along its beds, through the middle of one: cut across the beds, or near a
+            // parting, it would leave a plate of the bed thinner than a cell.
+            Plan::Ridge { center, half, dip_cut, .. } => {
+                let (bottom, top) = strata.span(strata.layer_at(center.y + half.y * 0.6).0);
+                *dip_cut = (bottom + top) * 0.5;
+            }
+            Plan::Butte(o) => o.step_down(&mut strata, r),
         }
-        // A cuesta's dip slope runs along its beds, through the middle of one: cut across the beds, or near a parting,
-        // it would leave a plate of the bed thinner than a cell.
-        let dip_cut = (kind == Kind::Cuesta).then(|| {
-            let (bottom, top) = strata.span(strata.layer_at(blobs[0].center.y + blobs[0].half.y * 0.6).0);
-            (bottom + top) * 0.5
-        });
         // Joints open square to the bedding, as they do in rock that was bedded before it was tilted, and the two sets near
         // square to each other.
         let a0 = r.range(0.0, std::f32::consts::PI);
@@ -211,10 +151,7 @@ impl Jointed {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             faces: Mutex::default(),
             nseed,
-            blobs,
-            outline,
-            blob_k,
-            dip_cut,
+            plan,
             warp_amp: r.range(0.25, 0.5),
             warp_freq: r.range(0.18, 0.3),
             strata,
@@ -227,42 +164,33 @@ impl Jointed {
             // arêtes read as torn.
             flute_amp: match kind {
                 Kind::Butte => 0.22,
-                Kind::Cuesta => 0.0,
-                _ => 0.1,
+                _ => 0.0,
             },
-            coats: match kind {
-                Kind::Tor => {
-                    Coats { dust: 0.45, spalls: 1.0, lichen: 1.4, moss: 0.9, streaks: 1.2, stain: WATER, veins: 1.0, vein_width: (0.01, 0.045) }
-                }
-                // A butte's skirt is all gentle slope, and dust as thick as on a cuesta's ledges frosts it white.
-                _ => Coats {
-                    dust: if kind == Kind::Butte { 0.35 } else { 1.0 },
-                    spalls: 0.7,
-                    lichen: 0.45,
-                    moss: 0.25,
-                    streaks: 0.9,
-                    stain: VARNISH,
-                    veins: 0.35,
-                    vein_width: (0.006, 0.02),
-                },
+            // A butte's skirt is all gentle slope, and dust as thick as on a cuesta's ledges frosts it white. On a
+            // cuesta's broken faces dense streaks hang like a curtain over the joints.
+            coats: Coats {
+                dust: if kind == Kind::Butte { 0.35 } else { 1.0 },
+                spalls: 0.7,
+                lichen: 0.45,
+                moss: 0.25,
+                streaks: if kind == Kind::Cuesta { 0.35 } else { 0.9 },
+                stain: VARNISH,
+                veins: 0.35,
+                vein_width: (0.006, 0.02),
             },
-            bedded: kind != Kind::Tor,
+            uneven: if kind == Kind::Cuesta { 0.4 } else { 0.0 },
+            broken: kind == Kind::Cuesta,
         }
     }
 
     fn mass(&self, p: Vec3) -> f32 {
         let pw = p + warp(p, self.warp_freq, self.nseed) * self.warp_amp * 2.0;
-        if let Some(o) = &self.outline {
-            return o.field(xz(pw), p.dot(self.strata.normal));
+        match &self.plan {
+            Plan::Butte(o) => o.field(xz(pw), p.dot(self.strata.normal)),
+            Plan::Ridge { center, half, rot, dip_cut } => {
+                rounded_box(rot.transpose() * (pw - *center), *half, 0.0).max((self.strata.coord(p) - dip_cut) / self.strata.coord_slope(p))
+            }
         }
-        let mut d = f32::MAX;
-        for b in &self.blobs {
-            d = smin(d, rounded_box(b.rot.transpose() * (pw - b.center), b.half, b.radius), self.blob_k);
-        }
-        if let Some(cut) = self.dip_cut {
-            d = d.max((self.strata.coord(p) - cut) / self.strata.coord_slope(p));
-        }
-        d
     }
 
     fn stratified(&self, p: Vec3, stage: Stage) -> f32 {
@@ -279,7 +207,7 @@ impl Jointed {
     fn planes(&self, p: Vec3) -> [Vec3; 3] {
         const H: f32 = 0.05;
         let g = |f: &dyn Fn(Vec3) -> f32| gradient(f, p, H) / (4.0 * H);
-        [g(&|q| self.strata.coord(q)), g(&|q| self.joint(q, 0, 0)), g(&|q| self.joint(q, 0, 1))]
+        [g(&|q| self.strata.coord(q)), g(&|q| self.even(q, 0)), g(&|q| self.even(q, 1))]
     }
 
     // The beds whose cut, which runs on through the bed above, comes within `reach` metres of bed coordinate `bed`.
@@ -289,16 +217,54 @@ impl Jointed {
     }
 
     fn mantled(&self, layer: usize) -> bool {
-        self.outline.is_some() && self.strata.softness(layer) > 0.5
+        matches!(self.plan, Plan::Butte(_)) && self.strata.softness(layer) > 0.5
     }
 
     fn stagger(&self, layer: usize, set: usize) -> f32 {
         unit(hash(layer as i32, set as i32, 7, self.nseed))
     }
 
-    fn joint(&self, p: Vec3, layer: usize, j: usize) -> f32 {
+    // Where `p` lies across joint set `j`, in spacings, before the set's joints are spread.
+    fn even(&self, p: Vec3, j: usize) -> f32 {
         let offset = 0.35 * perlin(p * 0.22 + Vec3::splat(j as f32 * 9.1), self.nseed ^ 77);
-        p.dot(self.joints[j].normal) / self.joints[j].spacing + offset + self.stagger(layer, j)
+        p.dot(self.joints[j].normal) / self.joints[j].spacing + offset
+    }
+
+    fn joint(&self, p: Vec3, layer: usize, j: usize) -> f32 {
+        self.place(p, layer, j).0
+    }
+
+    // Where `p` lies across joint set `j` in bed `layer`: the coordinate whose integers are the joints, and the one before
+    // the joints were spread, which changes evenly through them, so distances are measured in it.
+    fn place(&self, p: Vec3, layer: usize, j: usize) -> (f32, f32) {
+        let u = self.even(p, j) + self.stagger(layer, j);
+        (self.spread(u, layer, j), u)
+    }
+
+    // Cells to look across, either way, for a joint `metres` off, where the run changes by `rate` per metre.
+    fn cells_within(&self, metres: f32, rate: f32) -> f32 {
+        1.0 + metres * rate / (1.0 - self.uneven)
+    }
+
+    // Where the k-th joint of set `j` lies in bed `layer`, in `run`'s spacings before its stagger.
+    fn joint_at(&self, k: i32, layer: usize, j: usize) -> f32 {
+        k as f32 + self.uneven * (unit(hash(layer as i32, k, j as i32, self.nseed ^ 0x5e7)) - 0.5)
+    }
+
+    // Joints are not evenly spaced: the k-th of a set lies up to half of `uneven` spacings off its place, differently in
+    // each bed. Returns the coordinate with the joints moved to the integers.
+    fn spread(&self, u: f32, layer: usize, j: usize) -> f32 {
+        let at = |k: i32| self.joint_at(k, layer, j);
+        let k = u.floor() as i32;
+        let n = if u < at(k) {
+            k - 1
+        } else if u >= at(k + 1) {
+            k + 1
+        } else {
+            k
+        };
+        let (a, b) = (at(n), at(n + 1));
+        n as f32 + (u - a) / (b - a)
     }
 
     // A block's face depends only on the block, and a block is sampled thousands of times, so each thread remembers
@@ -339,14 +305,15 @@ impl Jointed {
         let m = Mat3::from_cols(self.strata.normal, self.joints[0].normal, self.joints[1].normal).transpose().inverse();
         // Folds and noise bend the cell away from the plain grid, slowly enough that a few steps find its centre.
         let mut c = Vec3::ZERO;
-        for _ in 0..4 {
+        for _ in 0..6 {
             c += m * (centre - coords(c));
         }
         let mine = |p: Vec3| self.strata.layer_at(self.strata.coord(p)).0 == li && (0..2).all(|j| self.joint(p, li, j).floor() as i32 == ids[j + 1]);
         // Folds tilt a bed, and the joints' noise shifts them, by up to about half a metre and a third of a spacing
-        // across a cell, so the search reaches that far past the cell around its centre.
+        // across a cell, and spread joints widen it, so the search reaches that far past the cell around its centre.
         const N: [usize; 3] = [12, 9, 9];
-        let span = Vec3::new(top - bottom + 1.0, self.joints[0].spacing * 1.7, self.joints[1].spacing * 1.7);
+        let span =
+            Vec3::new(top - bottom + 1.0, self.joints[0].spacing, self.joints[1].spacing) * Vec3::new(1.0, 1.7 + self.uneven, 1.7 + self.uneven);
         let rock: Vec<(Vec3, f32)> = (0..N[0] * N[1] * N[2])
             .filter_map(|i| {
                 let at = [i % N[0], i / N[0] % N[1], i / (N[0] * N[1])];
@@ -387,7 +354,6 @@ impl Jointed {
         let mut d = self.stratified(p, stage);
         let layer = self.strata.layer_at(self.strata.coord(p)).0;
         if stage >= Stage::Structure {
-            let joint = |layer: usize, j: usize| self.joint(p, layer, j);
             // A block's face is a plane cut into it. It cuts on through what is left of the bed above, as a fracture
             // does: stopped at the parting, it would leave that remnant standing as a plate over the cut. It is not
             // stopped at a depth either: a depth follows the surface, which the plane meets at a grazing angle, and the
@@ -396,27 +362,27 @@ impl Jointed {
             // block and the eight around it, of the cell beyond the plane, the cells overlapping by a little more than
             // the grain so two cut blocks leave no seam between them. A cut that jumped at a block's edge would leave
             // the step between two blocks to wherever the grid sampled it, a serrated wall.
-            let [bed_slope, j0, j1] = self.planes(p).map(|g| g.length().max(1e-3));
-            let joint_slope = [j0, j1];
+            let [bed_slope, j0, j1] = self.planes(p);
+            let bed_slope = bed_slope.length().max(1e-3);
+            let joint_slope = [j0, j1].map(|g| g.length().max(1e-3));
+            // The planes' nominal directions, the same for every point of a block, so a block chips the same edge
+            // wherever it is asked.
+            let dirs = [self.strata.normal, self.joints[0].normal, self.joints[1].normal];
             let bed = self.strata.coord(p);
             let mut face = |l: usize| {
-                let s = [joint(l, 0), joint(l, 1)];
-                let own = s.map(|s| s.floor() as i32);
+                let [(s0, u0), (s1, u1)] = [0, 1].map(|j| self.place(p, l, j));
+                let u = [u0, u1];
+                let own = [s0, s1].map(|s| s.floor() as i32);
                 let (bottom, top) = self.strata.span(l);
                 let depth = self.facet_depth.min((top - bottom) / 3.0);
                 let beds = (bottom - bed).max(bed - self.strata.span(l + 1).1) / bed_slope;
                 let mut removed = f32::MAX;
-                // A block k cells over lies at least k - 1 cells off.
-                let [r0, r1] = joint_slope.map(|slope| (1.0 + (ask + SEAM) * slope) as i32);
+                // A block k cells over lies at least k - 1 of the narrowest cells off.
+                let [r0, r1] = joint_slope.map(|slope| self.cells_within(ask + SEAM, slope) as i32);
                 for cell in (-r0..=r0).flat_map(|a| (-r1..=r1).map(move |b| [a, b])) {
                     let cell = [own[0] + cell[0], own[1] + cell[1]];
-                    let outside = [0, 1]
-                        .map(|j| {
-                            let m = cell[j] as f32;
-                            (m - s[j]).max(s[j] - m - 1.0) / joint_slope[j] - SEAM
-                        })
-                        .into_iter()
-                        .fold(beds, f32::max);
+                    let sides = [0, 1].map(|j| (self.joint_at(cell[j], l, j), self.joint_at(cell[j] + 1, l, j)));
+                    let outside = [0, 1].map(|j| (sides[j].0 - u[j]).max(u[j] - sides[j].1) / joint_slope[j] - SEAM).into_iter().fold(beds, f32::max);
                     if outside > ask {
                         continue;
                     }
@@ -427,7 +393,20 @@ impl Jointed {
                     };
                     let inset = CUT_LEAST + (depth - CUT_LEAST).max(0.0) * unit(h);
                     let beyond = (p - at).dot(normal) + inset;
-                    removed = removed.min(outside.max(-beyond));
+                    // A block's edge where its face meets a joint or a parting is broken off along a chip square to
+                    // neither, to a depth of 10 to 40 cm.
+                    let roll = |salt: u32| unit(hash(ids[0], ids[1], ids[2], self.nseed ^ salt));
+                    let edge = (roll(0xc1) * 3.0) as usize;
+                    let chip = if self.broken && roll(0xc2) < 0.7 && dirs[edge].dot(normal).abs() < 0.6 {
+                        let from = match edge {
+                            0 => (bed - bottom).min(top - bed) / bed_slope,
+                            j => (u[j - 1] - sides[j - 1].0).min(sides[j - 1].1 - u[j - 1]) / joint_slope[j - 1],
+                        };
+                        0.5 * (from.abs() - beyond - (0.1 + 0.3 * roll(0xc3)))
+                    } else {
+                        f32::MAX
+                    };
+                    removed = removed.min(outside.max((-beyond).min(chip)));
                 }
                 d = d.max(-removed);
             };
@@ -468,16 +447,16 @@ impl Jointed {
         let bed = self.strata.coord(p);
         let mut open = f32::MIN;
         let mut nearest = f32::MAX;
-        // Signed metres from the wall, along the plane's normal `slope`, its width, and how far the crack may run past
-        // its bed.
-        let mut wall = |at: f32, slope: Vec3, gap: f32, bound: f32| {
+        // Signed metres from the wall, along the plane's normal `slope`, its width, how far the crack may run past its
+        // ends, and how deep it goes, as a share of a joint's crack.
+        let mut wall = |at: f32, slope: Vec3, gap: f32, bound: f32, deep: f32| {
             let normal = slope.normalize_or_zero();
             let at = at / slope.length().max(1e-3);
             if (gap - at.abs()).min(bound) <= d.max(open) {
                 return;
             }
             let surface = *surface.get_or_insert_with(|| gradient(|q| self.mass(q), p, LIP_REACH) / (4.0 * LIP_REACH));
-            let depth = CRACK_DEPTH * ground * across(surface, normal, LIP_COS, LIP_COS);
+            let depth = CRACK_DEPTH * deep * ground * across(surface, normal, LIP_COS, LIP_COS);
             let floor = self.solid(p - normal * at, stage, ask).0 + depth;
             open = open.max((gap - at.abs()).min(floor).min(bound));
         };
@@ -486,17 +465,45 @@ impl Jointed {
         for l in self.beds_near(bed, bed_slope, ask).filter(|&l| !self.mantled(l)) {
             let (bottom, top) = self.strata.span(l);
             let inside = (bed - bottom).min(top - bed) / bed_slope;
-            for (j, slope) in [(0, j0), (1, j1)] {
-                let s = self.joint(p, l, j);
+            let places = [0, 1].map(|j| self.place(p, l, j));
+            for (j, run) in [(0, j0), (1, j1)] {
+                let ((s, u), (t, v)) = (places[j], places[1 - j]);
+                let (rate, across) = (run.length().max(1e-3), [j0, j1][1 - j].length().max(1e-3));
                 // A wall further off than a crack's widest half and `ask` opens nothing the hold at DEEP keeps.
-                let reach = (width(1.0) + ask) * slope.length();
-                for k in ((s - reach).ceil() as i32..=(s + reach).floor() as i32).map(|k| k as f32) {
-                    let h = hash(l as i32, k as i32, j as i32, self.nseed ^ 0x0be4);
+                let reach = self.cells_within(width(1.0) + ask, rate);
+                for k in (s - reach).ceil() as i32..=(s + reach).floor() as i32 {
+                    let h = hash(l as i32, k, j as i32, self.nseed ^ 0x0be4);
                     if unit(h) < self.crack_persistence {
-                        wall(s - k, slope, width(unit(h >> 3)), inside);
+                        let at = u - self.joint_at(k, l, j);
+                        wall(at, run, width(unit(h >> 3)), inside, 1.0);
                         if l == layer {
-                            nearest = nearest.min((s - k).abs() / slope.length());
+                            nearest = nearest.min(at.abs() / rate);
                         }
+                    }
+                }
+                // A block is split again by a short fracture beside its joints, which runs in from one of its edges
+                // and from one of its partings and stops inside it.
+                // The blocks either side across the other set are asked too, as a fracture's end reaches past the
+                // block's edge.
+                let cells = (s - reach - 1.0).ceil() as i32..=(s + reach).floor() as i32;
+                let rows = (t - self.cells_within(ask, across)).floor() as i32..=(t + self.cells_within(ask, across)).floor() as i32;
+                let blocks = cells.flat_map(|k| rows.clone().map(move |m| (k, m)));
+                for (k, m) in blocks.filter(|_| self.broken) {
+                    let roll = |salt: u32| unit(hash(l as i32, k, 2 * m + j as i32, self.nseed ^ salt));
+                    if roll(0x5c0) >= 0.5 {
+                        continue;
+                    }
+                    let (a, b) = (self.joint_at(k, l, j), self.joint_at(k + 1, l, j));
+                    let plane = a + (b - a) * (0.2 + 0.6 * roll(0x5c1));
+                    let (lo, hi) = (self.joint_at(m, l, 1 - j), self.joint_at(m + 1, l, 1 - j));
+                    let reach_across = (hi - lo) * (0.3 + 0.4 * roll(0x5c2));
+                    let edge = if roll(0x5c3) < 0.5 { (v - lo).min(lo + reach_across - v) } else { (hi - v).min(v - hi + reach_across) };
+                    let reach_up = (top - bottom) * (0.35 + 0.4 * roll(0x5c4));
+                    let parting = if roll(0x5c5) < 0.5 { (top - bed).min(bed - top + reach_up) } else { (bed - bottom).min(bottom + reach_up - bed) };
+                    let bound = (edge / across).min(parting / bed_slope);
+                    wall(u - plane, run, width(0.0), bound, 0.7 * smoothstep(0.0, 0.8, bound));
+                    if l == layer {
+                        nearest = nearest.min((u - plane).abs() / rate + (-bound).max(0.0));
                     }
                 }
             }
@@ -668,10 +675,6 @@ impl Body for Jointed {
 
     fn surface(&self, p: Vec3) -> Surface {
         let cut = self.cut(p, Stage::Weathering, DEEP);
-        if !self.bedded {
-            let c = self.strata.plain(p) * (0.65 + 0.35 * cut.crack);
-            return Surface { color: c, lamination: 0.0, grain: 0.7, cracks: 0.1, fresh: 0.0 };
-        }
         let soft = self.strata.softness(cut.layer);
         let c = self.strata.banded(p) * (0.65 + 0.35 * cut.crack);
         Surface { color: c, lamination: 0.35 + 0.5 * soft, grain: 0.5 + 0.4 * soft, cracks: 0.6 - 0.3 * soft, fresh: 0.0 }
@@ -686,22 +689,21 @@ impl Body for Jointed {
     }
 
     fn extent(&self) -> (f32, f32) {
-        if let Some(o) = &self.outline {
-            // The warp moves the surface by under a metre.
-            let (reach, top) = o.extent();
-            return (reach + 1.0, top + 1.0);
-        }
-        let reach = self.blobs.iter().map(|b| (b.center * Vec3::new(1.0, 0.0, 1.0)).length() + b.half.length()).fold(0.0, f32::max);
         // The warp moves the surface by under a metre.
-        (reach + 1.0, self.blobs.iter().map(|b| b.center.y + b.half.length()).fold(0.0, f32::max))
+        match &self.plan {
+            Plan::Butte(o) => {
+                let (reach, top) = o.extent();
+                (reach + 1.0, top + 1.0)
+            }
+            Plan::Ridge { center, half, .. } => ((*center * Vec3::new(1.0, 0.0, 1.0)).length() + half.length() + 1.0, center.y + half.length()),
+        }
     }
 
     fn debris(&self) -> Option<Debris> {
-        Some(match (&self.outline, self.bedded) {
+        Some(match self.plan {
             // A butte's soft beds are its slope; what falls from the cliff banks only against their foot.
-            (Some(_), _) => Debris { height: (0.07, 0.12), scatter: 0.7, ..TALUS },
-            (None, true) => TALUS,
-            (None, false) => SWELL,
+            Plan::Butte(_) => Debris { height: (0.07, 0.12), scatter: 0.7, ..TALUS },
+            Plan::Ridge { .. } => TALUS,
         })
     }
 }
@@ -719,7 +721,7 @@ mod tests {
         const DRAWS: u64 = 12_000;
         const LEAST: usize = 5_000;
         let mut failures = Vec::new();
-        for kind in [Kind::Butte, Kind::Cuesta, Kind::Tor] {
+        for kind in [Kind::Butte, Kind::Cuesta] {
             for stage in [Stage::Structure, Stage::Weathering] {
                 let (mut kept, mut differ) = (0, Vec::new());
                 for seed in 0..5u64 {

@@ -164,7 +164,8 @@ impl Formation {
     pub fn of_kind(kind: Kind, seed: u64) -> Self {
         let (mut r, nseed) = stream(seed);
         let body: Box<dyn Body> = match kind {
-            Kind::Butte | Kind::Cuesta | Kind::Tor => Box::new(kinds::jointed::Jointed::new(kind, seed, nseed, &mut r)),
+            Kind::Butte | Kind::Cuesta => Box::new(kinds::jointed::Jointed::new(kind, seed, nseed, &mut r)),
+            Kind::Tor => Box::new(kinds::tor::Tor::new(seed, nseed, &mut r)),
             Kind::Columns => Box::new(kinds::columns::Columns::new(seed, nseed, &mut r)),
             Kind::Arch => Box::new(kinds::arch::Arch::new(seed, nseed, &mut r)),
             Kind::Hoodoos => Box::new(kinds::hoodoos::Hoodoos::new(seed, nseed, &mut r)),

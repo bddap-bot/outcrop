@@ -53,7 +53,7 @@ row cuesta.jpg 600 "mass cut along a bed, soft beds recessed" cuesta-2 "+ blocks
 cut tor-1 0.015 tor 0 1 v long 6 -0.5 8
 cut tor-3 0.015 tor 0 3 v long 6 -0.5 8
 cut tor-4 0.015 tor 0 4 v long 6 -0.5 8
-row tor.jpg 600 "rounded boxes, smooth union" tor-1 "+ joints: faces and cracks" tor-3 "+ grain and a swell" tor-4
+row tor.jpg 600 "slabs of rounded blocks" tor-1 "+ joints open, chips, fractures" tor-3 "+ grain and a swell" tor-4
 
 cut hoodoos-1 0.025 hoodoos 4 1 v long 12.5 -0.5 7
 cut hoodoos-3 0.025 hoodoos 4 3 v long 12.5 -0.5 7

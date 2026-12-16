@@ -392,6 +392,6 @@ fn a_tor_is_old_rock() {
         let open: Vec<&Vertex> = m.vertices.iter().filter(|x| x.pos[1] > 0.25 * height && x.normal[1] > 0.3 && x.color[3] > 0.8).collect();
         let lichen = open.iter().filter(|x| covered(x, Layer::Lichen)).count() as f32 / open.len() as f32;
         println!("tor seed {seed}: lichen crusts {lichen} of {} open vertices", open.len());
-        assert!(open.len() > 300 && lichen > 0.2, "seed {seed}: lichen crusts {lichen} of {} open vertices", open.len());
+        assert!(open.len() > 200 && lichen > 0.2, "seed {seed}: lichen crusts {lichen} of {} open vertices", open.len());
     }
 }

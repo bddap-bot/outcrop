@@ -53,7 +53,7 @@ b(p) = p\cdot\hat n + A\sin\!\big(\omega\, p\cdot\hat d\big) + 0.12\,N(0.35\,p)
 
 $\hat n$ is tilted from vertical by the kind's dip at a random azimuth, $A = U(0, 0.5)$ m, $\omega = U(0.2, 0.5)$ rad/m
 and $\hat d$ a random horizontal direction. Beds are laid from $b = -24$ to $16$ m, each $U(t_0, t_1)$ thick (per kind:
-0.3–1.3 m for a butte, 0.5–1.2 m for a cuesta, 0.6–1.6 m for a tor, 0.25–0.9 m for an arch, 0.4–1.1 m for hoodoos).
+0.3–1.3 m for a butte, 0.5–1.2 m for a cuesta, 0.25–0.9 m for an arch, 0.4–1.1 m for hoodoos).
 Hardness comes in runs: each bed flips from hard to soft with probability 0.55, a hard bed draws $U(0.65,1)$ and a soft
 one $U(0, 0.4)$. Softness is $1 - \text{hardness}$.
 
@@ -64,7 +64,7 @@ over a band $w$ so the field has no step there (a step would mesh as a serrated 
 r(p) = \rho \cdot \mathrm{soft}\big(b(p)\big)^{1.5}
 ```
 
-$\rho$ is 0.4 m for a butte, 0.35 m for a cuesta, 0.25 m for a tor, 0.2 m for an arch. The power 1.5 keeps mid-hard beds
+$\rho$ is 0.4 m for a butte, 0.35 m for a cuesta, 0.2 m for an arch. The power 1.5 keeps mid-hard beds
 nearly flush, so only the soft ones read as shelves. Hoodoos scale width instead (below). The bed colour is the
 palette's first colour lerped 55% toward a random one of its three, scaled by $U(0.88,1.1)(0.85+0.3\,\text{hardness})$:
 hard beds are lighter. Colour grades into the neighbour over the outer 20% of a bed, and the bed above stains the one
@@ -73,9 +73,9 @@ stretched noise makes the streaks vertical. A hack tuned by eye: the 0.12 and 0.
 
 ### Joints
 
-Butte, cuesta and tor are cut by two joint sets, square to the bedding as in rock bedded before it tilted, and near
+Butte and cuesta are cut by two joint sets, square to the bedding as in rock bedded before it tilted, and near
 square to each other: set normals at azimuths $a_0$ and $a_0 + 90° \pm 6°$, each projected off $\hat n$. Each set has a
-spacing $U$ per kind (1.4–3.0 m butte, 1.4–2.8 m cuesta, 1.2–2.4 m tor). The joint coordinate in bed $i$ is
+spacing $U$ per kind (1.4–3.0 m butte, 1.4–2.8 m cuesta). The joint coordinate in bed $i$ is
 
 ```math
 s_j(p) = \frac{p\cdot\hat n_j}{\lambda_j} + 0.35\,N(0.22\,p) + h_j(i)
@@ -92,7 +92,7 @@ block's own cell (found by sampling the cell on a 12×9×9 grid and bisecting ou
 \text{inset} = 0.12 + (\delta - 0.12)\,u, \qquad \delta = \min\!\big(\delta_{\text{kind}}, \tfrac{\text{bed}}{3}\big), \quad u \sim \text{hash}
 ```
 
-with $\delta_{\text{kind}}$ 0.25 m (butte), 0.3 m (cuesta), 0.2 m (tor). What is removed is the union over the block and
+with $\delta_{\text{kind}}$ 0.25 m (butte), 0.3 m (cuesta). What is removed is the union over the block and
 the neighbours within reach (eight, or 24 where joints are close) of "this cell, beyond its plane":
 
 ```math
@@ -125,7 +125,7 @@ f \mathrel{+}= \alpha\,\mathrm{ridged}(1.1x, 0.12y, 1.1z)\,S(0.3,1.5,y)\,\upsilo
 ```
 
 The first term is flutes: noise stretched tenfold in height makes vertical grooves; $\upsilon$ is 0 on faces within 32°
-of level and 1 on walls, so ledges stay flat. $\alpha$ is 0.22 m (butte), 0.1 m (tor) and 0 for a cuesta, whose flutes
+of level and 1 on walls, so ledges stay flat. $\alpha$ is 0.22 m (butte) and 0 for a cuesta, whose flutes
 would notch every bed's lip. The second is grain, coarsest on soft beds; its finest octave spans a few cells, since
 anything finer could only alias. The third pits soft beds where noise peaks. All three are tuned by eye.
 
@@ -182,7 +182,7 @@ thresholds the shader draws per pixel; each is a habitat times a noise:
 \end{aligned}
 ```
 
-Veins are $\mathrm{round}(V\,U(2,6))$ warped planes, $V$ per kind (none on hoodoos, up to six on granite and limestone), each pinching out where a noise falls; the vertex stores the signed
+Veins are $\mathrm{round}(V\,U(2,6))$ warped planes, $V$ per kind (none on hoodoos, up to six on limestone and two on granite), each pinching out where a noise falls; the vertex stores the signed
 distance in half-widths so the shader can draw a vein a centimetre wide with sharp walls. The thresholds and weights
 are all by eye, against photographs. [`materials.jpg`](materials.jpg) shows the layers added one at a time.
 
@@ -277,8 +277,17 @@ f = \max\Big(\mathrm{rbox}(p_w),\ \frac{b(p) - b^*}{|\nabla b|_{\max}}\Big)
 $b^*$ is the middle of the bed at 60% of the box's half height. The cut follows a bed, through its middle, so the
 slope is one bed surface and leaves no plate of bed thinner than a cell; dividing by $b$'s greatest slope keeps the
 field from steepening. The escarpment is the box's other side, where the soft beds recess (left), the joints cut blocks
-(middle) and the talus banks 38–50% up (right). Its beds are at least 0.5 m thick and it takes no flutes. A seed changes
-the form, the dip's direction and angle, the beds and the joints.
+(middle) and the talus banks 38–50% up (right). Its beds are at least 0.5 m thick and it takes no flutes.
+
+Its joints are spread: in each bed the $k$-th joint of a set lies at $k + 0.4\,(\mathrm{hash}(k) - 0.5)$ along the
+even coordinate, so blocks run 0.6 to 1.4 spacings wide, and distances to joints are measured in the even coordinate,
+which does not jump where it crosses one. Half the blocks take a short fracture beside a joint: a plane at 20–80% of
+the block across the set, running in from one edge 30–70% of the way across the other set and down from one parting
+35–75% of the bed, and shallowing to nothing over its last 0.8 m. Seven blocks in ten chip the edge where their face
+meets a joint or a parting not parallel to the face (the planes' nominal directions decide, so a block chips the same
+edge wherever it is asked): rock within $c = U(0.1, 0.4)$ of both is removed,
+$\tfrac12(e + \delta - c) < 0$ with $e$ the distance in from the edge and $\delta$ the depth under the face. A seed
+changes the form, the dip's direction and angle, the beds and the joints.
 
 ## Tor
 
@@ -286,15 +295,28 @@ the form, the dip's direction and angle, the beds and the joints.
 
 ![tor slices](math/tor.jpg)
 
-A tor is corestones: rounded boxes (radius 0.6, half height $U(0.7, 1.4)$, each turned at random about the vertical)
-stacked so each next block's base rises by $2h - 0.9$ (it sits 0.9 m into the one below) and wanders ±0.6 m, joined by
-$\mathrm{smin}_{0.25}$. The plain form is one stack of 3–6, the tall form two stacks of 3–4 about 4 m apart, the broad
-form a cluster of 6–9 lower blocks, 40% with a smaller one on top; the stacks get an outlier 35% of the time. Then the
-same strata (nearly flat, 0.6–1.6 m), joints (1.2–2.4 m) and cracks as the bedded kinds: on granite these stand for the
-horizontal sheeting and the vertical joints that cut it. The rounding is weathering underground, before the blocks
-were bared; the joints then cut flat faces into it (middle). It is granite, so its colour is the palette's mean,
-mottled, with no beds, and it stands in a swell of its own bedrock (right). A seed changes the form, the size, turn and
-offset of every block, and the joints.
+A tor is granite parted into slabs by near-level sheeting joints and into blocks by upright ones, each block weathered
+round on its own. A stack starts 0.35 m into the ground; each slab is a rounded box of half height $U(0.3, 0.5)$
+(40%) or $U(0.55, 1.0)$, half width $w$ shrinking by $U(0.75, 1.05)$ per slab (never under 1 m) and half depth
+$\min(U(0.9, 1.6), 1.2w)$, turned within ±0.2 rad of its stack, resting 0.2 m into the slab below. The pair form is two
+stacks of 4–6 and 3–5 side by side, the tall form one stack of 5–7, the broad form a low cluster of 5–7 stacks of 1–3.
+A slab is split along its length into two (45%) or three (15%) blocks at cuts jittered ±0.3 of an even share, kept
+whole if a block would be under 0.9 m wide; each block of a split shrinks back 3–9 cm from its neighbour, is tipped
+±0.03 rad and turned ±0.06, and thins toward one end at $t = U(-0.08, 0.08)$ per metre:
+
+```math
+f_i = 0.8\,\min(\tau, 1)\,\mathrm{rbox}\big(q_x,\ q_y/\tau,\ q_z\big),\qquad \tau = 1 - t\,\mathrm{clamp}(q_x, \pm h_x)
+```
+
+with $q$ the point in the block's frame and the rounding $U(0.25, 0.5)$ of its least half size. The tor is
+$\min_i f_i$ over the warped point, plus $0.09\,\mathrm{perlin}(0.7p)$ so no face is flat. At the mass stage the
+upright joints are closed (each block reaches its 3–9 cm back); the strata stage opens them. The structure stage breaks
+each block further: 1–5 chips, planes $n\cdot q = c$ through a corner or edge (normal of random signs, one component
+dropped 40% of the time) set 15–60 cm in from the rounded corner, and in 65% of blocks one or two short fractures, a
+plane across a local axis bounded by a rounded rectangle that reaches in 30–70% and 40–90% of the block from one of its
+edges, whose gap is widest at the face and closes inward and toward the tip. Grain and pits come last. It is granite,
+so its colour is one palette colour mottled, with no beds, and it stands in a swell of its own bedrock. A seed changes
+the form, every slab's size, turn, split and the breaks of every block.
 
 ## Hoodoos
 

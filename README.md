@@ -85,22 +85,32 @@ Limestone dissolved by rain into fluted pinnacles and blades, split along its jo
 
 ### butte, cuesta, tor
 
-Bedded rock cut into blocks by two families of joints. Left to right: a butte, flat-lying and
-steep-sided; a cuesta, the same beds tilted; a tor, a stack of granite blocks.
+Rock cut into blocks by joints. Left to right: a butte, steep-sided; a cuesta, bedded rock tilted; a tor, a stack of
+granite slabs.
 
 ![butte, cuesta and tor](docs/jointed.jpg)
 
 A butte is a cliff of hard cap rock standing on the softer beds below it, which have weathered back from under it into a
-broad sloping skirt. Down the skirt each soft bed lies at 26° to 36°, and each hard one stands as a short cliff at its lip
-over a slope of 40° to 50°, with a bench on it 0.4 to 1.5 m wide where the soft bed above has retreated, so the skirt
-steps out by metres from the cliff's foot to the ground. Clefts cut down through the cap along its joints and leave
-buttresses between them. Some buttes keep a spire standing free beside the cliff. Seeds give a broad cap, a mesa wider still, or a narrow tower. A bed's colour grades into its neighbours' across a
+broad sloping skirt. Down the skirt each hard bed stands as a short cliff at its lip, steeper than the soft beds, with a
+bench on it 0.4 to 1.5 m wide where the soft bed above has retreated, so the skirt steps out by metres from the cliff's
+foot to the ground. Clefts cut down through the cap along its joints and leave buttresses between them. Seeds give a broad cap, a mesa wider still, or a narrow tower. A bed's colour grades into its neighbours' across a
 contact that wanders, and the bed above stains the one below in streaks that fade downward; the beds of the cap are near
 one colour.
 
 ![a butte beside a real one](docs/butte.jpg)
 
 Left, butte seed 1 from standing height. Right, the photograph credited under [Talus](#talus).
+
+A cuesta's joints do not fall at even spacing: each lies up to a fifth of a spacing off its place, differently in each
+bed. Beside them, short fractures run into a block from one of its edges and one of its partings and stop inside it,
+shallowing toward their tips, and a block's edge where its face meets a joint or a parting is chipped off 10 to 40 cm
+deep.
+
+A tor is granite parted by sheeting joints into slabs wider than they are tall, some thin and some thick, stacked in
+one pile or two, or spread in a low cluster. Upright joints split most slabs into two or three blocks at uneven places,
+each turned and tipped a little off the slab, and the joints between them stand open. Weathering rounded every block on
+its own, so the joints show as dark gaps; each block thins toward one end, short fractures run in from its edges and
+stop inside it, and some corners are broken off.
 
 ### dome
 
@@ -144,11 +154,12 @@ formed. What a stage does depends on the kind:
 ![the four stages of a group of hoodoos](docs/stages.jpg)
 
 1. Mass. Simple shapes, blended and for some kinds warped by noise, give the bulk outline.
-2. Strata. The bedded kinds (butte, cuesta, tor, arch, hoodoos) are sliced into beds along a tilted,
+2. Strata. The bedded kinds (butte, cuesta, arch, hoodoos) are sliced into beds along a tilted,
    gently folded axis; each bed has a hardness, and soft beds weather back further than hard ones.
+   A tor's upright joints open between the blocks of a slab.
    Karst gets only faint level ledges. Columns have no beds: this is where their cooling cracks
    appear. A dome's layers are the sheets it sheds.
-3. Structure. What breaks the rock up: joints for butte, cuesta and tor, cross joints for columns and the drums lost
+3. Structure. What breaks the rock up: joints for butte and cuesta, short fractures and broken corners for cuesta and tor, cross joints for columns and the drums lost
    off their tops at the cliff's edge, slots cut down through the fin and rills for hoodoos, blades and clefts for karst, cavities for an arch, joints
    cutting down through a dome.
 4. Weathering. Grain, and for every kind but karst the debris banked against its foot (see [Talus](#talus)); pits
@@ -251,7 +262,7 @@ close sharper than 55° would otherwise mesh as a spike narrower than a cell; it
 crossings instead. At a 15 cm cell the break makes meshing 1.2 to 2.4 times slower (best of five runs each way; butte and
 tor are the worst).
 
-In butte, cuesta and tor, each block's face is cut only inside the block's own cell between its joints, so the step between two blocks
+In butte and cuesta, each block's face is cut only inside the block's own cell between its joints, so the step between two blocks
 lies on the joint instead of wherever the grid happened to sample it. Joints run square to the bedding, and a joint cracks
 open only where its plane meets the surface at more than 60°, so no crack runs along beneath a face and cuts a block
 loose to hover over the gap. Its floor is square to its walls. Partings
@@ -276,8 +287,8 @@ depth, so it asks only for the beds, blocks and crack walls within 1.2 m of a po
 below it, and one left out that could still matter would make the floor jump. The test
 `jointed_fields_ignore_what_lies_past_their_hold` checks that asking out to 4 m instead gives the same field, to the
 bit, at points drawn through the rock and just outside it (where the field is at most 0.5), seeds 0 to 4, with at
-least 5,000 per kind and stage above the hold. It guards butte and cuesta: none of the tor points it draws lies deep
-enough for the hold to act (the lowest is at -0.86). The talus's pieces of each size lie at most one to a cell of a grid as wide as that size. A point asks only the nine
+least 5,000 per kind and stage above the hold. It guards butte and cuesta: a tor's field is its blocks alone and asks
+for nothing further off. The talus's pieces of each size lie at most one to a cell of a grid as wide as that size. A point asks only the nine
 cells around it, and where no piece in them is nearer than the least distance a piece in any other cell could lie at,
 the field takes that distance instead, so the field does not step as the point moves into the next cell. The test below
 checks this only for the pieces around butte, cuesta and tor.
@@ -299,8 +310,8 @@ The mesh stops at its cell size, 6 cm in these pictures. Below that the detail i
 pixel, in the fragment shader, from noise in the same world space: grain down to a couple of
 millimetres, laminae that follow the bedding, pock marks and hairline cracks. It shades as relief
 (a perturbed normal and darkened hollows), costs no triangles, and each octave fades out before it
-gets smaller than a pixel, so distant rock does not shimmer. A butte's cliff above its talus from about two metres,
-left the mesh alone, right with the detail on:
+gets smaller than a pixel, so distant rock does not shimmer. A butte's cliff face from about two metres, left the mesh
+alone, right with the detail on:
 
 ![the same close-up without and with per-pixel detail](docs/detail.jpg)
 
