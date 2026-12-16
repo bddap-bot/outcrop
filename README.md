@@ -62,8 +62,9 @@ separate posts. Rain runs straight down every face in rills, so the wall and the
 vertical gullies; the beds' colours show only faintly under them. Spires differ in width, from squat to thin, and in
 height; where they stand free they bulge at the hard beds and narrow at the soft ones. A cap of harder stone shelters
 most spires; a spire that lost its cap has worn lower and to a point. Some seeds give two fins side by side, some a
-single stepped tower under its cap, and some a crown (seed 19 below): a short fin of chunky capped spires, shoulder to
-shoulder at their feet and joined below slots cut a half to two thirds of the way down.
+single stepped tower under its cap, and some a crown (seed 11 below): a short fin of stocky spires under caps wider than
+their necks, shoulder to shoulder and grown together below slots cut a third to three fifths of the way down, bulging
+and necking with the beds all along the row. Under some slots a window is worn through the row.
 
 ![hoodoos](docs/hoodoos.jpg)
 

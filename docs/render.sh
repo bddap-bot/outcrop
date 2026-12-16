@@ -15,7 +15,7 @@ shot() {
 voxel=0.1 shot columns --kind columns --seed 6
 shot arch --kind arch --seed 6
 shot hoodoos --kind hoodoos --seed 4
-shot crown --kind hoodoos --seed 19
+shot crown --kind hoodoos --seed 11
 shot karst --kind karst --seed 6
 shot butte --kind butte --seed 4
 shot cuesta --kind cuesta --seed 2

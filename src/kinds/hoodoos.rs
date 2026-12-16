@@ -21,8 +21,8 @@ enum Form {
     Fins,
     /// What is left when a fin has worn down to its stoutest spire.
     Tower,
-    /// A short fin of spires nearly all of a height and a width, shoulder to shoulder, joined below slots cut halfway
-    /// down.
+    /// A short fin of stocky spires nearly all of a height, shoulder to shoulder, grown together at the waist below
+    /// slots cut about halfway down.
     Crown,
 }
 
@@ -46,12 +46,31 @@ struct Habit {
     /// Half a shallow slot's width, least and most, as a share of the narrower spire's stretch beside it: spires
     /// shoulder to shoulder are parted by the slot alone, and a slit thinner than the mesh's cells would close.
     slit: (f32, f32),
+    /// Whether the spires grow together below each slot's floor, bulging and necking with the beds all along the row,
+    /// rather than standing on a wall: where a soft bed pulls them in, a window opens through the row.
+    waisted: bool,
 }
 
-const WALL: Habit =
-    Habit { stretch: (0.6, 1.5), girth: (0.8, 1.0), capped: (0.8, 1.0), bare: 0.25, notch: (0.05, 0.45), deep: true, slit: (0.05, 0.25) };
-const CROWN: Habit =
-    Habit { stretch: (0.95, 1.1), girth: (1.05, 1.2), capped: (0.96, 1.0), bare: 0.25, notch: (0.3, 0.58), deep: false, slit: (0.15, 0.3) };
+const WALL: Habit = Habit {
+    stretch: (0.6, 1.5),
+    girth: (0.8, 1.0),
+    capped: (0.8, 1.0),
+    bare: 0.25,
+    notch: (0.05, 0.45),
+    deep: true,
+    slit: (0.05, 0.25),
+    waisted: false,
+};
+const CROWN: Habit = Habit {
+    stretch: (0.95, 1.1),
+    girth: (1.05, 1.2),
+    capped: (0.96, 1.0),
+    bare: 0.15,
+    notch: (0.3, 0.58),
+    deep: false,
+    slit: (0.15, 0.3),
+    waisted: true,
+};
 
 // Bed relief and taper make the field change faster with height than distance does; this brings it back under.
 const SLOPE: f32 = 0.35;
@@ -83,6 +102,9 @@ struct Slot {
     gully: f32,
     /// Half the width of the cut through the fin above its floor.
     half_width: f32,
+    /// Between waisted spires, a window worn through the join under a bridge below the floor: its middle's height and
+    /// its half width and half height.
+    window: Option<(f32, Vec2)>,
 }
 
 struct Fin {
@@ -92,6 +114,7 @@ struct Fin {
     half_width: f32,
     height: f32,
     bend: f32,
+    waisted: bool,
     spires: Vec<Spire>,
     slots: Vec<Slot>,
 }
@@ -153,7 +176,15 @@ impl Fin {
                     let notch = r.range(habit.notch.0, habit.notch.1);
                     ((low * (1.0 - notch)).max(0.3 * height), narrow * r.range(habit.slit.0, habit.slit.1))
                 };
-                Slot { along, floor, climb: r.range(CLIMB.0, CLIMB.1), gully: r.range(0.15, 0.35), half_width }
+                // A window stays clear of the talus banked against the foot.
+                let window = (habit.waisted && r.f() < 0.5)
+                    .then(|| {
+                        let top = floor - r.range(0.4, 0.7);
+                        let radius = Vec2::new(narrow * r.range(0.45, 0.6), r.range(0.7, 1.1).min((top - 0.32 * height) * 0.5));
+                        (top - radius.y, radius)
+                    })
+                    .filter(|&(_, radius)| radius.y >= 0.5);
+                Slot { along, floor, climb: r.range(CLIMB.0, CLIMB.1), gully: r.range(0.15, 0.35), half_width, window }
             })
             .collect();
         for (i, s) in spires.iter_mut().enumerate() {
@@ -161,7 +192,25 @@ impl Fin {
             let floor = floors.fold(0.0, f32::max);
             s.shoulder = floor + (s.height - 1.0 - floor).max(0.0) * r.range(0.2, 1.0);
         }
-        Fin { origin, dir, half_length, half_width, height, bend, spires, slots }
+        Fin { origin, dir, half_length, half_width, height, bend, waisted: habit.waisted, spires, slots }
+    }
+
+    /// How far spire `i` is grown together with the neighbour on the side `x` points to, from none above the slot's floor
+    /// to whole below it.
+    fn join(&self, i: usize, x: f32, y: f32) -> f32 {
+        let joined = |slot: Option<&Slot>| slot.map_or(0.0, |s| smoothstep(s.floor + 1.2, s.floor - 0.8, y));
+        let (before, after) = (joined(i.checked_sub(1).and_then(|j| self.slots.get(j))), joined(self.slots.get(i)));
+        before + (after - before) * smoothstep(-0.3, 0.3, x)
+    }
+
+    /// The windows as one cutter, open through the fin; `ragged` wobbles their outline.
+    fn windows(&self, at: Vec2, y: f32, ragged: f32) -> f32 {
+        self.slots
+            .iter()
+            .filter_map(|s| {
+                s.window.map(|(middle, radius)| ((Vec2::new(at.x - s.along, y - middle) / radius).length() - 1.0 + ragged) * radius.min_element())
+            })
+            .fold(f32::INFINITY, f32::min)
     }
 
     /// The slots as one cutter, open through the fin above each floor.
@@ -214,8 +263,8 @@ impl Hoodoos {
                 (vec![Fin::new(r, &WALL, Vec2::ZERO, dir, count, half_width, height)], r.range(0.38, 0.5))
             }
             Form::Crown => {
-                let (count, half_width) = (5 + r.below(3) as usize, r.range(0.8, 1.0));
-                (vec![Fin::new(r, &CROWN, Vec2::ZERO, dir, count, half_width, height)], r.range(0.42, 0.5))
+                let (count, half_width, low) = (5 + r.below(3) as usize, r.range(0.85, 1.1), r.range(0.7, 0.85));
+                (vec![Fin::new(r, &CROWN, Vec2::ZERO, dir, count, half_width, height * low)], r.range(0.48, 0.58))
             }
             Form::Fins => {
                 let (half_width, count) = (r.range(0.7, 0.95), 5 + r.below(4) as usize);
@@ -249,7 +298,8 @@ impl Hoodoos {
         }
     }
 
-    fn spire(&self, s: &Spire, at: Vec2, p: Vec3, soft: f32, rills: f32) -> f32 {
+    /// `join` is how far a waisted spire reaches toward its neighbours where it is grown together with them.
+    fn spire(&self, s: &Spire, at: Vec2, p: Vec3, soft: f32, rills: f32, join: f32) -> f32 {
         let t = (p.y / s.height).clamp(0.0, 1.0);
         let cap = Self::cap(s, p.y);
         let taper = if s.capped { 1.0 - 0.2 * t } else { 1.0 - 0.7 * t * t };
@@ -259,7 +309,7 @@ impl Hoodoos {
         let around = rel.normalize_or_zero();
         width *= 1.0 + 0.12 * perlin(Vec3::new(around.x * 1.3 + s.phase, p.y * 0.3, around.y * 1.3), self.nseed ^ 13);
         let width = width.max(0.18);
-        let half = s.half * width;
+        let half = Vec2::new(s.half.x * width + join * s.span * (0.5 + 0.6 * width), s.half.y * width);
         // A rounded rectangle rather than an ellipse: its distance grows by no more than its half widths do with height.
         let side = rect(rel, half, 0.8 * half.min_element());
         let top = s.height + if s.capped { 0.3 * perlin(Vec3::new(p.x * 0.6, s.phase, p.z * 0.6), self.nseed ^ 29) } else { 0.0 };
@@ -279,7 +329,21 @@ impl Hoodoos {
         }
         // Rain runs straight down every bed in rills, cutting the soft ones a little deeper.
         let rills = ridged(Vec3::new(p.x * 1.1, p.y * 0.05, p.z * 1.1), 3, self.nseed ^ 99) * (0.75 + 0.25 * soft);
-        let spires = fin.spires.iter().map(|s| self.spire(s, at, p, soft, rills)).reduce(|a, b| smin(a, b, 0.4)).expect("a fin has a spire");
+        let spires = fin
+            .spires
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let join = if fin.waisted { fin.join(i, at.x - s.along, p.y) } else { 0.0 };
+                self.spire(s, at, p, soft, rills, join)
+            })
+            .reduce(|a, b| smin(a, b, 0.4))
+            .expect("a fin has a spire");
+        if fin.waisted {
+            let ragged = 0.4 * perlin(p * 0.7, self.nseed ^ 41);
+            let windows = fin.windows(at, p.y, ragged);
+            return if windows.is_finite() { smax(spires, -windows, 0.2) } else { spires };
+        }
         if fin.slots.is_empty() {
             return spires;
         }
@@ -346,8 +410,9 @@ impl Body for Hoodoos {
 mod tests {
     use super::*;
 
-    /// Along the middle of every fin, from the ground to a little below its lowest slot, there is rock: the wall below
-    /// the spires has no hole through it and no spire stands apart from its neighbours down to the ground.
+    /// Along the middle of every fin, from the ground to a little below its lowest slot, there is rock but for a crown's
+    /// windows: the wall below the spires has no other hole through it and no spire stands apart from its neighbours
+    /// down to the ground.
     #[test]
     fn spires_stand_on_one_unbroken_wall() {
         for seed in 0..24 {
@@ -362,12 +427,34 @@ mod tests {
                     let q = fin.world(along);
                     for j in 0..=20 {
                         let y = (floor - 0.5) * j as f32 / 20.0;
+                        if fin.windows(Vec2::new(along, 0.0), y, -0.5) <= 0.0 {
+                            continue;
+                        }
                         let d = h.carve(Vec3::new(q.x, y, q.y), Stage::Weathering);
                         assert!(d < 0.0, "seed {seed}: open at {along:.2} m along the fin, {y:.2} m up ({d})");
                     }
                 }
             }
         }
+    }
+
+    /// Some crowns have a window, open through the row at its middle and clear of the talus.
+    #[test]
+    fn some_crowns_have_a_window() {
+        let mut open = 0;
+        for seed in (0..48).filter(|&s| matches!(by_seed(s, &FORMS), Form::Crown)) {
+            let (mut r, nseed) = crate::stream(seed);
+            let h = Hoodoos::new(seed, nseed, &mut r);
+            for fin in &h.fins {
+                for (s, (middle, _)) in fin.slots.iter().filter_map(|s| s.window.map(|w| (s, w))) {
+                    assert!(middle > 0.3 * fin.height, "seed {seed}: a window at {middle:.2} m is in the talus");
+                    let q = fin.world(s.along);
+                    assert!(h.carve(Vec3::new(q.x, middle, q.y), Stage::Weathering) > 0.0, "seed {seed}: the window at {:.2} m is shut", s.along);
+                    open += 1;
+                }
+            }
+        }
+        assert!(open >= 3, "only {open} windows among twelve crowns");
     }
 
     /// Every fin of more than one spire, but a crown's, has a slot cut down to three tenths of its height or lower; every
