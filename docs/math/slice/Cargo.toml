@@ -1,0 +1,11 @@
+[package]
+name = "slice"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+outcrop = { path = "../../..", default-features = false }
+glam = "0.30"
+png = "0.17"
+rayon = "1.10"

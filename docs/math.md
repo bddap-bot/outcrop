@@ -1,0 +1,492 @@
+# The rock math
+
+How each kind of rock is built, term by term, as the code at commit `c27062f` has it. It assumes you know signed
+distance fields, smooth blends and noise; the one paragraph of background is the notation below. Every slice and
+build-up here is drawn from this repository by [`math/render.sh`](math/render.sh).
+
+**Reading the pictures.** A slice is a plane through `Formation::eval`, the finished field the mesher sees: stone is
+amber (darker deeper in), air is blue with a contour every 25 cm, and the surface is the mint line. A short mint line in open air is where the field
+comes near zero without crossing it, or a sliver thinner than the mesher keeps. A build-up is the
+viewer stopped after each of the four stages (`render --stage 1` to `4`) at a 15 cm cell (25 cm for columns), uncoloured
+until the last; the last stands further back because the talus widens the formation. The pictures use butte seed 1, cuesta 0, tor 0,
+hoodoos 4, arch 6, karst 6, dome 0 and columns 6.
+
+**Notation.** $f < 0$ is rock. $\mathrm{smin}_k(a,b) = b + (a-b)h - k\,h(1-h)$ with $h = \mathrm{clamp}(\tfrac12 +
+\tfrac{b-a}{2k}, 0, 1)$ is the polynomial smooth minimum, and $\mathrm{smax}_k(a,b) = -\mathrm{smin}_k(-a,-b)$.
+$\mathrm{rect}$ and $\mathrm{rbox}$ are the exact rounded rectangle and box. $N(p)$ is gradient (Perlin) noise in
+$[-1,1]$; $\mathrm{fbm}$ sums octaves at half amplitude and 2.03× frequency; $\mathrm{ridged}$ sums
+$(1-|N|)^2$ at 2.1× frequency, so its maxima are sharp crests; $W(p)$ is the distance to the nearest of one random
+point per unit cell (Worley); $V(q)$ is a 2D Voronoi cell on a jittered hexagonal lattice, with $e$, the distance to
+its nearest edge. $S(a,b,x)$ is smoothstep. Every random choice is a uniform draw $U(a,b)$ from a SplitMix64 stream
+seeded by the seed, or a hash of integer coordinates, so the same seed gives the same rock.
+
+## What a seed decides
+
+A kind's seed $s$ picks its form by $s \bmod 3$ ($s \bmod 4$ for hoodoos, which have four), its palette by $s \bmod 5$
+and its proportion by $s \bmod 7$ from $[1.0, 1.3, 0.8, 1.22, 0.72, 1.12, 0.86]$, so neighbouring seeds never share
+them. Everything else comes from the stream. The proportion $\sigma$ stretches only the height:
+
+```math
+f(p) = \min(\sigma, 1)\; f_{\text{kind}}\!\left(x, \tfrac{y}{\sigma}, z\right)
+```
+
+Joints and cliffs stay vertical. The factor $\min(\sigma,1)$ is there because squashing a field makes it change faster
+than distance, and the mesher relies on it not doing that (see [the mesh pass](#the-mesh-pass)).
+
+Last, every kind is buried: $f \leftarrow \max(f, -(y + 0.5))$, so the rock is closed half a metre under the floor.
+
+## The four stages
+
+Every kind answers `carve(p, stage)` and adds terms stage by stage, in the order rock forms: **mass** (the outline),
+**strata** (beds, or what plays their part), **structure** (what breaks it) and **weathering** (grain, then talus).
+Each kind below shows its build-up and slices of the terms that make it.
+
+## Shared layers
+
+### Strata and hardness
+
+The bedded kinds share one bed coordinate, a tilted plane with a fold and a little noise:
+
+```math
+b(p) = p\cdot\hat n + A\sin\!\big(\omega\, p\cdot\hat d\big) + 0.12\,N(0.35\,p)
+```
+
+$\hat n$ is tilted from vertical by the kind's dip at a random azimuth, $A = U(0, 0.5)$ m, $\omega = U(0.2, 0.5)$ rad/m
+and $\hat d$ a random horizontal direction. Beds are laid from $b = -24$ to $16$ m, each $U(t_0, t_1)$ thick (per kind:
+0.3–1.3 m for a butte, 0.5–1.2 m for a cuesta, 0.6–1.6 m for a tor, 0.25–0.9 m for an arch, 0.4–1.1 m for hoodoos).
+Hardness comes in runs: each bed flips from hard to soft with probability 0.55, a hard bed draws $U(0.65,1)$ and a soft
+one $U(0, 0.4)$. Softness is $1 - \text{hardness}$.
+
+A bed's softness moves the surface out by a recess, and the recess is eased across each parting with a smoothstep
+over a band $w$ so the field has no step there (a step would mesh as a serrated wall):
+
+```math
+r(p) = \rho \cdot \mathrm{soft}\big(b(p)\big)^{1.5}
+```
+
+$\rho$ is 0.4 m for a butte, 0.35 m for a cuesta, 0.25 m for a tor, 0.2 m for an arch. The power 1.5 keeps mid-hard beds
+nearly flush, so only the soft ones read as shelves. Hoodoos scale width instead (below). The bed colour is the
+palette's first colour lerped 55% toward a random one of its three, scaled by $U(0.88,1.1)(0.85+0.3\,\text{hardness})$:
+hard beds are lighter. Colour grades into the neighbour over the outer 20% of a bed, and the bed above stains the one
+below in streaks, $S(0.1,0.6,N(2.2x,0.12y,2.2z))\,e^{-\Delta/\ell}$, where $\Delta$ is depth under the contact and the
+stretched noise makes the streaks vertical. A hack tuned by eye: the 0.12 and 0.35 in $b$, the 0.55 run probability.
+
+### Joints
+
+Butte, cuesta and tor are cut by two joint sets, square to the bedding as in rock bedded before it tilted, and near
+square to each other: set normals at azimuths $a_0$ and $a_0 + 90° \pm 6°$, each projected off $\hat n$. Each set has a
+spacing $U$ per kind (1.4–3.0 m butte, 1.4–2.8 m cuesta, 1.2–2.4 m tor). The joint coordinate in bed $i$ is
+
+```math
+s_j(p) = \frac{p\cdot\hat n_j}{\lambda_j} + 0.35\,N(0.22\,p) + h_j(i)
+```
+
+where $h_j(i)\in[0,1)$ is a hash of the bed: each bed's joints are shifted, so the blocks are staggered like brickwork
+and no joint runs straight through the cliff. A block is the triple $(i, \lfloor s_0\rfloor, \lfloor s_1\rfloor)$.
+
+**Block faces.** Each block that reaches within 0.4 m of the surface gets a flat face: a plane whose normal is the
+rock's outward gradient at the block's centre plus a hashed jitter of 0.15, placed to touch the outermost rock of the
+block's own cell (found by sampling the cell on a 12×9×9 grid and bisecting outward), then pushed in by
+
+```math
+\text{inset} = 0.12 + (\delta - 0.12)\,u, \qquad \delta = \min\!\big(\delta_{\text{kind}}, \tfrac{\text{bed}}{3}\big), \quad u \sim \text{hash}
+```
+
+with $\delta_{\text{kind}}$ 0.25 m (butte), 0.3 m (cuesta), 0.2 m (tor). What is removed is the union over the block and
+the neighbours within reach (eight, or 24 where joints are close) of "this cell, beyond its plane":
+
+```math
+\text{removed}(p) = \min_{c}\ \max\big(\text{outside}_c(p),\ -[(p - t_c)\cdot\hat g_c + \text{inset}_c]\big), \qquad f \leftarrow \max(f, -\text{removed})
+```
+
+Because each plane only acts inside its own cell, the step between two blocks lies exactly on the joint. A block's cut
+runs on through the bed above it (a fracture does not stop at a parting), and the field below 1.2 m inside the rock is
+clamped to −1.2, so a point needs to ask only the beds and blocks within 1.2 m. This is what gives flat faces and crisp
+arêtes; nothing about it is rounded.
+
+**Cracks.** A fraction $U(0.45, 0.8)$ of joint planes (hashed per bed and plane) open as cracks of half-width
+$0.07 + 0.3\,g\,(0.5+u)$ with $g = U(0.05, 0.09)$:
+
+```math
+\text{open} = \min\Big(\text{gap} - |a|,\ f_{\text{solid}}(p - \hat n_j a) + 0.6\cdot S(0.3, 1.2, y)\cdot \gamma,\ \text{in-bed}\Big), \qquad f \leftarrow \max(f, \text{open})
+```
+
+$a$ is the signed distance to the joint plane. The floor is the rock's own field read on the plane plus a depth, so the
+floor is square to the walls. $\gamma$ is 0 where the plane meets the surface at less than 60° and 1 where it is steep
+(the surface's direction is the mass gradient averaged over a metre): a crack never runs along under a face and cuts
+a skin of rock loose. The ground term shallows cracks near the floor so no block is cut off from it. The 0.14 m
+minimum width is not geology: it is two cells of the default 6 cm grid, so a crack never closes at one sample and
+opens at the next.
+
+**Weathering on jointed rock.**
+
+```math
+f \mathrel{+}= \alpha\,\mathrm{ridged}(1.1x, 0.12y, 1.1z)\,S(0.3,1.5,y)\,\upsilon \;+\; 0.015(0.6+0.8\,\mathrm{soft})\,\mathrm{fbm}(3p) \;+\; 0.12\,\mathrm{soft}\,S(0.35,0.7,N(1.7p))
+```
+
+The first term is flutes: noise stretched tenfold in height makes vertical grooves; $\upsilon$ is 0 on faces within 32°
+of level and 1 on walls, so ledges stay flat. $\alpha$ is 0.22 m (butte), 0.1 m (tor) and 0 for a cuesta, whose flutes
+would notch every bed's lip. The second is grain, coarsest on soft beds; its finest octave spans a few cells, since
+anything finer could only alias. The third pits soft beds where noise peaks. All three are tuned by eye.
+
+### Talus
+
+Every kind but karst sheds a slope of debris, built as its own field and joined by $\min$.
+
+**Footprint.** On a 25 cm grid a node is rock if the mass is rock at any of four heights up the talus; a Euclidean
+distance transform gives $\phi(q)$, the distance in plan to the rock's foot. The talus height is $H = \text{tallest}
+\cdot U(h_0,h_1)$ and its slope $m = \tan U(\theta_0,\theta_1)$. The surface is a cone that eases into a gentler toe:
+
+```math
+z_{\text{cone}} = H\,w(q) - m\,\phi, \qquad z_{\text{toe}} = H\,w(q) - m\,(\phi - \ell(q)), \qquad z = \mathrm{smax}_{0.25H}\big(z_{\text{cone}},\ \min(0.35\,z_{\text{toe}},\ z_{\text{toe}} + 0.4)\big)
+```
+
+$w = 1 + 0.3\,N(0.18q) + c\,N(0.04q)$ makes the height wander around the foot and gather into cones; $\ell$ pushes the
+toe out in lobes. The slab's field is $(y - z + 0.04\,\mathrm{fbm}(2p))/k$, with $k$ the steepest the cone can get
+($\sqrt{1 + (\sqrt2 m + \text{wander})^2}$, since the interpolated distance transform can steepen to $\sqrt2$).
+
+**Pieces.** Two to four sizes, each half the last, the coarsest 0.3× the formation's height (clamped to 1.4–3 m; for drums, 4.4 column widths). Each
+size has at most one piece per cell of its own size, jittered ±0.35 cell. A piece exists with a probability that falls
+with $t = (\phi - \ell)/\text{spread}$ (the biggest near the foot, the small ones further out) times a drift noise, so they lie in
+runs. A block is a rounded box (radius 0.35 of its smallest half), a granite piece a flat slab (0.85), a basalt piece a
+hexagonal prism; each is tilted to the slope's normal, then sunk by a hashed share of its height, and takes the colour
+of a random point on the rock above the foot. The field asks only the 3×3 cells around $p$ and floors the answer at
+the least distance any further piece could be, so it does not step as $p$ crosses a cell. The talus field is
+$\mathrm{smin}_{0.04}(\text{slab}, \text{pieces})$.
+
+| kind | height (share of the rock) | slope | pieces |
+|---|---|---|---|
+| butte | 7–12% (its soft beds are its slope) | 32–38° | blocks, 3 sizes |
+| cuesta | 38–50% | 32–38° | blocks, 3 sizes |
+| hoodoos | 18–28% | 32–38° | blocks, 3 sizes |
+| columns | 30–42% | 36–40° | drums, 4 sizes |
+| tor, dome | 10–18% (a swell of bedrock) | 12–18° | slabs, 2 sizes |
+| arch | 10–18% | 12–18° | blocks, 2 sizes |
+
+### Cover
+
+What lies on the rock is colour, not shape, and is decided per vertex from the field: its normal $n$, its occlusion
+$\kappa$, its shelter (how much of three points 0.4, 1.2 and 2.5 m overhead is rock) and its lip (how far up the face,
+walking inside the rock, until it leaves). The rind darkens long-exposed rock toward the stain's hue,
+$c\,(\text{stain}/\overline{\text{stain}})^{1/4}\,0.95$; a fresh face (a spalled patch where $\mathrm{fbm}$ of a warped
+point passes 0.245, rock out of the rain, a newly bared dome sheet, a fallen block) shows the rock's own colour,
+brightened. Streaks are lerped toward the stain where a face is steep, rained on, old, inside a stripe of noise that
+reads only the horizontal position, $S(0.1, 0.16, N(6x, 6z) + 0.3N(17x,17z))$, so it runs straight down, and within its own random length of the lip. Dust, lichen and moss are
+thresholds the shader draws per pixel; each is a habitat times a noise:
+
+```math
+\begin{aligned}
+\text{dust} &= D\cdot\text{ledge}\,(0.45 + 0.9(1-\text{open}) + 0.3\,\text{low}) \cdots - 0.42\\
+\text{lichen} &= L\cdot\text{old}\cdot\text{open}\cdot S(-0.45, 0.35, n_y)\,S(0, 0.8, y)(1 - 0.7\,\text{shelter})\,(0.45 + 0.6N(0.45p)) + 0.35\,\text{crusts} - 0.6\\
+\text{moss} &= M\cdot(1-\text{open})(1.2 + 0.8\,\text{low} + 0.3\,\text{ledge})\cdot\text{rained} \cdots - 0.45
+\end{aligned}
+```
+
+Veins are $\mathrm{round}(V\,U(2,6))$ warped planes, $V$ per kind (none on hoodoos, up to six on granite and limestone), each pinching out where a noise falls; the vertex stores the signed
+distance in half-widths so the shader can draw a vein a centimetre wide with sharp walls. The thresholds and weights
+are all by eye, against photographs. [`materials.jpg`](materials.jpg) shows the layers added one at a time.
+
+### The mesh pass
+
+**Sampling.** The field is evaluated on a grid every 4 cells; a 4×4×4 block is sampled at full resolution only if one
+of its corners lies within $\sqrt3 \cdot 2 \cdot 1.6\,\text{cell} + 8\,\text{cm}$ of the surface, and elsewhere is
+interpolated. That skip is sound only if $|\nabla f| \le 1$, so every kind keeps its field growing no faster than
+distance: hoodoos multiply theirs by 0.35, a dome by 0.4, karst by $1/(1 + \text{steepest slope})$, columns by
+one over the worst stretch of their warp. Slower than distance is safe.
+
+**Cleaning to the grid.** A node whose two neighbours along an axis are both on the other side is flipped (a crack or a
+sheet thinner than a cell would mesh as holes or flakes). Rock tapering sharper than 55°, found by chords through the
+rock along the 13 grid directions, ends in a flat break where it is two cells thick; a spire, thin in two directions
+about a near-vertical axis, is kept.
+
+**Dual contouring.** Each sign-changing edge's crossing is found by four steps of false position (a crease makes the
+field non-linear along the edge), and its normal by a gradient 0.01 cells away, so it sees only its own face. The
+cell's vertex minimises $\sum_i (\hat n_i\cdot(x - q_i))^2$, solved from the eigenvectors of $\sum \hat n_i \hat n_i^T$,
+dropping directions whose eigenvalue is under 10% of the largest so a flat cell keeps its vertex central. Faces around
+a vertex are grouped by normal (within 37°) and each group gets its own vertex: arêtes shade hard. Pieces that touch
+neither the ground nor rock that does are dropped.
+
+**Shading.** The normal is the field's gradient. Occlusion reads the field as distance along the normal:
+
+```math
+\kappa = \mathrm{clamp}\Big(1 - 1.4\sum_{k=1}^{3} 0.6^{\,k-1}\max\big(0,\ 0.2k - f(p + 0.2k\,\hat n)/\text{slope}\big),\ 0.15,\ 1\Big)
+```
+
+where "slope" undoes the kind's scale-down. [`edges.jpg`](edges.jpg) compares the mesher before and after the sharp
+features.
+
+### Per-pixel detail
+
+Below the 6 cm cell, `detail.wgsl` builds a height $h$ in metres at each fragment and lights the perturbed normal:
+
+```math
+h = \sum_{i=0}^{5} 0.011\cdot 0.6^i\,\gamma\,\kappa_i\,(v(9\cdot 2.17^i p) - \tfrac12) + \lambda\sum_{f\in\{9,31,83\}} a_f\,\kappa_f\,(v_1(f\,\tilde b) - \tfrac12) - \text{pocks} - \text{cracks}
+```
+
+$v$ is value noise, $\gamma$ the vertex's grain and $\lambda$ its lamination, $\tilde b = b + 0.03(v(2.3p) - \tfrac12)$ the
+bed coordinate wobbled by a few centimetres, so laminae follow the beds but are not ruled lines. Hairline cracks run
+along the level set $v(q) = \tfrac12$ of a slow, warped noise, gated to some stretches. Each octave fades by
+$\kappa_f = 1 - S(0.2, 0.5, f\cdot\text{pixel})$ before its wavelength reaches a pixel, so distant rock does not
+shimmer. The gradient comes from four taps on a tetrahedron, and the normal is $\mathrm{normalize}(n - 1.6(g - n(g\cdot
+n)))$; hollows darken the albedo by the mean height. [`detail.jpg`](detail.jpg) shows a cliff without and with it.
+
+## Butte
+
+![butte build-up](math/butte-build.jpg)
+
+![butte slices](math/butte.jpg)
+
+A butte is not boxes: its mass is a 2D profile swept around a plan. In plan there is one pillar of cap rock, a rounded
+rectangle turned at random (half sizes and cliff height by form: plain 2.2–3.4 × 1.6–2.6 m with a 4–5.5 m cliff, broad
+4.5–6 × 3–4 m with 2.6–3.6 m, tall 1.4–2 × 1.2–1.7 m with 5–7 m), with 3–6 clefts (6–10 for broad) cut into its sides
+by $h = \max(\mathrm{rect}_\text{pillar}, -\min_\text{slot}\mathrm{rect}_\text{slot})$, and with probability 0.55 (0.3
+for broad) a free spire beside it, lower by 10–35% of the cliff. $h$ is the distance out from the plan.
+
+The profile lives in the plane $(h, b)$, $b = p\cdot\hat n$ the bed coordinate without its noise (the cap's
+beds are unfolded). From the cliff's foot it steps down, bed by bed:
+
+```
+contact ← the parting at or above the drawn contact; every bed above it is made hard, one colour, unfolded
+for each bed below, down to b = −2:
+    if the bed above was soft and this one is hard:  bench out U(0.4, 1.5) m, dropping 10–25% of that
+    if hard:  a lip U(0.25, 0.6) m tall at U(70°, 82°)
+    then slope to the bed's bottom at U(26°, 36°) if soft, U(40°, 50°) if hard
+```
+
+The field is the distance in that plane to the polyline from the cap's corner down the steps, negative where
+$b \le \text{top}$ and $h \le \text{out}(b)$, and the smallest over the pillars. A soft bed retreats behind a bench on
+the hard one under it, so the skirt steps out by metres and reads as a profile even in silhouette (left slice). The
+plan point is warped first by 2-octave noise of amplitude 0.5–1 m at 0.18–0.3 cycles/m. Soft beds of the skirt get no
+block cuts (they are mantled by their own debris), the cap gets the joints and flutes of the shared layers (middle and
+right), and the talus banks only 7–12% up, against the skirt's foot. A seed changes the form, the plan's turn, the
+clefts and spire, the bed sequence (and so every bench and lip), and the joints.
+
+## Cuesta
+
+![cuesta build-up](math/cuesta-build.jpg)
+
+![cuesta slices](math/cuesta.jpg)
+
+A cuesta is one box (half sizes by form; turned ±0.3 rad), with beds dipping at $U(0.35, 0.6)$ rad for the plain form,
+$U(0.2, 0.32)$ for broad and $U(0.85, 1.05)$ for tall, cut by its dip slope:
+
+```math
+f = \max\Big(\mathrm{rbox}(p_w),\ \frac{b(p) - b^*}{|\nabla b|_{\max}}\Big)
+```
+
+$b^*$ is the middle of the bed at 60% of the box's half height. The cut follows a bed, through its middle, so the
+slope is one bed surface and leaves no plate of bed thinner than a cell; dividing by $b$'s greatest slope keeps the
+field from steepening. The escarpment is the box's other side, where the soft beds recess (left), the joints cut blocks
+(middle) and the talus banks 38–50% up (right). Its beds are at least 0.5 m thick and it takes no flutes. A seed changes
+the form, the dip's direction and angle, the beds and the joints.
+
+## Tor
+
+![tor build-up](math/tor-build.jpg)
+
+![tor slices](math/tor.jpg)
+
+A tor is corestones: rounded boxes (radius 0.6, half height $U(0.7, 1.4)$, each turned at random about the vertical)
+stacked so each next block's base rises by $2h - 0.9$ (it sits 0.9 m into the one below) and wanders ±0.6 m, joined by
+$\mathrm{smin}_{0.25}$. The plain form is one stack of 3–6, the tall form two stacks of 3–4 about 4 m apart, the broad
+form a cluster of 6–9 lower blocks, 40% with a smaller one on top; the stacks get an outlier 35% of the time. Then the
+same strata (nearly flat, 0.6–1.6 m), joints (1.2–2.4 m) and cracks as the bedded kinds: on granite these stand for the
+horizontal sheeting and the vertical joints that cut it. The rounding is weathering underground, before the blocks
+were bared; the joints then cut flat faces into it (middle). It is granite, so its colour is the palette's mean,
+mottled, with no beds, and it stands in a swell of its own bedrock (right). A seed changes the form, the size, turn and
+offset of every block, and the joints.
+
+## Hoodoos
+
+![hoodoos build-up](math/hoodoos-build.jpg)
+
+![hoodoos along the fin](math/hoodoos.jpg)
+
+![hoodoos across the fin and in plan](math/hoodoos-across.jpg)
+
+Hoodoos are one fin cut into spires. The fin is a slab, $\mathrm{smax}_{0.6}(\mathrm{rect}(a, (L, W)),\ y - H(1 -
+0.15\,e^2))$ with $e$ the position along it from $-1$ to $1$, so it is a little lower at its ends; its axis may bow by
+up to a quarter of its half length. Its length is the sum of its spires' stretches, each $2W\,U(0.6, 1.5)$.
+
+The fin's field at the structure stage is
+
+```math
+f = \mathrm{smax}_{0.15}\Big(\mathrm{smin}_{0.5}\big(\mathrm{smin}_{0.4}(\text{spires}),\ \text{wall}\big),\ -\text{opening}\Big)
+```
+
+**A spire** is a rounded rectangle whose half widths shrink with height and beds:
+
+```math
+w(y) = \underbrace{(1 - 0.2t)}_{\text{capped}}\ \text{or}\ \underbrace{(1 - 0.7t^2)}_{\text{bare}}\ \cdot\ \big(1 - \nu\,\mathrm{soft}(y)(1 - 0.5\,\text{cap})\big)\ \cdot\ (1 + 0.12\,N),\qquad t = y/H_s
+```
+
+$\nu = U(0.38, 0.5)$ (up to 0.6 for a crown or tower) is the neck: a soft bed pulls every spire in at the same height, so they bulge and neck together
+along the row (across slice). A rounded rectangle, not an ellipse, because its distance grows no faster than its half
+widths do. The top is $\mathrm{smax}$ with $y - H_s$ (k 0.35 under a cap, 0.8 for a bare spire, which wears to a
+point). 75% of spires keep a cap (85% in a crown); a capped spire stands at 0.8–1 of the fin, a bare one at 0.6–0.85.
+Rills are $\mathrm{ridged}(1.1x, 0.05y, 1.1z)$, stretched twenty times in height so they run straight down, cutting in
+by $0.6\,w\,\text{rills}$ except on the cap.
+
+**The wall** below the spires is a slab whose top dips to each slot's floor and climbs at $U(0.8, 2.5)$ toward the
+spires either side, no higher than their shoulders; under each slot a Gaussian gully draws its faces in by 15–35%. Its
+soft beds retreat 1.4 times further than a spire's, since a broad face stands in the weather longer.
+
+**The slots** between spires cut the fin through above a floor, $\mathrm{smax}_{0.3}(|a - a_s| - w_s,\ \text{floor} -
+y)$. Most are notches: the floor is the lower spire's top less 5–45% of it. One per fin, and more toward the ends
+($0.15 + 0.4e^4$), cuts down to 20–30% of the fin, and there the wall stands as separate posts.
+
+The **crown** form is a short fin of stocky spires (girth 1.05–1.2 of their stretch, so they overlap) with slots cut
+30–58% down; below each slot's floor a join term widens each spire toward its neighbour over about two metres, and half
+the slots get a window worn through under them. The **tower** is a single spire. **Fins** are two fins, the back one
+lower. The whole field is multiplied by 0.35, which is a blunt fix: bed relief and taper make it change faster than
+distance, and 0.35 is the factor that keeps it under. A seed changes the form, the number and stretch of spires, which
+keep caps, every slot's depth and width, the neck, and the beds.
+
+## Arch
+
+![arch build-up](math/arch-build.jpg)
+
+![arch slices](math/arch.jpg)
+
+An arch is a fin with a hole. The fin is a rounded box (half sizes by form: span 4.6–6.6 × 2.8–4.2 × 0.9–1.5 m, tall
+3.4–4.2 × 4.4–5.4 × 1–1.4 m, bridge 7–8.5 × 2.3–2.8 × 1.4–2 m) with up to two lower side lobes, joined by
+$\mathrm{smin}_{1.1}$. Each lobe thins upward: its depth is scaled by $\tau = 1 + 0.35\,S(-h_y, h_y, y)$ and the
+distance divided by $\tau$, a cheap taper that stays a lower bound. The whole is warped by 0.9 m of noise at 0.22
+cycles/m, which is what makes the fin wander.
+
+The opening is an ellipse in the fin's plane, subtracted with a soft edge:
+
+```math
+f \leftarrow \mathrm{smax}_{0.45}\big(f,\ (1 - k)\,\min(r_x, r_y)\big), \qquad k = \Big\|\Big(\frac{x - c_x}{r_x}, \frac{y - c_y}{r_y}\Big)\Big\|
+```
+
+Its width is 42–60% of the fin (40–50% for the tall form), and its top leaves a span of at least 1.3 m, because the
+cavities below can eat a third of a metre from each side. With probability 0.35 a smaller window goes through one leg.
+Beds recess by $0.2\,\mathrm{soft}^{1.5}$ (middle). Then two kinds of hollow:
+
+```math
+f \mathrel{+}= 0.3\,c\,\mathrm{soft}\cdot S(-0.05, 0.3, N(0.35p))\cdot S\big(0.55, 0.15, W(1.5x, 2.3y, 1.5z)\big) + 0.28\,S(0.5, 0.1, W(0.42p))\,S(0.1, 0.4, N(0.2p))
+```
+
+The first is honeycomb pockets: near a Worley point the field rises (air), only in soft beds and only in patches. The
+second is a few large scoops anywhere. Both are by eye. A seed changes the form, the lobes, the opening's place and
+size, the window, the beds and where the pockets fall.
+
+## Karst
+
+![karst build-up](math/karst-build.jpg)
+
+![karst slices](math/karst.jpg)
+
+![karst in plan](math/karst-plan.jpg)
+
+Karst is a height map, $f = (y - h(x,z))\cdot\mu$, with $\mu = 1/(1 + s_\text{max})$, $s_\text{max}$ the map's steepest slope, so the field grows no
+faster than distance. Peaks are laid by form: a forest of 20–35 in a disc, a ridge of 20–29 along a line, or 4–7 round
+towers. Each peak is stretched along the grain direction and falls across it:
+
+```math
+h_\text{peak} = H\,\max\big(0,\ 1 - \alpha^2 - \beta\big), \quad \alpha = \frac{\text{along}}{R\,\text{stretch}}, \quad \beta = \frac{\max(0, |\text{across}| - 0.1)}{R - 0.1}\ \text{(a blade)}\ \text{or}\ \Big(\frac{\text{across}}{R}\Big)^2\ \text{(a tower)}
+```
+
+so a blade's flank is straight and its crest stands 0.1 m either side of its line, not a knife edge. At the mass stage
+only a low dome under each peak shows (left). At the structure stage $h = \max(h, 0.3\,\text{dome})\cdot(0.7 +
+0.6\,\mathrm{ridged}(0.45q))$, then two joint sets (one along the grain, one across it) open clefts on 70% of their
+planes:
+
+```math
+h \leftarrow \min\big(h,\ 0.25h + 7\,\max(0, d_\text{cleft} - 0.04)\big)
+```
+
+A cleft drops the surface to a quarter of its height within a few centimetres of the joint, and the floor rises at
+slope 7 away from it: walls nearly vertical. Flutes multiply $h$ by $0.72 + 0.28\,\mathrm{ridged}(3.4q)/0.75$, sharp
+crests a third of a metre apart running down every blade (right; plan view below). Level grooves come from the strata
+stage, $0.02\,(1 - S(0, 0.08, \mathrm{frac}(1.3y + 0.2N)))$, one every 0.77 m: their even spacing is a known weakness.
+Karst stands in its bedrock with no talus. A seed changes the form, the peaks' places, heights and widths, the grain,
+the joint spacings and which joints open.
+
+## Dome
+
+![dome build-up](math/dome-build.jpg)
+
+![dome slices](math/dome.jpg)
+
+![a dome's flank close up](math/dome-sheets.jpg)
+
+A dome is an ellipsoid (radii about 10 × 4 × 5.5 m for a whaleback, 7 × 4.6 × 6.5 m for a bornhardt, 5.5 × 5 × 5.3 m for a knob)
+sunk 12–22% of its height into the ground and warped by 0.7 m at 0.12 cycles/m. The distance is the usual bound
+$k_0(k_0 - 1)/k_1$ with $k_0 = \|q/r\|$, $k_1 = \|q/r^2\|$, exact on the surface.
+
+Its skin is sixteen sheets of thickness $t = U(0.1, 0.15)$ m: sheet $k$'s outer face is $m(p) + kt$. How many have come
+off is decided on the surface, at $s = p - \hat\nabla m\,m(p)$, the point's foot on the ellipsoid:
+
+```math
+e(s) = c + (F - c)\,S\Big(0.8, 0, \frac{s_y - c_y}{r_y}\Big) + 4N(0.09s) + 2N(0.25s)
+```
+
+$c = U(0, 1.5)$ sheets gone on the crown, $F = U(3.5, 6)$ on the flanks: an outer sheet mostly ends upslope of the one
+beneath it, its broken edge facing down like a slate's. Sheet $k$ ends where $e + \text{stray}_k(s) - k - \tfrac12$
+crosses zero, $\text{stray}_k$ being its own noise of up to two sheets, so the sheets break in separate arcs rather
+than contour lines. With $\beta = e + \text{stray}_k - k - \tfrac12$ and its surface slope $|\nabla\beta|$, each sheet
+contributes
+
+```math
+\text{shell}_k = \max\Big(m + kt,\ \frac{0.6\,\beta/\mathrm{clamp}(|\nabla\beta|, 0.5, 4) + 0.5\max(m + kt, -t)}{\sqrt{1.25}}\Big)
+```
+
+and the rock is $\min_k \text{shell}_k$ over the few sheets whose edges are near. The first term is the sheet's face;
+the second is its broken edge, carried inward along the normal so it stands across the sheet, and leaning back by
+$\arctan 0.5 = 27°$, because a square edge leaves a crease at its foot that meshes as a row of teeth. Then one to three
+vertical joints groove it ($+0.22\,S(0.9, 0, |\text{distance to plane}|)$), weathering pits pock its upper half
+($+0.16$ near Worley points above 55% of its height), and the whole is multiplied by 0.4 to keep it under distance. A
+sheet bared deeper than the stripping around it is fresh and shows paler rock. A seed changes the form, the turn,
+the sheet thickness, how much is stripped where, every sheet's edge, and the joints.
+
+## Columns
+
+![columns build-up](math/columns-build.jpg)
+
+![columns across the face](math/columns.jpg)
+
+![columns in plan](math/columns-plan.jpg)
+
+Columns are one cooled lava flow cut by a valley. In plan, a point is warped by the columns' lean and a slow bend and
+divided by the column width $\omega = U(0.45, 0.7)$ m; the column is its Voronoi cell on a hexagonal lattice jittered
+by 0.42 of a cell, which gives irregular polygons of uneven width, and $e$ is the distance to the cell's nearest edge:
+
+```math
+q' = \frac{(x,z) + \vec\ell\,y + 0.4\,(N_1, N_2)(0.11p)}{\omega}
+```
+
+The lean $\vec\ell$ is 0.05–0.11, along the face and back into it (columns leaning out over the valley would have
+fallen). A column's shaft is
+
+```math
+f_\text{col} = \max\big(0.04 + \iota + \nu - e\,\omega,\ \ y - T_\text{tilted} - \text{crown}\big)
+```
+
+The gap 0.04 m opens the cracks between columns. Cross joints fall at uneven heights, $(k + 0.45(2u_k - 1))\lambda -
+o$ with $\lambda$ hashed per column between the drum spacings, each tilted up to 0.14 off level so no joint lines up
+with its neighbour's. $\nu = \max(0, 0.09 - 0.6\,d_\text{joint})$ notches each joint, and $\iota$ (up to 0.12 m) sets
+each drum back from the ones above and below. The top rises or sinks from the rim as a low pyramid on the cell (the
+crown term: at the centre it sinks up to 2.4 cm or rises up to 3.6 cm), so the rim is the only crease.
+
+The flow's top is one surface: $T = T_0 + \text{fall}\cdot u + \text{swell}(u) - 2\,\mathrm{ease}(\text{margin}, 4) +
+0.15\,N(0.2q)$, with $\mathrm{ease}$ a parabola that runs on as its tangent, so the flow rolls over at its margins. The
+face is the plane the valley cut: a point's distance behind it is its distance back from a line, bowed by form (out as
+a spur, straight, or back into a bay), curled back into the hill near its ends, and broken by 0.45 m of noise. A column
+whose site is within 1.2–1.8 widths of the face may have lost one to three drums, in runs where the face is most
+broken: its top drops to the cross joint below. Inland the tops differ only by up to 0.12 m, a pavement.
+
+The columns appear at the strata stage, which for this kind is where the cooling cracks open; the structure stage adds
+the cross joints and the lost drums. Below the lower of two neighbouring tops the crack between them closes, $0.14 + 0.168\,\omega$ m down (22–26 cm),
+so it shows only at the tops and where a column stands beside air: at the face (top slice) and where the flow's top
+dips through the plane behind it (plan).
+
+Over the colonnade lies the entablature, 20–45% as thick, its face set back past every column that may have lost
+drums, broken into thinner Voronoi columns (0.8 the width) that bend over a shorter run, with cross fractures every 1.5–3.5 of their
+widths. A thin turf crowns it, deepening back from the edge. In the slice across the face the
+entablature stands as a shell over closed slits; whether those enclosed gaps cost meshing time is not yet measured. The field is divided by the worst stretch of the warp,
+lean and tilts so it stays under distance; that division is what makes columns the slowest kind to mesh. The valley
+side the face is cut in runs on past the picture as land rather than rock (`country_top`), and the talus is drums of
+four sizes. A seed changes the face's direction and bow, the width, lean, drum spacing, which columns lost drums, the
+entablature's thickness, and the climate (dry or wet coats).

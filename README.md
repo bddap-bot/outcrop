@@ -135,6 +135,8 @@ stream. These are seeds 0 to 35, eight to a row, so each column is one kind:
 
 ## How it works
 
+Each kind's construction, term by term with its equations and pictures, is in [the rock math](docs/math.md).
+
 A formation is one signed distance field (a function giving any point's distance to the rock's
 surface, negative inside), built up in four stages, in the order the rock itself
 formed. What a stage does depends on the kind:

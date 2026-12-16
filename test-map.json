@@ -2,7 +2,7 @@
   "about": "Touched-path to test-suite map. First matching rule wins. `tests: []` means consciously untested and carries its why. Commands run from the repo root.",
   "rules": [
     {
-      "paths": ["**/*.md", "docs/*.jpg", "docs/stills/*.jpg", ".gitignore", "LICENSE", "test-map.json", "rustfmt.toml"],
+      "paths": ["**/*.md", "docs/*.jpg", "docs/stills/*.jpg", ".gitignore", "LICENSE", "test-map.json", "rustfmt.toml", "docs/math/*.jpg"],
       "tests": [],
       "why": "prose, pictures and the licence: nothing executes them"
     },
@@ -12,14 +12,19 @@
       "why": "exercise the storyboard and decode both streams without synthesizing the narration again"
     },
     {
-      "paths": ["docs/render.sh"],
-      "tests": ["bash -n docs/render.sh"],
+      "paths": ["docs/render.sh", "docs/math/render.sh"],
+      "tests": ["bash -n docs/render.sh", "bash -n docs/math/render.sh"],
       "why": "it needs a GPU to run; the syntax check is what a landing can afford, and its output is looked at by whoever regenerates the pictures"
     },
     {
       "paths": ["shell.nix"],
       "tests": ["nix-instantiate --parse shell.nix", "nix-shell --run 'cargo build --tests'"],
       "why": "the pinned dev environment: a build inside it catches a missing package"
+    },
+    {
+      "paths": ["docs/math/slice/**"],
+      "tests": ["nix-shell --run 'cargo fmt --manifest-path docs/math/slice/Cargo.toml --check'", "nix-shell --run 'cargo clippy --manifest-path docs/math/slice/Cargo.toml -- --deny warnings'"],
+      "why": "the slice tool the rock math's pictures are drawn with: its own crate, outside the library's suite"
     },
     {
       "paths": ["**/*.rs", "**/*.wgsl", "Cargo.toml", "Cargo.lock"],

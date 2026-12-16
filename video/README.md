@@ -2,6 +2,8 @@
 
 [Watch the narrated first half](../docs/explainer-part1.mp4) · [Read the script and shot list](script.md)
 
+`explainer-part1.mp4` does not follow this script yet: it spends most of its first half on distance fields in general. It is to be cut again to `script.md`, which builds each rock on screen one term at a time.
+
 ## Render
 
 Run from the root with a fresh output directory. Each block quote in the script becomes one voice clip, spoken a sentence at a time with a short pause between sentences. Its length sets the shot duration, with a quarter second of lead and a short hold at the end. The main picture changes inside a shot are keyed to the sentences named in `CUES` in `video/cut.py`, so they stay with the narration whatever its pace. `VOICE` sets the narrator: Kokoro's `am_michael`, or VelvetVoice's `anna` with `VOICE = "velvet", "anna"`.
