@@ -283,9 +283,9 @@ Its joints are spread: in each bed the $k$-th joint of a set lies at $k + 0.4\,(
 even coordinate, so blocks run 0.6 to 1.4 spacings wide, and distances to joints are measured in the even coordinate,
 which does not jump where it crosses one. Half the blocks take a short fracture beside a joint: a plane at 20–80% of
 the block across the set, running in from one edge 30–70% of the way across the other set and down from one parting
-35–75% of the bed, and shallowing to nothing over its last 0.8 m. Seven blocks in ten chip the edge where their face
+35–75% of the bed, and shallowing to nothing over its last 0.8 m. Seven draws in ten ask a block to chip the edge where its face
 meets a joint or a parting not parallel to the face (the planes' nominal directions decide, so a block chips the same
-edge wherever it is asked): rock within $c = U(0.1, 0.4)$ of both is removed,
+edge wherever it is asked), and fewer than that show a chip: rock within $c = U(0.1, 0.4)$ of both is removed,
 $\tfrac12(e + \delta - c) < 0$ with $e$ the distance in from the edge and $\delta$ the depth under the face. A seed
 changes the form, the dip's direction and angle, the beds and the joints.
 
@@ -457,11 +457,30 @@ contributes
 
 and the rock is $\min_k \text{shell}_k$ over the few sheets whose edges are near. The first term is the sheet's face;
 the second is its broken edge, carried inward along the normal so it stands across the sheet, and leaning back by
-$\arctan 0.5 = 27°$, because a square edge leaves a crease at its foot that meshes as a row of teeth. Then one to three
+$\arctan 0.5 = 27°$, because a square edge leaves a crease at its foot that meshes as a row of teeth.
+
+At the structure stage a thicker outer sheet lies on the crown and shoulders, broken into slabs. Cross joints are the
+walls of the Voronoi cells of $s/1.7$ in the dome's turned frame, so slabs run about 1.7 m across; with $a$ the cell of
+$s$ and $j$ the distance in metres in from its nearest wall, slab $a$ of thickness $T_a$ over the sheeted rock $d$ is
+
+```math
+\text{slab}_a = \max\Big(d - T_a,\ \frac{0.04 - j + 0.2\,\mathrm{clamp}(d, 0, T_a)}{\sqrt{1.04}}\Big)
+```
+
+a block whose joint faces stand 4 cm off the wall at its foot and lean back toward its top, and the rock is
+$\min(d, \text{slab}_a, \beta)$ with $\beta = \max\big((0.04 + j)/\sqrt{1.04},\ d - 1.4T\big)$, a bound on the
+distance to every neighbour's slab that meets $a$'s at the wall, so the field stays whole across the joint. A
+cell keeps its slab when $S(h_0 - 0.15, h_0 + 0.25, u)\,S(0.7, 0.92, n_y)(1 + 0.8N(0.12x)) > 0.3 + 0.6\,\mathrm{hash}$,
+with $x$ its cell's centre, $u$ that centre's height as a share of the dome's, $n_y$ the upward part of the mass's
+normal there and $h_0 = U(0.62, 0.78)$: the sheet holds on the crown and where the dome is gentle, thins in patches
+down the shoulders and ends whole slabs at a time. A kept slab is $T_a = T(0.6 + 0.8\,\mathrm{hash})$
+thick, $T = U(0.22, 0.38)$ m, so neighbours stand at different heights. Four to nine slabs have slid off: rounded
+boxes 0.6–1.6 × 0.6–1.4 m and 70–120% of $T$ thick, lying on the face bared below at heights $u = 0.35$ to $h_0 - 0.05$,
+turned at random about its normal and tipped 0.02–0.1 rad. Then one to three
 vertical joints groove it ($+0.22\,S(0.9, 0, |\text{distance to plane}|)$), weathering pits pock its upper half
 ($+0.16$ near Worley points above 55% of its height), and the whole is multiplied by 0.4 to keep it under distance. A
 sheet bared deeper than the stripping around it is fresh and shows paler rock. A seed changes the form, the turn,
-the sheet thickness, how much is stripped where, every sheet's edge, and the joints.
+the sheet thickness, how much is stripped where, every sheet's edge, the slabs, and the joints.
 
 ## Columns
 

@@ -1,6 +1,6 @@
 use crate::cover::{Coats, WATER};
-use crate::noise::{perlin, worley};
-use crate::shape::{by_seed, ellipsoid, gradient, grain, smoothstep, warp, Rng};
+use crate::noise::{hash, perlin, unit, voronoi3, worley};
+use crate::shape::{by_seed, ellipsoid, gradient, grain, rounded_box, smoothstep, warp, Rng};
 use crate::talus::{Debris, SWELL};
 use crate::{Body, Stage, Surface};
 use glam::{Mat3, Vec3};
@@ -26,12 +26,26 @@ const DEEPEST: f32 = 0.7;
 // A broken edge leans back by the arctangent of this from square to its sheet, for at most one sheet's depth: a square
 // edge leaves a crease at its foot that meshes as a row of teeth. Its lip closes at 63°, wider than the mesher's 55° break.
 const BEVEL: f32 = 0.5;
+// The spacing of the cross joints that break the crown's sheet into slabs, in metres.
+const JOINTS: f32 = 1.7;
+// How far a joint between slabs widens per metre up the slab: weathering opens it from the top.
+const LEAN: f32 = 0.2;
+// The thinnest and thickest slab, as shares of the crown sheet's thickness.
+const THINNEST: f32 = 0.6;
+const THICKEST: f32 = 1.4;
 
 #[derive(Clone, Copy)]
 enum Form {
     Whaleback,
     Bornhardt,
     Knob,
+}
+
+/// A slab broken off the crown, lying on the face below.
+struct Loose {
+    center: Vec3,
+    rot: Mat3,
+    half: Vec3,
 }
 
 pub struct Dome {
@@ -46,6 +60,10 @@ pub struct Dome {
     joints: Vec<(Vec3, f32)>,
     base: Vec3,
     stain: Vec3,
+    slab_thickness: f32,
+    /// The height, as a share of the dome's, around which the crown's slab sheet gives out.
+    slab_line: f32,
+    loose: Vec<Loose>,
 }
 
 impl Dome {
@@ -65,7 +83,7 @@ impl Dome {
         let base = Vec3::from(by_seed(seed, &PALETTES)) * r.range(0.92, 1.06);
         let thickness = r.range(0.1, 0.15);
         let deepest = DEEPEST * radii.min_element().powi(2) / radii.max_element() / thickness;
-        Dome {
+        let mut dome = Dome {
             nseed,
             rot: Mat3::from_rotation_y(r.angle()),
             center,
@@ -77,7 +95,30 @@ impl Dome {
             joints,
             base,
             stain: Vec3::new(0.62, 0.42, 0.26).lerp(Vec3::new(0.36, 0.33, 0.30), r.f()),
+            slab_thickness: r.range(0.22, 0.38),
+            slab_line: r.range(0.62, 0.78),
+            loose: Vec::new(),
+        };
+        dome.loose = (0..4 + r.below(6)).map(|_| dome.fallen(r)).collect();
+        dome
+    }
+
+    /// A slab come off the crown and slid down onto the bare face below, a little askew.
+    fn fallen(&self, r: &mut Rng) -> Loose {
+        let up = r.range(0.35, self.slab_line - 0.05).asin();
+        let az = r.angle();
+        let dir = self.rot * Vec3::new(up.cos() * az.cos() * self.radii.x, up.sin() * self.radii.y, up.cos() * az.sin() * self.radii.z);
+        let mut on = self.center + dir;
+        for _ in 0..3 {
+            on -= gradient(|q| self.mass(q), on, 0.05).normalize() * self.mass(on);
         }
+        let n = gradient(|q| self.mass(q), on, 0.05).normalize();
+        let (_, bared, _, _) = self.sheeted(on);
+        let half = Vec3::new(r.range(0.3, 0.8), self.slab_thickness * r.range(0.35, 0.6), r.range(0.3, 0.7));
+        let tilt = Mat3::from_axis_angle(Vec3::new(r.range(-1.0, 1.0), 0.0, r.range(-1.0, 1.0)).normalize(), r.range(0.02, 0.1));
+        let x = n.cross(Vec3::Y).try_normalize().unwrap_or(Vec3::X);
+        let frame = Mat3::from_cols(x, n, x.cross(n)) * Mat3::from_rotation_y(r.angle());
+        Loose { center: on - n * self.thickness * bared as f32 + n * half.y * 0.2, rot: tilt * frame, half }
     }
 
     fn local(&self, p: Vec3) -> Vec3 {
@@ -107,8 +148,8 @@ impl Dome {
     }
 
     /// Thin sheets parallel to the surface, stripped in arcs: a low step wherever one ends. Also which sheet is bared,
-    /// and the stripping around it.
-    fn sheeted(&self, p: Vec3) -> (f32, usize, f32) {
+    /// the stripping around it, and the point's foot on the mass.
+    fn sheeted(&self, p: Vec3) -> (f32, usize, f32, Vec3) {
         let m = self.mass(p);
         // Where a sheet broke away is decided on the surface and carried inward along its normal, so each broken edge
         // stands across its sheet rather than meeting it at a grazing angle in rock thinner than a cell.
@@ -133,16 +174,50 @@ impl Dome {
             }
             d = d.min(shell);
         }
-        (d, bared, e)
+        (d, bared, e, s)
+    }
+
+    /// The thickness of cell `c`'s slab, where the crown's sheet still lies: high on the dome and where it is gentle
+    /// enough to hold a slab, patchy, whole cells at a time so its edge steps along the joints.
+    fn slab_at(&self, c: [i32; 3]) -> Option<f32> {
+        let h = hash(c[0], c[1], c[2], self.nseed ^ 0x51ab);
+        let at = self.rot * (Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32) + 0.5) * JOINTS;
+        let up = (at.y - self.center.y) / self.radii.y;
+        let level = gradient(|q| self.mass(q), at, 0.05).normalize_or_zero().y;
+        let cover = smoothstep(self.slab_line - 0.15, self.slab_line + 0.25, up)
+            * smoothstep(0.7, 0.92, level)
+            * (1.0 + 0.8 * perlin(at * 0.12, self.nseed ^ 90));
+        (cover > 0.3 + 0.6 * unit(h)).then(|| self.slab_thickness * (THINNEST + (THICKEST - THINNEST) * unit(h.wrapping_mul(0x2545_f491))))
+    }
+
+    /// The crown's outer sheet, thicker than those beneath, broken by cross joints into slabs of uneven size and
+    /// thickness, some gone; each a block on the sheeted rock `under`, its joints open a few centimetres. `s` is the
+    /// point's foot on the dome's mass.
+    fn slabs(&self, s: Vec3, under: f32) -> f32 {
+        let cell = voronoi3(self.rot.transpose() * s / JOINTS, self.nseed ^ 0x5ab);
+        let (inside, lean) = (cell.edge * JOINTS, (1.0 + LEAN * LEAN).sqrt());
+        // Every neighbour's slab lies past a wall at least `inside` off, and none is thicker than `THICKEST` sheets:
+        // a bound on the distance to them that agrees with this cell's slab at the wall.
+        let beyond = ((0.04 + inside) / lean).max(under - THICKEST * self.slab_thickness);
+        self.slab_at(cell.id).map_or(beyond, |t| {
+            let wall = (0.04 - inside + LEAN * under.clamp(0.0, t)) / lean;
+            (under - t).max(wall).min(beyond)
+        })
     }
 
     fn field(&self, p: Vec3, stage: Stage) -> (f32, f32) {
         let (mut d, mut lag) = (self.mass(p), 0.0);
         if stage >= Stage::Strata {
-            let (sheeted, bared, stripping) = self.sheeted(p);
+            let (sheeted, bared, stripping, s) = self.sheeted(p);
             (d, lag) = (sheeted, bared as f32 - stripping);
+            if stage >= Stage::Structure {
+                d = d.min(self.slabs(s, d));
+            }
         }
         if stage >= Stage::Structure {
+            for l in &self.loose {
+                d = d.min(rounded_box(l.rot.transpose() * (p - l.center), l.half, 0.06));
+            }
             for (i, (n, off)) in self.joints.iter().enumerate() {
                 let across = (p.dot(*n) - off + 0.4 * perlin(p * 0.2, self.nseed ^ (60 + i as u32))).abs();
                 d += 0.22 * smoothstep(0.9, 0.0, across);
@@ -184,7 +259,7 @@ impl Body for Dome {
     }
 
     fn extent(&self) -> (f32, f32) {
-        (self.radii.x.max(self.radii.z) + WARP + 2.2, self.center.y + self.radii.y + WARP + 0.3)
+        (self.radii.x.max(self.radii.z) + WARP + 2.2, self.center.y + self.radii.y + WARP + 0.7)
     }
 
     fn scale(&self, _: Stage) -> f32 {
@@ -203,11 +278,13 @@ mod tests {
 
     struct Hit {
         y: f32,
-        sheet: Option<usize>,
+        /// The sheet bared, by how many have come off above it; -1 for the crown's slab sheet.
+        sheet: Option<i32>,
     }
 
     /// Rays from the dome's centre, 2° apart in azimuth and 1° in elevation, each to where it leaves the dome's mass:
-    /// the sheet bared there, or none where the ground or the swell at its foot covers it.
+    /// the sheet bared there, the crown's slab sheet where it lies, or none where the ground or the swell at its foot
+    /// covers it.
     fn survey(seed: u64) -> (Dome, Vec<Vec<Hit>>) {
         let (mut r, nseed) = crate::stream(seed);
         let dome = Dome::new(seed, nseed, &mut r);
@@ -236,7 +313,11 @@ mod tests {
                         let n = gradient(|q| dome.mass(q), s, 0.01).normalize();
                         let sheet = dome.sheeted(s - n * 0.5 * dome.thickness).1;
                         let bared = s - n * dome.thickness * sheet as f32 + n * 0.08;
-                        let open = bared.y > 0.0 && f.eval(Vec3::new(bared.x, bared.y * f.proportion, bared.z), Stage::Weathering) > 0.0;
+                        let (sheet, out) = match dome.slabs(s, dome.sheeted(bared).0) < 0.0 {
+                            true => (-1, s + n * (dome.slab_thickness * 1.4 + 0.08)),
+                            false => (sheet as i32, bared),
+                        };
+                        let open = out.y > 0.0 && f.eval(Vec3::new(out.x, out.y * f.proportion, out.z), Stage::Weathering) > 0.0;
                         Hit { y: s.y, sheet: open.then_some(sheet) }
                     })
                     .collect()
@@ -251,7 +332,7 @@ mod tests {
         let mut seen = vec![false; na * ne];
         let mut count = 0;
         for start in 0..na * ne {
-            let Some(k) = hits[start / ne][start % ne].sheet else { continue };
+            let Some(k) = hits[start / ne][start % ne].sheet.filter(|&k| k >= 0) else { continue };
             if seen[start] {
                 continue;
             }
@@ -282,7 +363,7 @@ mod tests {
         for seed in 0..5 {
             let (dome, hits) = survey(seed);
             let top = dome.center.y + dome.radii.y;
-            let mut sheets: Vec<usize> = hits.iter().flatten().filter_map(|h| h.sheet).collect();
+            let mut sheets: Vec<i32> = hits.iter().flatten().filter_map(|h| h.sheet).filter(|&k| k >= 0).collect();
             sheets.sort_unstable();
             sheets.dedup();
             let mut regions = [[0usize; 4]; 3];

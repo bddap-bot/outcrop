@@ -85,7 +85,7 @@ Limestone dissolved by rain into fluted pinnacles and blades, split along its jo
 
 ### butte, cuesta, tor
 
-Rock cut into blocks by joints. Left to right: a butte, steep-sided; a cuesta, bedded rock tilted; a tor, a stack of
+Rock cut into blocks by joints. Left to right: a butte, steep-sided; a cuesta, tilted rock broken by joints; a tor, a stack of
 granite slabs.
 
 ![butte, cuesta and tor](docs/jointed.jpg)
@@ -106,11 +106,11 @@ bed. Beside them, short fractures run into a block from one of its edges and one
 shallowing toward their tips, and a block's edge where its face meets a joint or a parting is chipped off 10 to 40 cm
 deep.
 
-A tor is granite parted by sheeting joints into slabs wider than they are tall, some thin and some thick, stacked in
-one pile or two, or spread in a low cluster. Upright joints split most slabs into two or three blocks at uneven places,
+A tor is granite parted by sheeting joints into slabs, some thin and some thick, stacked in
+one pile or two, or spread in a low cluster. Upright joints split some slabs into two blocks and a few into three at uneven places,
 each turned and tipped a little off the slab, and the joints between them stand open. Weathering rounded every block on
-its own, so the joints show as dark gaps; each block thins toward one end, short fractures run in from its edges and
-stop inside it, and some corners are broken off.
+its own, so the joints show as dark gaps. Each block also thins toward one end, takes short fractures that run in from
+its edges and stop inside it, and loses some corners, though from standing height none of that shows.
 
 ### dome
 
@@ -118,8 +118,11 @@ Granite that swelled as the rock above it wore away and shed curved sheets paral
 A dome is wider than it is tall, and its skin is sixteen sheets, each 10 to 15 cm thick. How many have come off
 follows broad lobes, fewer on the crown than down the flanks, so an outer sheet mostly ends upslope of the one beneath
 it, its broken edge facing down the slope like a slate's; where each sheet ends wanders on its own, so they break into
-separate pieces whose edges step in low arcs over the dome. Left to right: a whaleback, a round bornhardt and a
-narrower rounded knob.
+separate pieces whose edges step in low arcs over the dome. On the crown and shoulders lies a thicker outer sheet,
+broken by cross joints into slabs about 1.7 m across and 13 to 53 cm thick, each its own thickness; the joints
+between them stand open, and where the sheet has gone whole slabs are missing, so its edge steps
+along the joints. A few slabs have slid off it and lie a little askew on the bare face below. Left to right: a
+whaleback, a round bornhardt and a narrower rounded knob.
 
 ![whaleback, bornhardt and knob](docs/dome.jpg)
 
@@ -190,7 +193,7 @@ slope, a block more than half buried, a drum of column less so and a slab lying 
 rock breaks into: angular blocks from bedded rock, slabs from granite, drums of column on their sides or on end. Karst
 stands in its bedrock with nothing fallen.
 
-![a butte on its talus beside a real one, and a tor in its swell of ground beside a real one](docs/talus.jpg)
+![a butte on its talus beside a real one, and a tor beside a real one in its ground](docs/talus.jpg)
 
 Left, butte seed 1 and tor seed 1 from the default camera. Right,
 [West Mitten Butte, Monument Valley](https://commons.wikimedia.org/wiki/File:West_Mitten_Butte,_Monument_Valley,_Arizona.jpg)
@@ -388,8 +391,8 @@ idle machine is faster than this. For every kind but karst, which stands in its 
 | kind | triangles | field | meshing | shading | total |
 |---|---|---|---|---|---|
 | butte | 98k | 15.15 s | 12.23 s | 7.74 s | 36.47 s |
-| cuesta | 83k | 5.54 s | 7.64 s | 4.40 s | 17.95 s |
-| tor | 34k | 2.28 s | 0.89 s | 1.28 s | 4.61 s |
+| cuesta | unmeasured | | | | |
+| tor | unmeasured | | | | |
 | arch | 87k | 1.38 s | 0.64 s | 0.41 s | 2.47 s |
 | hoodoos | 68k | 2.70 s | 2.01 s | 1.29 s | 6.02 s |
 | karst | 49k | 2.17 s | 2.44 s | 1.23 s | 5.92 s |

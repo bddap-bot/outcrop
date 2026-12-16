@@ -130,22 +130,37 @@ pub fn voronoi(p: Vec2, jitter: f32, seed: u32) -> Cell {
     Cell { id, site: a, edge, neighbour: neighbour.0, neighbour_site: neighbour.1 }
 }
 
+pub struct Cell3 {
+    pub id: [i32; 3],
+    pub edge: f32,
+}
+
+fn site3(c: [i32; 3], seed: u32) -> Vec3 {
+    let h = hash(c[0], c[1], c[2], seed);
+    Vec3::new(c[0] as f32 + unit(h), c[1] as f32 + unit(h.wrapping_mul(0x9e37_79b9)), c[2] as f32 + unit(h.wrapping_mul(0x85eb_ca6b)))
+}
+
+fn around(c: [i32; 3], r: i32) -> impl Iterator<Item = [i32; 3]> {
+    let w = 2 * r + 1;
+    (0..w * w * w).map(move |i| [c[0] + i % w - r, c[1] + i / w % w - r, c[2] + i / (w * w) - r])
+}
+
+/// The Voronoi cell of unit spacing that `p` falls in, and how far `p` lies inside it from its nearest wall.
+pub fn voronoi3(p: Vec3, seed: u32) -> Cell3 {
+    let f = p.floor();
+    let here = [f.x as i32, f.y as i32, f.z as i32];
+    let near = |c: [i32; 3]| site3(c, seed).distance_squared(p);
+    let id = around(here, 2).min_by(|a, b| near(*a).total_cmp(&near(*b))).unwrap_or(here);
+    let a = site3(id, seed);
+    let wall = |c: [i32; 3]| {
+        let b = site3(c, seed);
+        ((a + b) * 0.5 - p).dot((b - a).normalize())
+    };
+    let edge = around(id, 2).filter(|c| *c != id).map(wall).fold(f32::MAX, f32::min);
+    Cell3 { id, edge }
+}
+
 pub fn worley(p: Vec3, seed: u32) -> f32 {
     let f = p.floor();
-    let (ix, iy, iz) = (f.x as i32, f.y as i32, f.z as i32);
-    let mut best = f32::MAX;
-    for k in -1..=1 {
-        for j in -1..=1 {
-            for i in -1..=1 {
-                let h = hash(ix + i, iy + j, iz + k, seed);
-                let s = Vec3::new(
-                    (ix + i) as f32 + unit(h),
-                    (iy + j) as f32 + unit(h.wrapping_mul(0x9e37_79b9)),
-                    (iz + k) as f32 + unit(h.wrapping_mul(0x85eb_ca6b)),
-                );
-                best = best.min(s.distance_squared(p));
-            }
-        }
-    }
-    best.sqrt()
+    around([f.x as i32, f.y as i32, f.z as i32], 1).map(|c| site3(c, seed).distance_squared(p)).fold(f32::MAX, f32::min).sqrt()
 }
