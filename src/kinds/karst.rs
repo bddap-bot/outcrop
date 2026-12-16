@@ -135,7 +135,9 @@ impl Body for Karst {
         let (h, _) = self.height(xz(p), stage);
         let mut d = (p.y - h) * self.scale(stage);
         if stage >= Stage::Strata {
-            d += 0.02 * (1.0 - smoothstep(0.0, 0.08, (p.y * 1.3 + 0.2 * perlin(p * 0.4, self.nseed ^ 3)).rem_euclid(1.0)));
+            // A groove that crosses flat rock at the ground would cut its edge into teeth.
+            let band = (p.y * 1.3 + 0.2 * perlin(p * 0.4, self.nseed ^ 3)).rem_euclid(1.0);
+            d += 0.02 * (1.0 - smoothstep(0.0, 0.08, band)) * smoothstep(0.1, 0.5, p.y);
         }
         if stage >= Stage::Weathering {
             d += 0.012 * grain(p, self.nseed);

@@ -349,7 +349,8 @@ or streaks and less moss.
   felt the rock shows through; fallen pieces, lying in the open, carry little.
 - Streaks start at a lip, or high on a face, and run down its fall line, fading and breaking off at lengths of
   their own: desert varnish on dry rock, grey water stains on wet. A streak keeps its place across the fall line
-  however the face curves, so on a dome it runs the whole flank instead of breaking into dashes.
+  however the face curves, so on a dome it follows the fall line instead of crossing it as dashes; in the pictures
+  the dome's streaks are still faint, short and broken.
 - Veins of quartz or calcite are warped sheets through the rock that pinch out, so a vein runs on from one face of
   the rock to the next. Fallen blocks carry none.
 

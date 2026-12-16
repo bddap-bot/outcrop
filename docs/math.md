@@ -180,12 +180,12 @@ What lies on the rock is colour, not shape, and is decided per vertex from the f
 $\kappa$, its shelter (how much of three points 0.4, 1.2 and 2.5 m overhead is rock) and its lip (how far up the face,
 walking inside the rock, until it leaves). The rind darkens long-exposed rock toward the stain's hue,
 $c\,(\text{stain}/\overline{\text{stain}})^{1/4}\,0.85$, and roughens it: the per-pixel grain is $1 + 0.8\,\text{old}$
-times the kind's. A fresh face (on a steep face, a spalled patch where $\mathrm{fbm}$ of a warped $3p$ passes 0.22, or
+times the kind's. A fresh face (on a steep face, a spalled patch where $\mathrm{fbm}$ of a warped $1.8p$ passes 0.3, or
 rock out of the rain; a newly bared dome sheet; a fallen block) shows the rock's own colour, brightened by up to 1.25.
 Streaks are lerped toward the stain where the face, its normal $\bar n$ read over a metre, slopes more than about 23°
 ($S(0.93, 0.65, \bar n_y)$), is rained on and old. Across the fall line a streak is placed by
 $q = (R\,\hat h_x,\ \hat h^\perp\!\cdot p_{xz},\ R\,\hat h_z)$, where $\hat h$ is the horizontal direction $\bar n$
-faces and $R$ half the rock's width: on a dome $\hat h^\perp\!\cdot p_{xz}$ is constant down each fall line and $\hat h$
+faces and $R$ 0.3 of the widest horizontal span of the formation's padded bounds: on a dome $\hat h^\perp\!\cdot p_{xz}$ is constant down each fall line and $\hat h$
 turns around the dome, on a cliff $\hat h$ is constant and $\hat h^\perp\!\cdot p_{xz}$ slides along it, so $q$ does not
 change down the fall line on either. The stripe is $S(0.06, 0.2, N(1.6q) + 0.4N(4.7q) + 0.15N(0.4q))$; it is fed
 either from its lip, within a length of 1.5–5.5 m set by $N(0.9q)$, or from high on the face, starting at
@@ -441,7 +441,9 @@ h \leftarrow \min\big(h,\ 0.25h + 7\,\max(0, d_\text{cleft} - 0.04)\big)
 A cleft drops the surface to a quarter of its height within a few centimetres of the joint, and the floor rises at
 slope 7 away from it: walls nearly vertical. Flutes multiply $h$ by $0.72 + 0.28\,\mathrm{ridged}(3.4q)/0.75$, sharp
 crests a third of a metre apart running down every blade (right; plan view below). Level grooves come from the strata
-stage, $0.02\,(1 - S(0, 0.08, \mathrm{frac}(1.3y + 0.2N)))$, one every 0.77 m: their even spacing is a known weakness.
+stage, $0.02\,(1 - S(0, 0.08, \mathrm{frac}(1.3y + 0.2N)))\,S(0.1, 0.5, y)$, one every 0.77 m: their even spacing is a
+known weakness. They fade out between 0.1 and 0.5 m above the ground, where the rock flattens into it: a groove there would
+cut the foot's edge into teeth standing on the sand.
 Karst stands in its bedrock with no talus. A seed changes the form, the peaks' places, heights and widths, the grain,
 the joint spacings and which joints open.
 
@@ -526,8 +528,8 @@ f_\text{col} = \max\big(0.04 + \iota + \nu - \tilde e,\ \ y - T_\text{tilted} - 
 
 The gap 0.04 m opens the cracks between columns. $\tilde e = \mathrm{smin}_r(e\,\omega,\ e_2\,\omega)$ wears the
 edges round: $e_2$ is the distance to the second nearest edge, and $r = \omega\,(0.08 + 0.37u)(0.75 + 0.5N(1.7p))$, $u$
-hashed per column, so each edge is set back by up to $r/4$, some columns' barely and others' by a tenth of their width,
-unevenly up their length. Cross joints fall at uneven heights, $(k + 0.45(2u_k - 1))\lambda -
+hashed per column, so each edge is set back by up to $r/4$, unevenly up its length; in the pictures the edges read only
+slightly softened, with dark slots between columns. Cross joints fall at uneven heights, $(k + 0.45(2u_k - 1))\lambda -
 o$ with $\lambda$ hashed per column between the drum spacings, each tilted up to 0.14 off level so no joint lines up
 with its neighbour's. $\nu = \max(0, 0.09 - 0.6\,d_\text{joint})$ notches each joint, and $\iota$ (up to 0.12 m) sets
 each drum back from the ones above and below. The top rises or sinks from the rim as a low pyramid on the cell (the
