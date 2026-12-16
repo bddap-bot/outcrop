@@ -9,7 +9,7 @@ const SEGMENTS: usize = 720;
 const FINEST: f32 = 0.25;
 /// How far out the land runs, in metres.
 pub const EXTENT: f32 = 8000.0;
-const STONES: usize = 420;
+const STONES: usize = 300;
 const BANDS: usize = 64;
 
 /// The land a formation stands in: a level floor out to `standing` metres from its axis (where the viewer stands),
@@ -217,7 +217,9 @@ fn stones(f: &Formation, land: &Land, debris_end: f32, mesh: &mut Mesh) {
     lay(f, land, &mut r, &LOOSE, mesh, |r| {
         let far = r.f() < 0.3;
         let dist = debris_end + if far { r.f().powi(2) * land.standing * 3.0 } else { -0.7 * t * (1.0 - r.f()).ln() };
-        Some(Vec2::from_angle(r.angle()) * dist)
+        let at = Vec2::from_angle(r.angle()) * dist;
+        // The pieces that rolled furthest lie on in the runs and on the side the talus's pieces do.
+        f.talus.as_ref().is_none_or(|talus| r.f() * 1.5 < talus.drift(at, dist)).then_some(at)
     });
     if f.country_top(0.0, 0.0).is_none() {
         return;
@@ -247,7 +249,7 @@ struct Stones {
     dust: (f32, f32),
 }
 
-const LOOSE: Stones = Stones { count: STONES, levels: 3, size: 0.03, least: 0.1, most: 0.9, sharp: (8.0, 20.0), dust: (0.1, 0.35) };
+const LOOSE: Stones = Stones { count: STONES, levels: 3, size: 0.03, least: 0.06, most: 0.9, sharp: (16.0, 32.0), dust: (0.1, 0.35) };
 // A slope's rubble is many small pieces, fresh from the rim and too often moved to gather dust; coarser spheres serve,
 // since most are far off.
 const RUBBLE: Stones = Stones { count: 5000, levels: 2, size: 0.012, least: 0.06, most: 0.4, sharp: (25.0, 40.0), dust: (0.0, 0.1) };
@@ -264,7 +266,7 @@ fn lay(f: &Formation, land: &Land, r: &mut Rng, stones: &Stones, mesh: &mut Mesh
         if fbm(Vec3::new(x, 0.0, z) / (0.8 * t), 3, land.seed ^ 3) < r.range(-0.1, 0.25) {
             continue;
         }
-        let size = (t * stones.size * r.range(-1.6, 0.9).exp()).clamp(stones.least, stones.most);
+        let size = (t * stones.size * r.range(-2.6, 0.7).exp()).clamp(stones.least, stones.most);
         let y = land.height(x, z);
         let at = Vec3::new(x, y, z);
         // Past `clear` only debris can be, so without debris there is nothing to ask.

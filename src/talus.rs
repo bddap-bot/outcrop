@@ -29,15 +29,41 @@ pub struct Debris {
     /// How far the slope's height rises and falls over long runs of the foot, as a share of it: cones of rubble under
     /// the chutes that feed them.
     pub cones: f32,
+    /// The spacing of the joints the rock breaks along, in metres, which sets how big its pieces are; without one they
+    /// scale with the formation's height.
+    pub block: Option<f32>,
+    /// How much of what falls lies on one side, a side drawn from the seed, from 0 (all round) to 1 (none on the far
+    /// side).
+    pub side: f32,
 }
 
 /// A cliff's talus: as steep as loose rock lies, banked two fifths to a half of the way up the cliff.
-pub const TALUS: Debris =
-    Debris { height: (0.38, 0.5), slope: (32.0, 38.0), lump: Lump::Block, sizes: 3, soil: 0.15, toe: TOE, scatter: 1.0, cones: 0.0 };
+pub const TALUS: Debris = Debris {
+    height: (0.38, 0.5),
+    slope: (32.0, 38.0),
+    lump: Lump::Block,
+    sizes: 4,
+    soil: 0.15,
+    toe: TOE,
+    scatter: 1.0,
+    cones: 0.0,
+    block: None,
+    side: 0.35,
+};
 /// Rock that stands in its own bedrock rises from a low swell of weathered ground; what broke off it has lain long
 /// enough to be strewn well past the swell.
-pub const SWELL: Debris =
-    Debris { height: (0.1, 0.18), slope: (12.0, 18.0), lump: Lump::Boulder, sizes: 2, soil: 0.4, toe: TOE, scatter: 1.6, cones: 0.0 };
+pub const SWELL: Debris = Debris {
+    height: (0.09, 0.16),
+    slope: (12.0, 18.0),
+    lump: Lump::Boulder,
+    sizes: 3,
+    soil: 0.55,
+    toe: TOE,
+    scatter: 1.6,
+    cones: 0.0,
+    block: None,
+    side: 0.4,
+};
 
 // The footprint grid's cell, and the heights its mask is taken at, as fractions of the talus's height.
 const CELL: f32 = 0.25;
@@ -47,12 +73,29 @@ const LEVELS: [f32; 4] = [0.0, 0.33, 0.66, 1.0];
 const STRAY: f32 = 0.35;
 const REACH: f32 = 0.5;
 const PIECE_NOISE: f32 = 0.03;
+// A drum's edges are rounded by this, which can carry it past its half extents.
+const PIECE_ROUND: f32 = 0.02;
+// No piece lies further past the foot than this many of its size's runs (`Talus::run`).
+const FURTHEST: f32 = 1.4;
 const PIECE_NOISE_FREQ: f32 = 4.0;
 // The noise steepens a piece's field past distance; it is scaled back by this.
 const PIECE_STEEPEST: f32 = 1.0 + PIECE_NOISE * PIECE_NOISE_FREQ * PERLIN_SLOPE;
 // The coarsest pieces' cell, as a fraction of the formation's height, and its least and greatest; each finer size
-// halves it.
+// halves it. Where the rock's joint spacing is known, the cell is this many spacings, so the biggest pieces are whole
+// joint blocks.
 const COARSEST: (f32, f32, f32) = (0.3, 1.4, 3.0);
+const BLOCK_CELL: f32 = 2.6;
+// The grid the rock's upper surface is found on, inside the footprint, for pieces lodged on its ledges and slopes.
+const SHELF_CELL: f32 = 0.5;
+// Pieces lodge on rock no steeper than this (the tangent of the angle), below rock that rises at least this share of
+// the formation's height within this share of it.
+const SHELF_STEEPEST: f32 = 0.75;
+const SHELF_RISE: f32 = 0.15;
+const SHELF_NEAR: f32 = 0.45;
+// Rockfall comes down chutes where the cliff is broken: runs of pieces down the slope, this many times longer than
+// they are wide, about this many to a formation's height around the circle through its furthest rock.
+const CHUTE_RUN: f32 = 6.0;
+const CHUTE_ALONG: f32 = 2.5;
 // Drums lie this many column widths apart at the coarsest size, so they pile against one another.
 const PRISM_CELL: f32 = 4.4;
 const LUMPS: f32 = 0.04;
@@ -67,6 +110,80 @@ const TONGUE_FREQ: f32 = 0.35;
 // The toe's lobes reach this many times the slope's height out, or back, about this often.
 const LOBE: f32 = 4.5;
 const LOBE_FREQ: f32 = 0.035;
+
+// The height of the rock's upper surface over each node inside the footprint, and whether a piece can lodge there.
+struct Shelf {
+    origin: Vec2,
+    n: usize,
+    top: Vec<f32>,
+    lodge: Vec<bool>,
+}
+
+impl Shelf {
+    fn new(reach: f32, tallest: f32, rock: &impl Fn(Vec3) -> f32) -> Self {
+        let n = (2.0 * reach / SHELF_CELL).ceil() as usize + 1;
+        let origin = Vec2::splat(-reach);
+        let node = |i: usize, j: usize| origin + Vec2::new(i as f32, j as f32) * SHELF_CELL;
+        let top: Vec<f32> = (0..n * n)
+            .map(|idx| {
+                let q = node(idx % n, idx / n);
+                let mut y = tallest + 0.5;
+                while y > 0.2 {
+                    let d = rock(Vec3::new(q.x, y, q.y));
+                    if d < 0.0 {
+                        let (mut lo, mut hi) = (y, y + 0.3);
+                        for _ in 0..5 {
+                            let mid = 0.5 * (lo + hi);
+                            if rock(Vec3::new(q.x, mid, q.y)) < 0.0 {
+                                lo = mid;
+                            } else {
+                                hi = mid;
+                            }
+                        }
+                        return lo;
+                    }
+                    y -= d.clamp(0.05, 0.3);
+                }
+                0.0
+            })
+            .collect();
+        let near = (SHELF_NEAR * tallest / SHELF_CELL).ceil() as isize;
+        let rise = SHELF_RISE * tallest;
+        let at = |i: isize, j: isize| if i < 0 || j < 0 || i >= n as isize || j >= n as isize { 0.0 } else { top[j as usize * n + i as usize] };
+        let lodge: Vec<bool> = (0..n * n)
+            .map(|idx| {
+                let (i, j) = ((idx % n) as isize, (idx / n) as isize);
+                let h = top[idx];
+                let steep = ((at(i + 1, j) - at(i - 1, j)).powi(2) + (at(i, j + 1) - at(i, j - 1)).powi(2)).sqrt() / (2.0 * SHELF_CELL);
+                h > 0.0
+                    && steep < SHELF_STEEPEST
+                    && (-near..=near).any(|a| (-near..=near).any(|b| (a * a + b * b) <= near * near && at(i + a, j + b) > h + rise))
+            })
+            .collect();
+        Shelf { origin, n, top, lodge }
+    }
+
+    /// The rock's top under `q` and its slope's normal, where a piece can lodge there.
+    fn at(&self, q: Vec2) -> Option<(f32, Vec3)> {
+        let g = (q - self.origin) / SHELF_CELL;
+        let (i, j) = (g.x.floor(), g.y.floor());
+        if i < 0.0 || j < 0.0 || i >= (self.n - 1) as f32 || j >= (self.n - 1) as f32 {
+            return None;
+        }
+        let (i, j, fx, fy) = (i as usize, j as usize, g.x - i, g.y - j);
+        let idx = |a: usize, b: usize| (j + b) * self.n + i + a;
+        let nearest = idx((fx > 0.5) as usize, (fy > 0.5) as usize);
+        if !self.lodge[nearest] || [idx(0, 0), idx(1, 0), idx(0, 1), idx(1, 1)].iter().any(|&k| self.top[k] <= 0.0) {
+            return None;
+        }
+        let v = |a, b| self.top[idx(a, b)];
+        let lo = v(0, 0) + (v(1, 0) - v(0, 0)) * fx;
+        let hi = v(0, 1) + (v(1, 1) - v(0, 1)) * fx;
+        let dx = (v(1, 0) - v(0, 0)) * (1.0 - fy) + (v(1, 1) - v(0, 1)) * fy;
+        let dz = (v(0, 1) - v(0, 0)) * (1.0 - fx) + (v(1, 1) - v(1, 0)) * fx;
+        Some((lo + (hi - lo) * fy, Vec3::new(-dx, SHELF_CELL, -dz).normalize()))
+    }
+}
 
 struct Footprint {
     origin: Vec2,
@@ -108,7 +225,13 @@ struct Piece {
 /// colours, the biggest against the cliff and smaller further out.
 pub struct Talus {
     footprint: Footprint,
+    /// Where pieces lodge on the rock itself; none for drums, which the columns' own slopes hold.
+    shelf: Option<Shelf>,
     nseed: u32,
+    reach: f32,
+    tallest: f32,
+    /// Which way most of what falls lies, and how much more of it.
+    side: (Vec2, f32),
     lump: Lump,
     sizes: usize,
     toe: f32,
@@ -131,6 +254,8 @@ struct Laid {
     lo: i32,
     n: usize,
     cells: Vec<Option<Piece>>,
+    /// The highest any piece reaches.
+    top: f32,
 }
 
 impl Laid {
@@ -161,8 +286,9 @@ impl Talus {
         }
         let height = tallest * r.range(debris.height.0, debris.height.1);
         let slope = r.range(debris.slope.0, debris.slope.1).to_radians().tan();
-        let coarsest = match debris.lump {
-            Lump::Prism(width) => width * PRISM_CELL,
+        let coarsest = match (debris.lump, debris.block) {
+            (Lump::Prism(width), _) => width * PRISM_CELL,
+            (_, Some(block)) => block * BLOCK_CELL,
             _ => (tallest * COARSEST.0).clamp(COARSEST.1, COARSEST.2),
         };
         let spread = (height / slope).max(tallest * 0.6) * debris.scatter;
@@ -211,9 +337,15 @@ impl Talus {
         // The footprint's distance is exact at its nodes and interpolated between them, which can steepen it to √2.
         let wander = height * (WANDER * WANDER_FREQ + debris.cones * (CONE_FREQ + slope * LOBE * LOBE_FREQ)) * PERLIN_SLOPE;
         let steepest = (1.0 + (slope * std::f32::consts::SQRT_2 + wander).powi(2)).sqrt() + LUMPS * LUMP_FREQ * PERLIN_SLOPE;
+        let shelf = (!matches!(debris.lump, Lump::Prism(_))).then(|| Shelf::new(reach, tallest, &rock));
+        let side = (Vec2::from_angle(r.angle()), debris.side);
         let mut t = Talus {
             footprint,
+            shelf,
             nseed,
+            reach,
+            tallest,
+            side,
             lump: debris.lump,
             sizes: debris.sizes,
             toe: debris.toe,
@@ -232,8 +364,9 @@ impl Talus {
                 let size = t.coarsest / (1 << s) as f32;
                 let lo = (-outer / size).floor() as i32 - 1;
                 let n = (2 * -lo + 1) as usize;
-                let cells = (0..n * n).map(|i| t.piece(s, size, [lo + (i % n) as i32, lo + (i / n) as i32])).collect();
-                Laid { lo, n, cells }
+                let cells: Vec<Option<Piece>> = (0..n * n).map(|i| t.piece(s, size, [lo + (i % n) as i32, lo + (i / n) as i32])).collect();
+                let top = cells.iter().flatten().map(|p| p.center.y + p.half.length() + PIECE_ROUND).fold(f32::MIN, f32::max);
+                Laid { lo, n, cells, top }
             })
             .collect();
         t
@@ -292,21 +425,18 @@ impl Talus {
         let h = |k: u32| unit(hash(cell[0], cell[1], (s as i32) * 16 + k as i32, self.nseed ^ 0x7a15));
         let at = Vec2::new(cell[0] as f32 + 0.5 + STRAY * (2.0 * h(0) - 1.0), cell[1] as f32 + 0.5 + STRAY * (2.0 * h(1) - 1.0)) * size;
         let foot = self.footprint.at(at);
-        // A piece lies against the rock, not in it: one dropped among standing rock would wedge between it.
-        if foot < size * 0.5 {
-            return None;
-        }
-        let t = (foot - self.lobe(at)) / self.spread;
-        // Rockfall comes down where the cliff above it is broken, so pieces lie in drifts rather than evenly.
-        let drift = (0.85 + 0.9 * perlin(Vec3::new(at.x, 0.0, at.y) * 0.45, self.nseed ^ 0x7a5)).clamp(0.15, 1.3);
-        let density = drift
+        // Within the foot a piece lies on the rock's own ledges and slopes, under rock it fell from; it is not dropped
+        // among standing rock, where it would wedge.
+        let lodged = if foot < size * 0.2 { Some(self.shelf.as_ref()?.at(at)?) } else { None };
+        let t = if lodged.is_some() { 0.0 } else { (foot - self.lobe(at)) / self.run(size) };
+        let density = self.drift(at, foot)
             * match (self.lump, s) {
                 // Long drums roll on past the slope's toe, the biggest furthest, and lie strewn over the plain.
                 (Lump::Prism(_), 0) => 0.8 * smoothstep(1.35, 0.3, t),
                 (Lump::Prism(_), 1) => 0.85 * smoothstep(1.35, 0.3, t),
-                (_, 0) => 0.9 * smoothstep(0.85, 0.1, t),
-                (_, 1) => 0.9 * smoothstep(1.1, 0.3, t),
-                _ => 0.85 * smoothstep(1.35, 0.5, t),
+                (_, 0) => 1.2 * smoothstep(1.0, 0.0, t),
+                (_, 1) => 1.1 * smoothstep(1.15, 0.2, t),
+                _ => smoothstep(FURTHEST, 0.4, t),
             };
         if h(2) >= density {
             return None;
@@ -318,7 +448,7 @@ impl Talus {
             Lump::Boulder => Vec3::new(across * (0.7 + 0.4 * h(4)), across * (0.3 + 0.3 * h(5)), across * (0.7 + 0.4 * h(6))),
             Lump::Prism(width) => {
                 // The prism's corner, rounding and noise stay within `REACH` of its centre.
-                let room = REACH * size - 0.02 - PIECE_NOISE;
+                let room = REACH * size - PIECE_ROUND - PIECE_NOISE;
                 let corner = 2.0 / 3f32.sqrt();
                 let radius = (width * 0.5 * (0.8 + 0.4 * h(4)) * (0.6 + 0.4 * size / self.coarsest)).min(0.6 * room / corner);
                 let length = (radius * (1.0 + 2.5 * h(5))).min((room * room - (radius * corner).powi(2)).sqrt());
@@ -337,13 +467,15 @@ impl Talus {
         };
         // A piece settles into the slope it came to rest on.
         let ground = |q: Vec2| self.surface(q).max(0.0);
-        let g = ground(at);
-        let normal = Vec3::new(g - ground(at + Vec2::X * 0.25), 0.25, g - ground(at + Vec2::Y * 0.25)).normalize();
+        let (g, normal) = lodged.filter(|&(h, _)| h > ground(at)).unwrap_or_else(|| {
+            let g = ground(at);
+            (g, Vec3::new(g - ground(at + Vec2::X * 0.25), 0.25, g - ground(at + Vec2::Y * 0.25)).normalize())
+        });
         let rot = Mat3::from_quat(glam::Quat::from_rotation_arc(Vec3::Y, normal)) * lie;
         // Slabs lie flat and show their tops; blocks and columns sink into the loose stuff they fell into.
         let (upright, sink) = match self.lump {
             Lump::Block => (half.y, 0.1 + 0.6 * h(10)),
-            Lump::Boulder => (half.y, 0.4 * h(10)),
+            Lump::Boulder => (half.y, 0.15 + 0.55 * h(10)),
             Lump::Prism(_) => (if on_end { half.y } else { half.x }, 0.3 * h(10)),
         };
         let center = Vec3::new(at.x, g - upright * sink, at.y);
@@ -351,12 +483,30 @@ impl Talus {
         Some(Piece { center, half, rot, color })
     }
 
+    // How far out the pieces of a size thin over: a size's pieces lie over at least a cell and a half of their own,
+    // however narrow the slope.
+    fn run(&self, size: f32) -> f32 {
+        self.spread.max(1.5 * size)
+    }
+
+    /// How thickly pieces lie at `q`, `foot` metres out from the rock: in runs down the slope under the chutes that feed
+    /// them, with drifts between, more on one side.
+    pub fn drift(&self, q: Vec2, foot: f32) -> f32 {
+        let along = q.normalize_or_zero() * self.reach * CHUTE_ALONG / self.tallest;
+        let chute = perlin(Vec3::new(along.x, foot * CHUTE_ALONG / (CHUTE_RUN * self.tallest), along.y), self.nseed ^ 0x7a5);
+        let patch = perlin(Vec3::new(q.x, 3.5, q.y) * 0.45, self.nseed ^ 0x7a7);
+        let (way, side) = self.side;
+        let facing = 0.5 + 0.5 * q.normalize_or_zero().dot(way);
+        let run = smoothstep(-0.25, 0.3, chute + 0.25 * patch);
+        (0.2 + 1.3 * run) * (1.0 - side + side * facing)
+    }
+
     fn distance(&self, piece: &Piece, p: Vec3, salt: u32) -> f32 {
         let local = piece.rot.transpose() * (p - piece.center);
         let shape = match self.lump {
             Lump::Block => rounded_box(local, piece.half, piece.half.min_element() * 0.35),
             Lump::Boulder => rounded_box(local, piece.half, piece.half.min_element() * 0.85),
-            Lump::Prism(_) => hex_prism(local, piece.half.x, piece.half.y) - 0.02,
+            Lump::Prism(_) => hex_prism(local, piece.half.x, piece.half.y) - PIECE_ROUND,
         };
         (shape + PIECE_NOISE * perlin(p * PIECE_NOISE_FREQ, self.nseed.wrapping_add(salt))) / PIECE_STEEPEST
     }
@@ -366,9 +516,9 @@ impl Talus {
     fn nearest(&self, s: usize, p: Vec3) -> (f32, Option<Piece>) {
         let size = self.coarsest / (1 << s) as f32;
         let bound = (size * (1.5 - STRAY - REACH) - PIECE_NOISE) / PIECE_STEEPEST;
-        // No piece rises above the cone's top, nor lies further out than where the sizes thin to nothing.
-        let above = p.y - (self.height * (1.0 + WANDER + self.cones) + size * REACH) - PIECE_NOISE;
-        let beyond = (self.footprint.at(Vec2::new(p.x, p.z)) - self.spread * 1.35 - self.height * self.cones * LOBE - size) / 1.5;
+        // No piece rises above the highest of its size, nor lies further out than where the sizes thin to nothing.
+        let above = p.y - self.laid[s].top - PIECE_NOISE;
+        let beyond = (self.footprint.at(Vec2::new(p.x, p.z)) - self.run(size) * FURTHEST - self.height * self.cones * LOBE - size) / 1.5;
         let floor = above.max(beyond) / PIECE_STEEPEST;
         if floor >= bound {
             return (floor, None);
@@ -403,7 +553,8 @@ impl Talus {
         let (piece_d, piece) = self.pieces(p);
         let slab = self.slab(p);
         if let Some(piece) = piece.filter(|_| piece_d < d && piece_d < slab) {
-            return Some(Fallen::Piece(piece.color * (0.85 + 0.15 * perlin(p * 2.0, self.nseed ^ 9))));
+            // Out in the open a piece takes on the cliff's dark rind, not the colour of the rock under it.
+            return Some(Fallen::Piece(piece.color * (0.72 + 0.12 * perlin(p * 2.0, self.nseed ^ 9))));
         }
         // Fines wash down and out onto the plain, and grade into its sand at the toe.
         // Where it gathers into cones, they spill tongues of grit out over the sand.

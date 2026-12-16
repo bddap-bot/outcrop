@@ -267,7 +267,7 @@ impl Body for Dome {
     }
 
     fn debris(&self) -> Option<Debris> {
-        Some(SWELL)
+        Some(Debris { block: Some(JOINTS), ..SWELL })
     }
 }
 

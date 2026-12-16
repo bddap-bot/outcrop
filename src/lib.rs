@@ -142,9 +142,8 @@ fn stream(seed: u64) -> (Rng, u32) {
 
 // Seeds of a kind step through this one entry at a time, so neighbouring entries are far apart.
 const PROPORTIONS: [f32; 7] = [1.0, 1.3, 0.8, 1.22, 0.72, 1.12, 0.86];
-// How fresh a fallen block's faces are: it broke off lately, but has lain long enough to weather nearly as dark as the
-// cliff it came from.
-const FALLEN: f32 = 0.3;
+// How fresh a fallen block's faces are: it has lain long enough to weather as dark as the cliff it came from.
+const FALLEN: f32 = 0.05;
 // The fine debris between fallen pieces is turned over by every fall and every storm.
 const FINES: f32 = 0.1;
 // Room below the ground and above the rock.
@@ -271,7 +270,7 @@ impl Formation {
             Some(Fallen::Fines(c)) => (s.color, s.fresh, s.lamination, s.grain, s.cracks) = (c, FINES, 0.0, 1.0, 0.0),
             None => {}
         }
-        let (color, mut cover) = self.cover.apply(s.color, s.fresh, p, n, e);
+        let (color, mut cover) = self.cover.apply(s.color, s.fresh, matches!(fallen, Some(Fallen::Piece(_))), p, n, e);
         let mut dusted = shape::DUSTED;
         match fallen {
             Some(Fallen::Piece(_)) => {

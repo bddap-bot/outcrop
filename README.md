@@ -179,17 +179,22 @@ Rock that stands above a plain stands on what has fallen from it. Every kind but
 against its foot, as part of its own field. Under butte, cuesta and columns it is talus at the angle of repose (32° to
 38°, and 36° to 40° for the columns' drums), banked 38% to 50% of the way up the rock under a cuesta, the share
 drawn from the seed; 30% to 42% under columns, whose cliff stands bare above it; under hoodoos 18% to 28%; and under a
-butte, whose own soft beds are its slope, 7% to 12%, against the foot of the skirt. Tor, dome and
-arch stand in their own bedrock, so they rise from a low swell of weathered ground instead: 10% to 18% of their
+butte, whose own soft beds are its slope, 22% to 32%, banked over the foot of the skirt. Tor, dome and
+arch stand in their own bedrock, so they rise from a low swell of weathered ground instead: 9% to 16% of their
 height, at 12° to 18°, with what broke off them strewn past it. The slope falls away from the rock by how far each point of the ground lies from the rock's
 outline, the outline being where the rock stands at any height the slope reaches. Its height rises and falls by up to
 30% around the foot, and where it meets the plain its fall flattens to a third as steep.
 
 The slope is fine debris of the cliff's colours that grades into the plain's sand over its lowest third (under
 columns, whose grit is dark basalt, over its lowest tenth),
-studded with fallen pieces in two to four sizes, each half the one before: the biggest lie against the foot, and
-further out there are fewer pieces and only the smaller ones, in drifts rather than evenly. Each piece settles into the
-slope, a block more than half buried, a drum of column less so and a slab lying flat with its top showing, takes the colour of a point on the rock it fell from, and has the shape that
+studded with fallen pieces in three or four sizes, each half the one before. The biggest are about as big as the
+rock's own joint blocks where it has joints (a butte's or cuesta's spacing, a tor's blocks, a dome's slabs) and lie
+against the foot; further out there are fewer pieces and only the smaller ones. They lie in runs down the slope under
+the chutes that feed them, with drifts and bare stretches between, and more on one side of the rock than the other.
+Pieces also lodge on the rock itself, on ledges and slopes gentler than 37° with rock rising above them, so a butte's
+skirt is strewn with blocks from its cap. Each piece settles into what it landed on, sunk to its own depth, takes the
+darkened colour of a point on the rock it fell from, without the pale patches where the cliff's weathered skin
+flaked off, and has the shape that
 rock breaks into: angular blocks from bedded rock, slabs from granite, drums of column on their sides or on end. Karst
 stands in its bedrock with nothing fallen.
 
@@ -207,7 +212,8 @@ by Christian David, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.
 Every render stands the formation in a landscape (`src/setting.rs`, `outcrop::setting`). The valley floor is level
 out past where the viewer stands, with low swells, then rises into hills of the formation's own country rock: soil holds
 on gentle ground, and slopes and high ground take the rock's colour, banded where the rock is bedded. Kilometres out,
-ridges close the view. Loose stones of the same rock lie about the floor, most near the foot, in drifts. Columns are
+ridges close the view. Loose stones of the same rock, angular and of many sizes, lie about the floor, most near the
+foot, in the same runs and on the same side as the talus's pieces. Columns are
 the edge of a larger flow, so their valley side runs on past them (see [columns](#columns)), and small stones lie
 thick on its rubble slopes.
 
@@ -262,13 +268,12 @@ closing sharper than 55° are less than two cells apart, the node turns to air, 
 plane, so it meshes with crisp edges. A spire, thin in two directions square to each other about an upright axis,
 stays, and a break that would cut a block loose from the ground (a block on a thin stem) is undone. A cell whose faces
 close sharper than 55° would otherwise mesh as a spike narrower than a cell; its vertex goes to the middle of its
-crossings instead. At a 15 cm cell the break makes meshing 1.2 to 2.4 times slower (best of five runs each way; butte and
-tor are the worst).
+crossings instead.
 
 In butte and cuesta, each block's face is cut only inside the block's own cell between its joints, so the step between two blocks
-lies on the joint instead of wherever the grid happened to sample it. A block whose rock is less than 50 cm thick across its
-face or either joint, a sliver left between a joint and the face or a flag of a thin bed, falls whole with what it
-held up of the bed above, so the face steps back to the joint instead of leaving a plate standing proud of the cut
+lies on the joint instead of wherever the grid happened to sample it. A block whose rock is thin across its face or
+either joint, a sliver left between a joint and the face or a flag of a thin bed, falls whole with what it held up of
+the bed above, so the face steps back to the joint instead of leaving a plate standing proud of the cut
 block behind it. Joints run square to the bedding, and a joint cracks
 open only where its plane meets the surface at more than 60°, so no crack runs along beneath a face and cuts a block
 loose to hover over the gap. Its floor is square to its walls. Partings
@@ -284,7 +289,7 @@ edge leaves a crease at its foot that meshes as a row of teeth.
 A straight-flanked karst blade stands at its full height for 0.1 m either side of its line, and its flanks fall more
 steeply to keep its footprint, so its crest is not a knife edge the break above would take off.
 
-![a butte's cap rim and a cuesta's upper edge from below, beside a real overhang](docs/lips.jpg)
+![a butte's cap rim and a cuesta's upper edge, beside a real overhang](docs/lips.jpg)
 
 From standing height: butte seed 1 under its cap rim, cuesta seed 2 at its upper edge, and a sandstone overhang
 (`docs/lip-photo.jpg`, credited in [`docs/CREDITS.md`](docs/CREDITS.md)).

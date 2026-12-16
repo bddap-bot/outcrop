@@ -149,23 +149,30 @@ $w = 1 + 0.3\,N(0.18q) + c\,N(0.04q)$ makes the height wander around the foot an
 toe out in lobes. The slab's field is $(y - z + 0.04\,\mathrm{fbm}(2p))/k$, with $k$ the steepest the cone can get
 ($\sqrt{1 + (\sqrt2 m + \text{wander})^2}$, since the interpolated distance transform can steepen to $\sqrt2$).
 
-**Pieces.** Two to four sizes, each half the last, the coarsest 0.3× the formation's height (clamped to 1.4–3 m; for drums, 4.4 column widths). Each
+**Pieces.** Three or four sizes, each half the last. The coarsest cell is 2.6 joint spacings where the kind has joints
+(the mean of a butte's or cuesta's two sets, a tor's median block width, a dome's slab spacing), otherwise 0.3× the
+formation's height (clamped to 1.4–3 m; for drums, 4.4 column widths). Each
 size has at most one piece per cell of its own size, jittered ±0.35 cell. A piece exists with a probability that falls
-with $t = (\phi - \ell)/\text{spread}$ (the biggest near the foot, the small ones further out) times a drift noise, so they lie in
-runs. A block is a rounded box (radius 0.35 of its smallest half), a granite piece a flat slab (0.85), a basalt piece a
+with $t = (\phi - \ell)/\max(\text{spread}, 1.5\,\text{cell})$ (the biggest near the foot, the small ones further out)
+times a drift $(0.2 + 1.3\,\mathrm{smoothstep}(-0.25, 0.3, N_c + 0.25 N_p))\,(1 - s + s\,\tfrac{1 + \hat q\cdot d}{2})$:
+$\hat q$ is the unit direction from the axis to the piece, $N_c$ noise of that direction and of $\phi$, six times longer
+down the slope than across, so pieces lie in runs under chutes; $N_p$ adds patches; $s$ (0.35 under cliffs, 0.4 in a
+swell) gathers them toward a seeded direction $d$. Within the footprint a piece lodges on the rock instead, where the
+rock's top, found on a 0.5 m grid by marching down the mass's field, is gentler than 37° and some rock within 0.45 of
+the formation's height across stands at least 0.15 of its height higher; it takes $t = 0$ and the top's slope. A block is a rounded box (radius 0.35 of its smallest half), a granite piece a flat slab (0.85), a basalt piece a
 hexagonal prism; each is tilted to the slope's normal, then sunk by a hashed share of its height, and takes the colour
-of a random point on the rock above the foot. The field asks only the 3×3 cells around $p$ and floors the answer at
+of a random point on the rock above the foot, darkened to 0.72–0.84 of it. The field asks only the 3×3 cells around $p$ and floors the answer at
 the least distance any further piece could be, so it does not step as $p$ crosses a cell. The talus field is
 $\mathrm{smin}_{0.04}(\text{slab}, \text{pieces})$.
 
 | kind | height (share of the rock) | slope | pieces |
 |---|---|---|---|
-| butte | 7–12% (its soft beds are its slope) | 32–38° | blocks, 3 sizes |
-| cuesta | 38–50% | 32–38° | blocks, 3 sizes |
-| hoodoos | 18–28% | 32–38° | blocks, 3 sizes |
+| butte | 22–32% (over the foot of its soft beds) | 32–38° | blocks, 4 sizes |
+| cuesta | 38–50% | 32–38° | blocks, 4 sizes |
+| hoodoos | 18–28% | 32–38° | blocks, 4 sizes |
 | columns | 30–42% | 36–40° | drums, 4 sizes |
-| tor, dome | 10–18% (a swell of bedrock) | 12–18° | slabs, 2 sizes |
-| arch | 10–18% | 12–18° | blocks, 2 sizes |
+| tor, dome | 9–16% (a swell of bedrock) | 12–18° | slabs, 3 sizes |
+| arch | 9–16% | 12–18° | blocks, 3 sizes |
 
 ### Cover
 
@@ -262,7 +269,7 @@ $b \le \text{top}$ and $h \le \text{out}(b)$, and the smallest over the pillars.
 the hard one under it, so the skirt steps out by metres and reads as a profile even in silhouette (left slice). The
 plan point is warped first by 2-octave noise of amplitude 0.5–1 m at 0.18–0.3 cycles/m. Soft beds of the skirt get no
 block cuts (they are mantled by their own debris), the cap gets the joints and flutes of the shared layers (middle and
-right), and the talus banks only 7–12% up, against the skirt's foot. A seed changes the form, the plan's turn, the
+right), and the talus banks 22–32% up, over the skirt's foot. A seed changes the form, the plan's turn, the
 clefts and spire, the bed sequence (and so every bench and lip), and the joints.
 
 ## Cuesta

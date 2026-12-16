@@ -125,8 +125,8 @@ impl Cover {
 
     /// Gives the rock its weathered rind or fresh break, darkens it along streaks, and gives the per-pixel layers'
     /// values for `Vertex::cover`: dust, lichen and moss cover where theirs is above 0, a vein where its value lies
-    /// within ±1.
-    pub fn apply(&self, color: Vec3, fresh: f32, p: Vec3, n: Vec3, e: &Exposure) -> (Vec3, [f32; 4]) {
+    /// within ±1. A `loose` piece has lain in the open since it fell and shows no scars.
+    pub fn apply(&self, color: Vec3, fresh: f32, loose: bool, p: Vec3, n: Vec3, e: &Exposure) -> (Vec3, [f32; 4]) {
         let c = &self.coats;
         let s = self.seed;
         let open = smoothstep(0.15, 1.0, e.sky);
@@ -135,7 +135,8 @@ impl Cover {
         let steep = smoothstep(0.75, 0.35, n.y);
         let low = smoothstep(1.6, 0.0, p.y);
         // Rock under an overhang, out of the rain, keeps shedding grains and flakes and never builds a rind.
-        let fresh = fresh.max(c.spalls * steep * smoothstep(0.35, 0.55, e.shelter).max(if self.spalled(p) { 1.0 } else { 0.0 }));
+        let spalls = if loose { 0.0 } else { c.spalls };
+        let fresh = fresh.max(spalls * steep * smoothstep(0.35, 0.55, e.shelter).max(if self.spalled(p) { 1.0 } else { 0.0 }));
         let old = 1.0 - fresh;
         // Long exposure leaves a rind darker than the rock it coats, tinted by what stains it; a fresh break shows the
         // rock's own colour.

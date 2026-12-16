@@ -230,6 +230,8 @@ impl Body for Tor {
     }
 
     fn debris(&self) -> Option<Debris> {
-        Some(SWELL)
+        let mut widths: Vec<f32> = self.blocks.iter().map(|b| b.half.x.min(b.half.z) * 2.0).collect();
+        widths.sort_by(f32::total_cmp);
+        Some(Debris { block: widths.get(widths.len() / 2).copied(), ..SWELL })
     }
 }

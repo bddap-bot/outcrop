@@ -721,10 +721,11 @@ impl Body for Jointed {
     }
 
     fn debris(&self) -> Option<Debris> {
+        let block = Some((self.joints[0].spacing + self.joints[1].spacing) * 0.5);
         Some(match self.plan {
-            // A butte's soft beds are its slope; what falls from the cliff banks only against their foot.
-            Plan::Butte(_) => Debris { height: (0.07, 0.12), scatter: 0.7, ..TALUS },
-            Plan::Ridge { .. } => TALUS,
+            // A butte's soft beds are its slope; what falls from the cliff banks over their foot.
+            Plan::Butte(_) => Debris { height: (0.22, 0.32), scatter: 0.7, block, ..TALUS },
+            Plan::Ridge { .. } => Debris { block, ..TALUS },
         })
     }
 }
