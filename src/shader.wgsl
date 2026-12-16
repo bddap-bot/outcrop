@@ -5,6 +5,7 @@ struct U {
     light_vp: array<mat4x4<f32>, CASCADES>,
     cascade: array<Cascade, CASCADES>,
     sun: vec4<f32>,
+    light: vec4<f32>,
     ground: vec4<f32>,
     cam: vec4<f32>,
     bed: vec4<f32>,
@@ -35,12 +36,11 @@ struct VOut {
     return u.light_vp[cascade] * vec4<f32>(v.pos, 1.0);
 }
 
-const SUN: vec3<f32> = vec3<f32>(1.0, 0.82, 0.62) * 3.0;
-const ZENITH: vec3<f32> = vec3<f32>(0.16, 0.30, 0.62);
-const HORIZON: vec3<f32> = vec3<f32>(0.66, 0.72, 0.80);
+const SUN: f32 = 3.4;
+const ZENITH: vec3<f32> = vec3<f32>(0.10, 0.24, 0.60);
+const HORIZON: vec3<f32> = vec3<f32>(0.50, 0.60, 0.76);
 // The sun's disc is half a degree across; air and cloud edges spread its shadows' penumbrae wider.
 const SUN_SPREAD: f32 = 0.012;
-const HAZE_DENSITY: f32 = 0.0016;
 const HAZE_HEIGHT: f32 = 350.0;
 const TAPS: i32 = 24;
 // The widest penumbra in texels; blockers are searched for as far out as it reaches.
@@ -103,18 +103,25 @@ fn aces(x: vec3<f32>) -> vec3<f32> {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3(0.0), vec3(1.0));
 }
 
-// Haze takes on the sky's colour, glow around the sun included.
+// A low sun lights the floor less, and the eye opens to it.
+fn exposure() -> f32 {
+    return 1.0 + 0.5 * u.light.w;
+}
+
+// The sky's colour: blue overhead, paler toward the horizon, and the light around a low sun warms it.
 fn air(d: vec3<f32>) -> vec3<f32> {
     let up = sqrt(clamp(d.y, 0.0, 1.0));
     let toward = max(dot(d, u.sun.xyz), 0.0);
-    let base = mix(HORIZON, ZENITH, up);
-    return base + vec3<f32>(1.0, 0.78, 0.55) * (0.5 * pow(toward, 8.0) + 0.12 * pow(toward, 2.0) * (1.0 - up));
+    let low = u.light.w;
+    let base = mix(HORIZON * mix(vec3(1.0), vec3(1.12, 0.98, 0.86), low), ZENITH, up);
+    return base + u.light.rgb * (0.5 * pow(toward, 8.0) + (0.12 + 0.3 * low) * pow(toward, 2.0) * (1.0 - up));
 }
 
+// Sky light is blue and comes from above; light bounced off the sunlit floor is the floor's colour and comes from below.
 fn ambient(n: vec3<f32>) -> vec3<f32> {
-    let sky = mix(HORIZON * 0.55, ZENITH * 1.6, clamp(n.y * 0.5 + 0.5, 0.0, 1.0)) * (0.6 + 0.4 * clamp(n.y + 0.4, 0.0, 1.0));
-    let ground = pow(u.ground.rgb, vec3(2.2)) * (SUN * max(u.sun.y, 0.0) * 0.8 + ZENITH);
-    return sky * 0.55 + ground * 0.8 * clamp(0.5 - 0.5 * n.y, 0.0, 1.0);
+    let sky = mix(HORIZON * 0.5, ZENITH * 2.0, clamp(n.y * 0.5 + 0.5, 0.0, 1.0)) * (0.55 + 0.45 * clamp(n.y + 0.4, 0.0, 1.0));
+    let bounce = pow(u.ground.rgb, vec3(2.2)) * (u.light.rgb * SUN * max(u.sun.y, 0.0) + ZENITH * 0.6);
+    return sky * 0.4 + bounce * 1.1 * clamp(0.55 - 0.55 * n.y, 0.0, 1.0);
 }
 
 // Haze thins with height above the ground, so the optical depth along a ray follows its mean density.
@@ -126,8 +133,10 @@ fn haze(c: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
     if (abs(k) > 1e-3) {
         mean *= (1.0 - exp(-k)) / k;
     }
-    let f = 1.0 - exp(-HAZE_DENSITY * dist * mean);
-    return mix(c, air(v / dist), f);
+    let f = 1.0 - exp(-u.opt.z * dist * mean);
+    // Air seen against the dark of land scatters mostly blue: distant hills go blue before they go pale.
+    let tint = mix(ZENITH * 1.5, vec3(1.0), smoothstep(0.4, 1.0, f));
+    return mix(c, air(v / dist) * mix(vec3(1.0), tint, 0.5), f);
 }
 
 fn hash2(p: vec2<f32>) -> f32 {
@@ -158,9 +167,9 @@ fn dither(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
     let l = normalize(u.sun.xyz);
     let lit = max(dot(n, l), 0.0) * smoothstep(-0.05, 0.12, dot(geo, l));
     let turn = 6.2832 * hash2(i.clip.xy);
-    let sun = lit * shadow(i.wpos, geo, turn) * SUN;
-    let sky = ambient(n) * mix(0.3, 1.0, i.col.a);
-    return vec4<f32>(dither(aces(haze(albedo * (sun + sky), i.wpos)), i.clip.xy), 1.0);
+    let sun = lit * shadow(i.wpos, geo, turn) * u.light.rgb * SUN;
+    let sky = ambient(n) * mix(0.25, 1.0, i.col.a);
+    return vec4<f32>(dither(aces(exposure() * haze(albedo * (sun + sky), i.wpos)), i.clip.xy), 1.0);
 }
 
 fn cloud_noise(p: vec2<f32>) -> f32 {
@@ -178,14 +187,14 @@ fn cloud_noise(p: vec2<f32>) -> f32 {
 fn sky(d: vec3<f32>) -> vec3<f32> {
     var c = air(d);
     let toward = dot(d, u.sun.xyz);
-    c += SUN * 8.0 * smoothstep(0.99996, 0.99998, toward);
+    c += u.light.rgb * SUN * 8.0 * smoothstep(0.99996, 0.99998, toward);
     if (d.y > 0.0) {
         let at = d.xz / max(d.y, 0.02) * 1.4 + 3.0;
         let n = cloud_noise(at);
-        let cover = smoothstep(0.52, 0.78, n) * smoothstep(0.02, 0.18, d.y);
+        let cover = smoothstep(0.9 - 0.55 * u.opt.w, 1.16 - 0.55 * u.opt.w, n) * smoothstep(0.02, 0.18, d.y);
         // Cloud thick toward the sun shades the side facing away from it.
         let thick = cloud_noise(at + u.sun.xz * 0.08) - n;
-        let lit = mix(vec3<f32>(0.55, 0.60, 0.70), vec3<f32>(1.25, 1.18, 1.08), clamp(0.6 - 4.0 * thick, 0.0, 1.0));
+        let lit = mix(vec3<f32>(0.55, 0.60, 0.70), u.light.rgb * 1.3, clamp(0.6 - 4.0 * thick, 0.0, 1.0));
         c = mix(c, mix(lit, air(d), 1.0 - smoothstep(0.0, 0.35, d.y)), cover);
     }
     return c;
@@ -200,5 +209,5 @@ struct SkyOut { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32> 
 
 @fragment fn fs_sky(i: SkyOut) -> @location(0) vec4<f32> {
     let p = u.sky_ray * vec4<f32>(i.ndc, 1.0, 1.0);
-    return vec4<f32>(dither(aces(sky(normalize(p.xyz / p.w - u.cam.xyz))), i.clip.xy), 1.0);
+    return vec4<f32>(dither(aces(exposure() * sky(normalize(p.xyz / p.w - u.cam.xyz))), i.clip.xy), 1.0);
 }

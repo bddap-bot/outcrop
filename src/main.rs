@@ -13,6 +13,8 @@ struct Uniforms {
     light_vp: [[[f32; 4]; 4]; CASCADES],
     cascade: [Cascade; CASCADES],
     sun: [f32; 4],
+    /// The sunlight's colour, and how low the sun stands, 0 to 1.
+    light: [f32; 4],
     ground: [f32; 4],
     cam: [f32; 4],
     bed: [f32; 4],
@@ -394,12 +396,19 @@ struct Shot {
     eye: Option<Vec3>,
     look: Option<Vec3>,
     detail: bool,
+    /// The vertical field of view, in radians.
+    fov: f32,
+    /// Haze per metre at the ground.
+    haze: f32,
+    /// The share of the sky under cloud, 0 to 1.
+    cloud: f32,
 }
 
-const FOV: f32 = 0.61;
 /// How far out from the formation the land's shadows are drawn; past it the haze has most of the light.
 const LAND_SHADOW: f32 = 1500.0;
 const EYE_HEIGHT: f32 = 1.7;
+/// What one air mass (the air straight overhead) takes from the sun's red, green and blue.
+const EXTINCTION: Vec3 = Vec3::new(0.02, 0.07, 0.19);
 
 fn center(f: &Formation) -> Vec3 {
     let (lo, hi) = f.bounds();
@@ -411,8 +420,8 @@ fn eye_at(f: &Formation, az: f32, out: f32) -> Vec3 {
     Vec3::new(c.x + az.cos() * out, EYE_HEIGHT, c.z + az.sin() * out)
 }
 
-fn view_proj(eye: Vec3, look: Vec3, aspect: f32) -> Mat4 {
-    Mat4::perspective_rh(FOV, aspect, 0.1, 2.0 * EXTENT) * Mat4::look_at_rh(eye, look, Vec3::Y)
+fn view_proj(eye: Vec3, look: Vec3, fov: f32, aspect: f32) -> Mat4 {
+    Mat4::perspective_rh(fov, aspect, 0.1, 2.0 * EXTENT) * Mat4::look_at_rh(eye, look, Vec3::Y)
 }
 
 /// How far out from the formation's axis a person stands to see it from each of `azimuths` (radians): 1.2
@@ -427,7 +436,7 @@ fn standoff(f: &Formation, mesh: &Mesh, shot: &Shot, azimuths: impl Iterator<Ite
             let dir = Vec3::new(az.cos(), 0.0, az.sin());
             let near = points.iter().map(|p| (*p - look).dot(dir)).fold(0.0, f32::max);
             let fits = |out: f32| {
-                let vp = view_proj(eye_at(f, az, out), look, aspect);
+                let vp = view_proj(eye_at(f, az, out), look, shot.fov, aspect);
                 points.iter().all(|p| {
                     let c = vp * p.extend(1.0);
                     c.w > 0.0 && c.x.abs() < 0.9 * c.w && c.y.abs() < 0.9 * c.w
@@ -447,7 +456,7 @@ fn uniforms(f: &Formation, shot: &Shot, out: f32, az_deg: f32, w: u32, h: u32) -
     let radius = ((hi - lo) * 0.5).length();
     let az = az_deg.to_radians();
     let eye = shot.eye.unwrap_or_else(|| eye_at(f, az, out));
-    let view_proj = view_proj(eye, shot.look.unwrap_or(center), w as f32 / h as f32);
+    let view_proj = view_proj(eye, shot.look.unwrap_or(center), shot.fov, w as f32 / h as f32);
     let (sa, se) = (az + shot.sun_az.to_radians(), shot.sun_el.to_radians());
     let sun = Vec3::new(sa.cos() * se.cos(), se.sin(), sa.sin() * se.cos());
     // Each map reaches back toward the sun past every hill that could shade what it covers.
@@ -460,16 +469,22 @@ fn uniforms(f: &Formation, shot: &Shot, out: f32, az_deg: f32, w: u32, h: u32) -
     let (near, near_par) = cascade(center, radius * 1.3);
     let (land, land_par) = cascade(Vec3::new(center.x, 0.0, center.z), LAND_SHADOW);
     let bed = f.bed_normal();
+    // A low sun reaches the land through more air, which takes more of its blue than its red.
+    let air_mass = 1.0 / (sun.y + 0.03);
+    let tint = Vec3::new(1.0, 0.94, 0.86) * (-EXTINCTION * air_mass).exp();
+    let high = ((sun.y - 0.05) / 0.45).clamp(0.0, 1.0);
+    let low = 1.0 - high * high * (3.0 - 2.0 * high);
     Uniforms {
         view_proj: view_proj.to_cols_array_2d(),
         sky_ray: view_proj.inverse().to_cols_array_2d(),
         light_vp: [near.to_cols_array_2d(), land.to_cols_array_2d()],
         cascade: [near_par, land_par],
         sun: [sun.x, sun.y, sun.z, 0.0],
+        light: [tint.x, tint.y, tint.z, low],
         ground: [GROUND_COLOR[0], GROUND_COLOR[1], GROUND_COLOR[2], 0.0],
         cam: [eye.x, eye.y, eye.z, 0.0],
         bed: [bed.x, bed.y, bed.z, 0.0],
-        opt: [FOV / h as f32, if shot.detail { 1.0 } else { 0.0 }, 0.0, 0.0],
+        opt: [shot.fov / h as f32, if shot.detail { 1.0 } else { 0.0 }, shot.haze, shot.cloud],
     }
 }
 
@@ -546,6 +561,7 @@ fn usage() -> String {
         "usage: outcrop <gen|render|turntable> [--seed N] [--kind {}]
   [--voxel metres] [--stage 1-4] [--obj path]
   [--w px --h px --ss n] [--az deg --zoom x] [--eye x,y,z --look x,y,z] [--sun-az deg --sun-el deg]
+  [--fov deg --haze per-metre --cloud 0-1]
   [--detail 0|1] [--layers all|none|dust,lichen,moss,streaks,veins] [--out png] [--dir d --frames n]",
         Kind::ALL.map(Kind::name).join("|")
     )
@@ -561,11 +577,14 @@ fn main() {
     let aspect = w as f32 / h as f32;
     let shot = Shot {
         zoom: arg(&args, "--zoom", 1.0),
-        sun_az: arg(&args, "--sun-az", 69.0),
-        sun_el: arg(&args, "--sun-el", 25.0f32).clamp(1.0, 89.0),
+        sun_az: arg(&args, "--sun-az", 55.0),
+        sun_el: arg(&args, "--sun-el", 16.0f32).clamp(1.0, 89.0),
         eye: point(&args, "--eye"),
         look: point(&args, "--look"),
         detail: arg(&args, "--detail", 1) != 0,
+        fov: arg(&args, "--fov", 35.0f32).clamp(5.0, 120.0).to_radians(),
+        haze: arg(&args, "--haze", 0.0008f32).max(0.0),
+        cloud: arg(&args, "--cloud", 0.7f32).clamp(0.0, 1.0),
     };
     let scene = |r: &Renderer, f: &Formation, mesh: &Mesh, rock: &Sampled, out: f32| {
         let land = setting(f, rock, shot.eye.map_or(out, |e| Vec2::new(e.x, e.z).length()) * 1.25);

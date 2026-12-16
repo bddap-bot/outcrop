@@ -210,23 +210,27 @@ by Christian David, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.
 
 ## Setting
 
-Every render stands the formation in a landscape (`src/setting.rs`, `outcrop::setting`). The valley floor is level
-out past where the viewer stands, with low swells, then rises into hills of the formation's own country rock: soil holds
-on gentle ground, and slopes and high ground take the rock's colour, banded where the rock is bedded. Kilometres out,
-ridges close the view. Loose stones of the same rock, of many sizes, lie about the floor, most near the
-foot and on the same side as the talus's pieces, shifted along its runs rather than in them. Columns are
-the edge of a larger flow, so their valley side runs on past them (see [columns](#columns)), and small stones lie
-thick on its rubble slopes.
+Every render stands the formation in a landscape (`src/setting.rs`, `outcrop::setting`). The floor is sand. Against
+the rock's foot it is drifted, deepest at the rock and thinning outward, furthest downwind, so the rock and its talus
+go into the ground on a line that wanders up and down the debris rather than stopping on a level one. Past the drifts
+the sand is cut by the wind into low ridges a few metres apart, over low swells. Past where the viewer stands it rises
+into hills of the formation's own country rock: soil holds on gentle ground, and slopes and high ground take the
+rock's colour, banded where the rock is bedded. Kilometres out, ridges close the view. Loose stones of the same rock,
+of many sizes, lie about the floor, thickest near the foot and on the same side as the talus's pieces, shifted along
+its runs rather than in them, and thinning with distance. Columns are the edge of a larger flow, so their valley side
+runs on past them (see [columns](#columns)), and small stones lie thick on its rubble slopes.
 
-The sun casts shadows. One shadow map covers the formation and a second, 3 km across, the land around it. Each is
-filtered with a penumbra meant to widen with the distance from the blocker to the surface it shades (percentage-closer
-soft shadows), but in the stills the shadows read as hard-edged throughout. A face turned from the sun, as the
-dome's is in its still, is lit evenly and shows little relief. Shadowed rock is lit by the sky,
-blue from overhead and paler from the horizon, and from below by sunlit ground; the ground near the formation sees
-less sky where the rock hides it. Haze thins with height, so distant ridges fade toward the horizon's colour while
-their tops stay clearer. The sky carries scattered cloud.
+The sun stands low by default, 16° up and off to one side of the viewer, so its light rakes the rock and models it.
+Sunlight crosses more air the lower the sun is and arrives warmer and dimmer for it. It casts shadows from two maps,
+one over the formation and one 3 km across over the land, filtered with a penumbra that widens with the distance
+from the blocker to the surface it shades. Shade is lit by the sky, blue and from above, and from below by the
+sunlit sand, warm on the undersides of overhangs; the ground near the formation sees less sky where the rock hides
+it, which darkens the sand at the foot. Haze thins with height and is blue against the land, so the near
+hills separate from the far ones and the far ones from the sky. `--sun-az` and `--sun-el` place the sun, `--fov`
+sets the lens, `--haze` the haze and `--cloud` how much of the sky is under cloud.
 
-One still of each kind at 3840×2160, from the default standing-height camera:
+One still of each kind at 3840×2160, each with its own camera, lens, time of day and weather (`docs/render.sh` lists
+them):
 
 ![butte, cuesta, tor, columns, arch, hoodoos, karst and dome in their settings](docs/setting.jpg)
 

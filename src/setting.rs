@@ -9,15 +9,15 @@ const SEGMENTS: usize = 720;
 const FINEST: f32 = 0.25;
 /// How far out the land runs, in metres.
 pub const EXTENT: f32 = 8000.0;
-const STONES: usize = 300;
+const STONES: usize = 600;
 const BANDS: usize = 64;
 
-/// The land a formation stands in: a level floor out to `standing` metres from its axis (where the viewer stands),
-/// rising past it into hills and, kilometres out, ridges; loose stones of the formation's own rock lie on it. The floor
-/// meets the formation at height 0, where its debris ends. The rock is read as the mesher sampled it.
+/// The land a formation stands in: a floor of sand out to `standing` metres from its axis (where the viewer stands),
+/// drifted against the rock's foot and swelling low past it, rising past where the viewer stands into hills and,
+/// kilometres out, ridges; loose stones of the formation's own rock lie on it. The rock is read as the mesher sampled
+/// it.
 pub fn setting(f: &Formation, rock: &Sampled, standing: f32) -> Mesh {
-    let land = Land::new(f, standing);
-    let sky = SkyGrid::new(f, rock);
+    let land = Land::new(f, standing, Near::new(f, &|p| rock.at(p)));
     let mut rings = vec![0.0f32];
     while *rings.last().unwrap() < EXTENT {
         let r = *rings.last().unwrap();
@@ -35,14 +35,13 @@ pub fn setting(f: &Formation, rock: &Sampled, standing: f32) -> Mesh {
         .par_iter()
         .flat_map_iter(|&r| {
             let land = &land;
-            let sky = &sky;
             let bands = &bands;
             let mean = &mean;
             (0..SEGMENTS).map(move |s| {
                 let a = s as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
                 let (x, z) = (r * a.cos(), r * a.sin());
                 // Far off, beds thinner than the spacing of the land's vertices blend into their mean.
-                land.vertex(x, z, sky.at(x, z), |p| {
+                land.vertex(x, z, |p| {
                     let band = bands[((f.bed(p) / top_bed).rem_euclid(1.0) * BANDS as f32) as usize % BANDS];
                     band.lerp(*mean, smoothstep(0.15, 0.6, r * std::f32::consts::TAU / SEGMENTS as f32 / f.top()))
                 })
@@ -63,6 +62,10 @@ pub fn setting(f: &Formation, rock: &Sampled, standing: f32) -> Mesh {
     mesh
 }
 
+// How far banked sand reaches out from the rock, least and most, and how much further downwind.
+const BANK_REACH: (f32, f32) = (1.0, 3.0);
+const BANK_DOWNWIND: f32 = 0.8;
+
 // Exposed rock darkens as it weathers, so the hills and loose stones are darker than the formation's fresh colour.
 const WEATHERED: f32 = 0.85;
 
@@ -72,12 +75,27 @@ struct Land<'a> {
     top: f32,
     bounds: f32,
     standing: f32,
+    near: Near,
+    /// Which way the wind that drifts the sand blows, from the seed.
+    wind: Vec2,
 }
 
 impl<'a> Land<'a> {
-    fn new(f: &'a Formation, standing: f32) -> Self {
+    fn new(f: &'a Formation, standing: f32, near: Near) -> Self {
         let bounds = f.bounds().1.x;
-        Land { f, seed: f.seed as u32 ^ 0x1a2d, top: f.top(), bounds, standing: standing.max(bounds * 1.2) }
+        let wind = Vec2::from_angle(Rng(f.seed ^ 0x3d1f).angle());
+        Land { f, seed: f.seed as u32 ^ 0x1a2d, top: f.top(), bounds, standing: standing.max(bounds * 1.2), near, wind }
+    }
+
+    /// Sand banked against the rock's foot: deepest against it and thinning outward, in drifts that run furthest
+    /// downwind, so the rock meets the floor on a line that wanders up and down its debris.
+    fn banked(&self, p: Vec2) -> f32 {
+        let t = self.top;
+        let lee = p.normalize_or_zero().dot(self.wind).max(0.0);
+        let reach = (0.1 * t).clamp(BANK_REACH.0, BANK_REACH.1) * (1.0 + BANK_DOWNWIND * lee);
+        let q = Vec3::new(p.x, 0.0, p.y);
+        let heap = (0.5 + 1.2 * fbm(q / 2.5, 3, self.seed ^ 23)).max(0.0);
+        (0.04 * t).clamp(0.2, 0.6) * heap * (0.7 + 0.3 * lee) * (-self.near.gap(p.x, p.y).max(0.0) / reach).exp()
     }
 
     /// The land's height, and the country rock's top where that is what the land is.
@@ -88,13 +106,17 @@ impl<'a> Land<'a> {
         let t = self.top;
         let s = self.seed;
         // Low swells on the floor, small enough that a person standing on it still sees over them.
-        let swell = (0.35f32).min(0.04 * t) * (0.5 + fbm(q / (2.5 * t), 3, s)) * smoothstep(self.bounds, self.bounds + 0.8 * t, r);
+        let swell = (0.25f32).min(0.04 * t) * (0.5 + fbm(q / (2.5 * t), 3, s)) * smoothstep(self.bounds, self.bounds + 0.8 * t, r);
+        // Wind-cut ridges of sand across the wind, a few metres apart, low enough to walk over.
+        let (along, across) = (p.dot(self.wind), p.perp_dot(self.wind));
+        let cut = 0.35 * ridged(Vec3::new(along / 9.0, 0.0, across / 20.0), 2, s ^ 29) * (0.4 + fbm(q / 30.0, 2, s ^ 31)).clamp(0.0, 1.0);
+        let swell = swell + cut * smoothstep(0.0, 2.0, self.near.gap(x, z));
         let past = r - self.standing;
         let rolling = 0.5 + fbm(q / (7.0 * t), 5, s ^ 5);
         let crest = ridged(q / (13.0 * t), 4, s ^ 7);
         let hills = t * (0.3 + 1.8 * smoothstep(0.0, 14.0 * t, past)) * (rolling * 0.8 + crest * crest * 1.2) * smoothstep(0.0, 3.0 * t, past);
         let ridges = 260.0 * ridged(q / 1800.0, 5, s ^ 13) * smoothstep(600.0, 3000.0, r);
-        let plain = swell + hills;
+        let plain = swell + hills + self.banked(p);
         let country = self.f.country_top(x, z).filter(|&c| c > 0.0 && c >= plain);
         (country.unwrap_or(plain) + ridges, country)
     }
@@ -111,7 +133,8 @@ impl<'a> Land<'a> {
     }
 
     /// The hills are the formation's country rock: soil on the flats, its beds bared on slopes and high ground.
-    fn vertex(&self, x: f32, z: f32, sky: f32, rock: impl Fn(Vec3) -> Vec3) -> Vertex {
+    fn vertex(&self, x: f32, z: f32, rock: impl Fn(Vec3) -> Vec3) -> Vertex {
+        let sky = self.near.sky(x, z);
         let (y, country) = self.ground(x, z);
         let n = self.normal(x, z);
         let p = Vec3::new(x, y, z);
@@ -135,21 +158,30 @@ impl<'a> Land<'a> {
     }
 }
 
-/// How much sky the ground near the formation sees past it, on a grid over the formation's bounds, marched through the
-/// sampled rock: its exact field costs a thousand samples a node.
-struct SkyGrid {
+/// What the ground near the formation sees of it, on a grid over its bounds read through the sampled rock (its exact
+/// field costs a thousand samples a node): about how far off the rock is, out to where banked sand has thinned to
+/// nothing, and, nearer, how much sky shows past it.
+struct Near {
     lo: f32,
-    step: f32,
     n: usize,
-    v: Vec<f32>,
+    gap: Vec<f32>,
+    /// How far out from the axis the sky is marched; past it the rock hides little of it.
+    sky_side: f32,
+    sky: Vec<f32>,
 }
 
-const SKY_STEP: f32 = 0.3;
+const NEAR_STEP: f32 = 0.3;
+// The sky is marched this far past the bounds, as a share of the formation's height.
+const SKY_OUT: f32 = 0.4;
+// Banked sand has thinned to a twentieth this many of its reaches out.
+const BANK_GONE: f32 = 3.0;
 
-impl SkyGrid {
-    fn new(f: &Formation, rock: &Sampled) -> Self {
-        let side = f.bounds().1.x + 0.4 * f.top();
-        let n = (2.0 * side / SKY_STEP).ceil() as usize + 1;
+impl Near {
+    fn new(f: &Formation, rock: &(impl Fn(Vec3) -> f32 + Sync)) -> Self {
+        let sky_side = f.bounds().1.x + SKY_OUT * f.top();
+        // The gap is read up to 0.9 of the way out (`gap`), past the sky's reach and the sand's.
+        let side = sky_side.max(f.bounds().1.x + BANK_GONE * BANK_REACH.1 * (1.0 + BANK_DOWNWIND)) / 0.9;
+        let n = (2.0 * side / NEAR_STEP).ceil() as usize + 1;
         let reach = 2.5 * f.top();
         let dirs: Vec<(Vec3, f32)> = [(0.35f32, 8usize), (0.8, 8), (1.4, 4)]
             .iter()
@@ -162,20 +194,24 @@ impl SkyGrid {
             .chain([(Vec3::Y, 0.25)])
             .collect();
         let total: f32 = dirs.iter().map(|d| d.1).sum();
-        let v = (0..n * n)
+        let (gap, sky) = (0..n * n)
             .into_par_iter()
             .map(|i| {
                 // Above the formation's buried base and its debris toe, which lie level with the floor.
-                let p = Vec3::new(-side + (i % n) as f32 * SKY_STEP, 0.3, -side + (i / n) as f32 * SKY_STEP);
-                if rock.at(p) < 0.0 {
-                    return 0.3;
+                let p = Vec3::new(-side + (i % n) as f32 * NEAR_STEP, 0.3, -side + (i / n) as f32 * NEAR_STEP);
+                let gap = rock(p);
+                if gap < 0.0 {
+                    return (gap, 0.3);
+                }
+                if p.x.abs().max(p.z.abs()) > sky_side {
+                    return (gap, 1.0);
                 }
                 let open: f32 = dirs
                     .iter()
                     .filter(|(d, _)| {
                         let mut t = 0.1;
                         for _ in 0..40 {
-                            let h = rock.at(p + *d * t);
+                            let h = rock(p + *d * t);
                             if h < 0.02 {
                                 return false;
                             }
@@ -188,24 +224,35 @@ impl SkyGrid {
                     })
                     .map(|d| d.1)
                     .sum();
-                open / total
+                (gap, open / total)
             })
-            .collect();
-        SkyGrid { lo: -side, step: SKY_STEP, n, v }
+            .unzip();
+        Near { lo: -side, n, gap, sky_side, sky }
     }
 
-    fn at(&self, x: f32, z: f32) -> f32 {
-        let (u, w) = ((x - self.lo) / self.step, (z - self.lo) / self.step);
+    // Bilinear on the grid, and `outside` past its edge.
+    fn read(&self, v: &[f32], x: f32, z: f32, outside: f32) -> f32 {
+        let (u, w) = ((x - self.lo) / NEAR_STEP, (z - self.lo) / NEAR_STEP);
         if u < 0.0 || w < 0.0 || u >= (self.n - 1) as f32 || w >= (self.n - 1) as f32 {
-            return 1.0;
+            return outside;
         }
         let (i, j) = (u as usize, w as usize);
         let (fu, fw) = (u - i as f32, w - j as f32);
-        let g = |a: usize, b: usize| self.v[b * self.n + a];
+        let g = |a: usize, b: usize| v[b * self.n + a];
         let near = g(i, j) * (1.0 - fu) + g(i + 1, j) * fu;
         let far = g(i, j + 1) * (1.0 - fu) + g(i + 1, j + 1) * fu;
+        near * (1.0 - fw) + far * fw
+    }
+
+    fn sky(&self, x: f32, z: f32) -> f32 {
+        let edge = x.abs().max(z.abs()) / self.sky_side;
+        self.read(&self.sky, x, z, 1.0).max(smoothstep(0.7, 1.0, edge))
+    }
+
+    /// About how many metres off the rock is, 0.3 m above the floor: the sampled field, which is a distance bound.
+    fn gap(&self, x: f32, z: f32) -> f32 {
         let edge = x.abs().max(z.abs()) / -self.lo;
-        (near * (1.0 - fw) + far * fw).max(smoothstep(0.7, 1.0, edge))
+        self.read(&self.gap, x, z, f32::INFINITY) + 1e3 * smoothstep(0.9, 1.0, edge)
     }
 }
 
@@ -371,14 +418,19 @@ mod tests {
     use super::*;
     use crate::Kind;
 
+    // Rock that is far from everywhere: no sand banked against it, and all of the sky.
+    fn open(f: &Formation) -> Near {
+        Near::new(f, &|_| 1e6)
+    }
+
     // Out on the floor, which is all of it but the valley side a cut face runs on into, and always where the viewer
     // stands before the formation.
     #[test]
-    fn the_floor_is_level_where_the_debris_ends_and_rises_past_where_a_person_stands() {
+    fn the_floor_is_low_where_the_debris_ends_and_rises_past_where_a_person_stands() {
         for kind in Kind::ALL {
             let f = Formation::of_kind(kind, 0);
             let standing = 3.0 * f.top();
-            let land = Land::new(&f, standing);
+            let land = Land::new(&f, standing, open(&f));
             let mut far = 0.0f32;
             for i in 0..=64 {
                 let a = if i == 64 { crate::FRONT.to_radians() } else { i as f32 / 64.0 * std::f32::consts::TAU };
@@ -386,7 +438,7 @@ mod tests {
                 let at = |r: f32| land.height(r * a.cos(), r * a.sin());
                 assert!(i < 64 || (floor(land.bounds * 0.99) && floor(standing)), "{kind:?}: the viewer stands on a valley side");
                 if floor(land.bounds * 0.99) {
-                    assert_eq!(at(land.bounds * 0.99), 0.0, "{kind:?}");
+                    assert!(at(land.bounds * 0.99) < 0.36, "{kind:?}: {} m where the debris ends", at(land.bounds * 0.99));
                 }
                 if floor(standing) {
                     assert!(at(standing) < 0.36, "{kind:?}: {} m under the viewer", at(standing));
@@ -397,7 +449,7 @@ mod tests {
         }
         for seed in 0..16 {
             let f = Formation::of_kind(Kind::Columns, seed);
-            let land = Land::new(&f, 3.0 * f.top());
+            let land = Land::new(&f, 3.0 * f.top(), open(&f));
             let a = crate::FRONT.to_radians();
             for i in 0..=40 {
                 let r = land.bounds + i as f32 / 40.0 * (land.standing - land.bounds);
@@ -412,7 +464,7 @@ mod tests {
     fn loose_stones_lie_beside_every_kind() {
         for kind in Kind::ALL {
             let f = Formation::of_kind(kind, 0);
-            let land = Land::new(&f, 3.0 * f.top());
+            let land = Land::new(&f, 3.0 * f.top(), open(&f));
             let mut mesh = Mesh { vertices: Vec::new(), indices: Vec::new() };
             let mut r = Rng(1);
             lay(&f, &land, &mut r, &LOOSE, &mut mesh, |r| {

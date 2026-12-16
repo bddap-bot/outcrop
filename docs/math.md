@@ -442,7 +442,7 @@ A cleft drops the surface to a quarter of its height within a few centimetres of
 slope 7 away from it: walls nearly vertical. Flutes multiply $h$ by $0.72 + 0.28\,\mathrm{ridged}(3.4q)/0.75$, sharp
 crests a third of a metre apart running down every blade (right; plan view below). Level grooves come from the strata
 stage, $0.02\,(1 - S(0, 0.08, \mathrm{frac}(1.3y + 0.2N)))\,S(0.1, 0.5, y)$, one every 0.77 m: their even spacing is a
-known weakness. They fade out between 0.1 and 0.5 m above the ground, where the rock flattens into it: a groove there would
+known weakness. They fade out over a band that starts 0.07 to 0.13 m and ends 0.36 to 0.65 m above the ground, by seed, where the rock flattens into it: a groove there would
 cut the foot's edge into teeth standing on the sand.
 Karst stands in its bedrock with no talus. A seed changes the form, the peaks' places, heights and widths, the grain,
 the joint spacings and which joints open.

@@ -31,13 +31,22 @@ magick \( "$tmp/butte.png" "$tmp/cuesta.png" "$tmp/tor.png" +append \) -resize 2
 magick "$tmp"/dome[0-2].png +append -resize 2400x -quality 88 dome.jpg
 
 mkdir -p stills
-for ks in butte:1 cuesta:2 tor:0 columns:6 arch:6 hoodoos:4 karst:6 dome:0; do
-  k=${ks%:*}
+while read -r k args; do
   v=0.06
   if [ "$k" = columns ]; then v=0.1; fi
-  "$bin" render --kind "$k" --seed "${ks#*:}" --voxel "$v" --w 3840 --h 2160 --ss 2 --out "$tmp/still-$k.png"
+  # shellcheck disable=SC2086
+  "$bin" render --kind "$k" $args --voxel "$v" --w 3840 --h 2160 --ss 2 --out "$tmp/still-$k.png" </dev/null
   magick "$tmp/still-$k.png" -quality 90 "stills/$k.jpg"
-done
+done <<'SHOTS'
+butte --seed 1 --sun-az 80 --sun-el 22 --cloud 0.6
+cuesta --seed 2 --sun-az -70 --sun-el 14 --cloud 0.85
+tor --seed 0 --az 0 --zoom 0.75 --fov 40 --sun-az 60 --sun-el 16 --cloud 0.4
+columns --seed 6 --sun-az 70 --sun-el 14 --haze 0.0012 --cloud 0.8
+arch --seed 6 --sun-az 50 --sun-el 16 --haze 0.0005 --cloud 0.6
+hoodoos --seed 4 --sun-az 75 --sun-el 22 --cloud 0.6
+karst --seed 6 --fov 45 --zoom 0.8 --sun-az 70 --sun-el 20 --cloud 0.9
+dome --seed 0 --sun-az 100 --sun-el 10 --cloud 0.5 --haze 0.0012
+SHOTS
 magick montage $(for k in butte cuesta tor columns arch hoodoos karst dome; do echo "$tmp/still-$k.png"; done) \
   -tile 2x -geometry 1200x675+4+4 -background '#1c1c1c' -quality 88 setting.jpg
 
