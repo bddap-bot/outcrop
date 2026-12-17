@@ -2,23 +2,18 @@
 
 [Watch the narrated first half](../docs/explainer-part1.mp4) · [Read the script and shot list](script.md)
 
-`explainer-part1.mp4` does not follow this script yet: it spends most of its first half on distance fields in general. It is to be cut again to `script.md`, which builds each rock on screen one term at a time.
-
 ## Render
 
-Run from the root with a fresh output directory. Each block quote in the script becomes one voice clip, spoken a sentence at a time with a short pause between sentences. Its length sets the shot duration, with a quarter second of lead and a short hold at the end. The main picture changes inside a shot are keyed to the sentences named in `CUES` in `video/cut.py`, so they stay with the narration whatever its pace. `VOICE` sets the narrator: Kokoro's `am_michael`, or VelvetVoice's `anna` with `VOICE = "velvet", "anna"`.
+Run from the root with an output directory. The cut goes in three steps, each kept in that directory and skipped when it is already there. First the voice: each block quote in the script becomes one clip, spoken a sentence at a time with a short pause between sentences, and the sentences' start times. `VOICE` in `video/cut.py` sets the narrator: Kokoro's `am_michael`, or VelvetVoice's `anna` with `VOICE = "velvet", "anna"`. Then the pictures: every build-up step in `SHOTS` is rendered by the viewer (`render --stage s --terms n`, from the camera the shot names, held fixed across its steps), and every slice by the [slice tool](../docs/math/slice). Last the film: one picture per sentence, each new step wiping across the last as its sentence starts, so the pictures stay with the narration whatever its pace; a shot lasts as long as its clip, with a quarter second of lead and a short hold.
 
 ```sh
+cargo build --release && cargo build --release --manifest-path docs/math/slice/Cargo.toml
 python3 video/cut.py kokoro-v1.0.onnx voices-v1.0.bin cut
 ```
 
-With VelvetVoice, the one argument before the output directory is a directory for its downloaded weights:
+With VelvetVoice, the one argument before the output directory is a directory for its downloaded weights. `OUTCROP` and `SLICE` name the two programs when they are not in `target/release`. `DRAFT=1` renders at half size and writes contact sheets, one frame per sentence beside it, instead of the film.
 
-```sh
-python3 video/cut.py velvet-weights cut
-```
-
-The result is `cut/explainer-part1.mp4` at 1280 × 720 and 24 frames per second. The numbered sound and picture clips in the same directory are in script order.
+The result is `cut/explainer-part1.mp4` at 1280 × 720 and 24 frames per second.
 
 Build dependencies and credits
 
@@ -27,7 +22,7 @@ Build dependencies and credits
 - For the VelvetVoice narrator: [VelvetVoice](https://github.com/ysharma3501/VelvetVoice) at commit `905dd332` (code under Apache 2.0), preset voice `anna`, run with PyTorch on the CPU. Its small bundle `tts_backbone/velvet_small.pt` (SHA-256 `3c78da91e0905255b636d37ebad48955c543c8d163fd673e9404294e344c209c`) comes from [YatharthS/VelvetVoice](https://huggingface.co/YatharthS/VelvetVoice) at revision `6f00ac82` under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It packs Kyutai's [Pocket TTS](https://huggingface.co/kyutai/pocket-tts) weights (CC BY 4.0) and the [LavaSR](https://huggingface.co/YatharthS/LavaSR) enhancer (Apache 2.0), and decodes through [MioCodec](https://github.com/Aratako/MioCodec) (MIT). It needs the same `cuesta` respelling. Narration made with it carries this attribution.
 - Original diagrams, script, synthesized narration, music and rock renders under the [project licence](../LICENSE). No photographs.
 
-The diagrams use the smooth minimum from `src/shape.rs` and simplified sections through the geometry. The rotating blocks and the four cells illustrate the construction. The landscapes come from `docs/stills/`, the four stages from `docs/stages.jpg` and the detail comparison from `docs/detail.jpg`. To update those inputs after a change to the generator, regenerate the pictures with `docs/render.sh` before cutting again. The chart uses the [measured generation times](../README.md#speed) for arch and columns, seed 3 at 15 cm. Its labels include total time beyond the three timed passes.
+The diagrams use the smooth minimum from `src/shape.rs` and a simplified section through a block's corner. Every rock is rendered by the cut itself; only the push into the arch comes from `docs/stills/` and the detail comparison from `docs/detail.jpg`, which `docs/render.sh` regenerates after a change to the generator.
 
 ## Music
 

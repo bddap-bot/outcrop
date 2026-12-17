@@ -659,7 +659,7 @@ fn build(args: &[String], count: u32) -> (Formation, Vec<Level>, Sampled) {
     let seed: u64 = arg(args, "--seed", 1);
     let voxel: f32 = arg(args, "--voxel", 0.06);
     let map: u32 = arg(args, "--map", 2048);
-    let stage = Stage::numbered(arg(args, "--stage", 4)).expect("--stage is 1 to 4");
+    let stage = Stage::numbered(arg(args, "--stage", 4)).expect("--stage is 1 to 4").up_to(arg(args, "--terms", u32::MAX));
     let kind: String = arg(args, "--kind", String::new());
     let t = Instant::now();
     let on_cpu = args.iter().any(|a| a == "--cpu");
@@ -718,7 +718,7 @@ fn with_renderer<T>(w: u32, h: u32, work: impl FnOnce() -> T) -> (Renderer, T) {
 fn usage() -> String {
     format!(
         "usage: outcrop <gen|render|turntable> [--seed N] [--kind {}]
-  [--voxel metres] [--stage 1-4] [--obj path] [--lods n --glb path] [--lod k --map px]
+  [--voxel metres] [--stage 1-4 [--terms n]] [--obj path] [--lods n --glb path] [--lod k --map px]
   [--w px --h px --ss n] [--az deg --zoom x --from metres] [--eye x,y,z --look x,y,z] [--sun-az deg --sun-el deg]
   [--fov deg --haze per-metre --cloud 0-1]
   [--cpu] [--detail 0|1] [--layers all|none|dust,lichen,moss,streaks,veins] [--out png] [--dir d --frames n]",

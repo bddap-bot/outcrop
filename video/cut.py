@@ -1,33 +1,20 @@
-"""Run from the repository root with the narrator's model files and an output directory."""
+"""Run from the repository root: python3 video/cut.py [narrator files] <out>. See video/README.md."""
 
 import json
 import math
+import os
 import re
 import subprocess
 import sys
 import wave
 from functools import cache
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
 
 W, H, FPS = 1280, 720, 24
+LEAD, TAIL, WIPE = 0.25, 0.6, 0.45
+DRAFT = bool(os.environ.get("DRAFT"))
 VOICE = "kokoro", "am_michael"
 SAY = {"butte": "bute", "cuesta": "kwesta"}
-CUES = {
-    1: ["And the further"],
-    2: ["Right on the skin", "Half a metre"],
-    3: ["Round off"],
-    4: ["The arch uses"],
-    6: ["Keep the beds", "Tip them", "For a granite"],
-    7: ["Then the beds", "Slots open", "Weathering"],
-    8: ["Granite sheds", "In limestone"],
-    9: ["Narrow down where"],
-    10: ["Which way", "Extend the faces"],
-    11: ["Around one", "Join their four"],
-    12: ["Watch the light"],
-    13: ["Even with", "The long column"],
-    14: ["If it's big"],
-}
 night = "#101d2b"
 stone = "#b76a42"
 gold = "#ffbb72"
@@ -35,15 +22,197 @@ mint = "#74f2d3"
 white = "#fff4dc"
 sky = "#80caff"
 slate = "#32465a"
-lines = [
-    s[2:]
-    for s in Path("video/script.md").read_text().splitlines()
-    if s.startswith("> ")
-]
+script = Path("video/script.md").read_text().splitlines()
+lines = [s[2:] for s in script if s.startswith("> ")]
+titles = [s[3:] for s in script if s.startswith("## ")]
 
 
 def sentences(line):
     return re.split(r"(?<=[.?!]) ", line)
+
+
+# A build-up step: the rock after `stage`'s first `terms` terms, from the finished rock's camera.
+def step(stage, terms, name):
+    return ("render", stage, terms, name)
+
+
+def cut(name, label, *args, stage, px, at=None, terms=None, beds=False):
+    return ("slice", name, label, args, stage, px, at, terms, beds)
+
+
+ALL = 99
+FINISHED = step(4, ALL, "finished")
+PROPORTION = [1.0, 1.3, 0.8, 1.22, 0.72, 1.12, 0.86]
+
+# Per shot, one picture per sentence: a step, a slice, a diagram (a name drawn below), or None to hold the last.
+SHOTS = [
+    dict(panels=["hole", None, None, None, None]),
+    dict(panels=["distance", "union", "blend", "difference", None, None]),
+    dict(panels=["seeds", None, None, None, None, None]),
+    dict(
+        kind="arch",
+        seed=9,
+        panels=[
+            cut("arch-mass", "the mass", "v", "long", 8, -0.5, 9, stage=1, px=0.02),
+            None,
+            cut("arch-beds", "bed number: soft beds dark", "v", "long", 8, -0.5, 9, stage=1, px=0.02, beds=True),
+            cut("arch-worn", "soft beds worn back:  + 0.2 soft^1.5", "v", "long", 8, -0.5, 9, stage=2, px=0.02, beds=True),
+            None,
+            None,
+        ],
+    ),
+    dict(
+        kind="arch",
+        seed=9,
+        panels=[
+            step(1, 0, "a rounded box"),
+            step(1, 1, "+ lobes:  smooth min, k = 1.1"),
+            step(1, 2, "+ warp:  0.9 m of noise"),
+            step(1, ALL, "− an oval:  smooth max, k = 0.45"),
+            step(2, ALL, "+ soft beds:  0.2 soft^1.5"),
+            step(3, 1, "+ honeycomb in soft beds"),
+            step(3, ALL, "+ scoops"),
+            FINISHED,
+        ],
+    ),
+    dict(
+        kind="butte",
+        seed=1,
+        panels=[
+            step(1, 0, "a box"),
+            cut("butte-profile", "the profile: out from the cliff, against bed", "v", "long", 12, -0.5, 11, stage=1, terms=1, px=0.03),
+            None,
+            None,
+            None,
+            None,
+            step(1, 1, "the profile swept around the plan"),
+            step(1, 2, "+ clefts"),
+            step(1, ALL, "+ warp"),
+            step(2, ALL, "+ soft beds:  0.4 soft^1.5"),
+        ],
+    ),
+    dict(
+        kind="butte",
+        seed=1,
+        view=["--zoom", "0.55"],
+        panels=[
+            step(2, ALL, "the beds"),
+            None,
+            step(3, 1, "+ a face per block, cut in its own cell"),
+            None,
+            None,
+            step(3, ALL, "+ cracks where joints meet the surface steeply"),
+            FINISHED,
+        ],
+    ),
+    dict(
+        kind="tor",
+        seed=0,
+        view=["--zoom", "0.75"],
+        panels=[
+            step(1, ALL, "slabs of rounded blocks, joints shut"),
+            None,
+            None,
+            step(2, ALL, "+ joints open, 3 to 9 cm"),
+            step(3, 1, "+ short fractures"),
+            step(3, ALL, "+ chipped corners"),
+            step(4, ALL, "+ grain, colour and its swell"),
+        ],
+    ),
+    dict(
+        kind="cuesta",
+        seed=2,
+        view=["--az", "210"],
+        panels=[
+            step(1, 0, "a box, its beds tipped"),
+            step(1, 1, "cut along the middle of a bed"),
+            None,
+            step(1, ALL, "+ warp"),
+            step(2, ALL, "+ soft beds:  0.35 soft^1.5"),
+            None,
+            step(3, 1, "+ a face per block, chipped"),
+            step(3, ALL, "+ cracks and short fractures"),
+            FINISHED,
+        ],
+    ),
+    dict(
+        kind="hoodoos",
+        seed=4,
+        panels=[
+            step(1, ALL, "a fin"),
+            step(2, ALL, "+ drawn in at the soft beds"),
+            step(3, 1, "spires:  rounded rectangles, narrowing upward"),
+            None,
+            step(3, 2, "+ necks at every soft bed"),
+            step(3, 3, "+ rills:  noise 20 × taller than wide"),
+            step(3, 4, "+ the wall and its slots"),
+            step(3, ALL, "+ caps"),
+            step(4, ALL, "finished, coloured:  the field × 0.35"),
+        ],
+    ),
+    dict(
+        kind="karst",
+        seed=6,
+        panels=[
+            FINISHED,
+            None,
+            step(1, ALL, "a height map:  low domes"),
+            step(2, ALL, "+ level grooves"),
+            step(3, 1, "+ blades, crests 20 cm wide"),
+            step(3, ALL, "+ clefts on seven joints in ten"),
+            None,
+            step(4, 1, "+ flutes, and colour"),
+        ],
+    ),
+    dict(
+        kind="dome",
+        seed=0,
+        panels=[
+            step(1, ALL, "an ellipsoid"),
+            step(2, ALL, "+ sixteen sheets, stripped"),
+            cut("dome-sheets", "the flank: sheets stripped in arcs", "v", "long", 1.5, 0.5, 3.5, 0, 7, stage=2, px=0.005),
+            None,
+            None,
+            step(3, 1, "+ the crown's sheet, broken into slabs"),
+            step(3, 2, "+ slabs that slid"),
+            step(3, ALL, "+ long joints"),
+            step(4, ALL, "+ pits, grain and colour"),
+        ],
+    ),
+    dict(
+        kind="columns",
+        seed=6,
+        voxel=0.2,
+        view=["--zoom", "0.8"],
+        panels=[
+            FINISHED,
+            cut("columns-plan", "plan at 4 m: a Voronoi diagram", "h", 4, 4, 7.5, 4.75, stage=3, px=0.01),
+            step(1, ALL, "the flow as one block"),
+            step(2, ALL, "+ a column on every cell, to one top"),
+            step(3, 1, "+ tilted cross joints"),
+            step(3, 2, "+ lost drums near the face"),
+            step(3, ALL, "+ the entablature, thin and crooked"),
+        ],
+    ),
+    dict(
+        kind="butte",
+        seed=1,
+        camera=(4, ALL),
+        panels=[
+            step(4, 2, "the bare rock, coloured"),
+            None,
+            step(4, 3, "+ a cone at the angle of repose"),
+            step(4, 4, "+ its height wanders and gathers into cones"),
+            step(4, 5, "+ a gentler toe"),
+            step(4, 6, "+ lumps"),
+            step(4, 7, "+ the biggest pieces"),
+            step(4, 9, "+ two more sizes, each half the last"),
+            step(4, ALL, "+ the smallest, partly buried"),
+            ("other", "tor", 0, FINISHED, "a tor in its swell"),
+        ],
+    ),
+    dict(panels=["corner", "detail", "push", None, None]),
+]
 
 
 def kokoro(model, voices):
@@ -70,9 +239,9 @@ def voice(files, out):
     import numpy
 
     say = {"kokoro": kokoro, "velvet": velvet}[VOICE[0]](*files)
-    cues = {}
+    starts = {}
     for n, line in enumerate(lines, 1):
-        parts, starts = [], []
+        parts, at = [], []
         for sentence in sentences(line):
             for word, spoken in SAY.items():
                 sentence = re.sub(rf"\b{word}\b", spoken, sentence)
@@ -80,18 +249,92 @@ def voice(files, out):
             gap = numpy.zeros(round(rate * 0.3), numpy.float32)
             if parts:
                 parts.append(gap)
-            starts.append(max(0, sum(map(len, parts)) - len(gap) / 2) / rate)
+            at.append(sum(map(len, parts)) / rate)
             parts.append(audio)
-        cues[n] = [
-            starts[next(i for i, s in enumerate(sentences(line)) if s.startswith(a))]
-            for a in CUES.get(n, [])
-        ]
+        starts[n] = at
         with wave.open(str(out / f"{n}.wav"), "wb") as clip:
             clip.setparams((1, 2, rate, 0, "NONE", ""))
             clip.writeframes(
                 (numpy.concatenate(parts).clip(-1, 1) * 32767).astype("<i2").tobytes()
             )
-    (out / "cues.json").write_text(json.dumps(cues))
+    (out / "starts.json").write_text(json.dumps(starts))
+
+
+def tool(env, name):
+    return os.environ.get(env) or f"{os.environ.get('CARGO_TARGET_DIR', 'target')}/release/{name}"
+
+
+def size():
+    return (W // 2, H // 2) if DRAFT else (W, H)
+
+
+def shot_of(n):
+    s = SHOTS[n - 1]
+    return s.get("kind"), s.get("seed"), s.get("voxel", 0.1)
+
+
+def render_path(out, n, kind, seed, stage, terms):
+    return out / "renders" / f"{n:02}-{kind}-{seed}-{stage}-{terms}.png"
+
+
+def renders(out):
+    (out / "renders").mkdir(exist_ok=True)
+    w, h = size()
+    viewer = tool("OUTCROP", "outcrop")
+    eyes = {}
+
+    def run(kind, seed, voxel, stage, terms, path, *extra):
+        if path.exists():
+            return
+        extra = [str(e) for e in extra]
+        args = [viewer, "render", "--kind", kind, "--seed", str(seed), "--voxel", str(voxel)]
+        args += ["--stage", str(stage), "--terms", str(terms), "--w", str(w), "--h", str(h), "--ss", "2"]
+        print(path.name, flush=True)
+        subprocess.run(args + ["--out", str(path), *extra], check=True, stdout=subprocess.DEVNULL)
+
+    def eye(n, kind, seed, voxel, camera, view):
+        # Every step of a shot stands where the default camera, moved by `view`, stands for the rock at `camera`: its
+        # beds worn back, or finished in the talus's shot.
+        if n not in eyes:
+            path = out / "renders" / f"camera-{n:02}.png"
+            args = [viewer, "render", "--kind", kind, "--seed", str(seed), "--voxel", str(voxel)]
+            args += ["--stage", str(camera[0]), "--terms", str(camera[1]), *view]
+            args += ["--w", str(w), "--h", str(h), "--ss", "2", "--out", str(path)]
+            said = subprocess.run(args, check=True, capture_output=True, text=True).stdout
+            eyes[n] = ["--eye", re.search(r"eye at (\S+)", said).group(1), *view]
+        return eyes[n]
+
+    for s in range(8):
+        run("arch", s, 0.12, 4, ALL, out / "renders" / f"seed-{s}.png")
+    for n in range(1, len(SHOTS) + 1):
+        kind, seed, voxel = shot_of(n)
+        camera, view = SHOTS[n - 1].get("camera", (2, ALL)), SHOTS[n - 1].get("view", [])
+        for p in SHOTS[n - 1]["panels"]:
+            if p is None or isinstance(p, str):
+                continue
+            if p[0] == "other":
+                _, k, s, (_, stage, terms, _), _ = p
+                run(k, s, 0.1, stage, terms, render_path(out, 0, k, s, stage, terms), *eye(0, k, s, 0.1, (4, ALL), []))
+            elif p[0] == "render":
+                path = render_path(out, n, kind, seed, p[1], p[2])
+                run(kind, seed, voxel, p[1], p[2], path, *eye(n, kind, seed, voxel, camera, view))
+            else:
+                slices(out, kind, seed, p)
+
+
+def slices(out, kind, seed, p):
+    _, name, _, plane, stage, px, at, terms, beds = p
+    path = out / "renders" / f"{name}.png"
+    if path.exists():
+        return
+    env = dict(os.environ, PX=str(px), AT=at or "0,0")
+    if terms is not None:
+        env["TERMS"] = str(terms)
+    if beds:
+        env["BEDS"] = "1"
+    print(path.name, flush=True)
+    args = [tool("SLICE", "slice"), kind, str(seed), str(stage), str(path), *map(str, plane)]
+    subprocess.run(args, check=True, env=env)
 
 
 def ease(t, a=0, b=1):
@@ -101,6 +344,8 @@ def ease(t, a=0, b=1):
 
 @cache
 def font(size, serif):
+    from PIL import ImageFont
+
     family = "DejaVu Serif" if serif else "DejaVu Sans"
     path = subprocess.check_output(["fc-match", "-f", "%{file}", family], text=True)
     return ImageFont.truetype(path, size)
@@ -120,429 +365,298 @@ def heading(d, k, title, formula):
     label(d, 74, 604, formula, 34, gold)
 
 
-def field(d, n, t, cues):
-    if n == 2:
-        heading(
-            d,
-            "01    /    SIGNED DISTANCE",
-            "Where is zero?",
-            "distance to centre  −  2 m",
+def distance(d, u):
+    heading(d, "SIGNED DISTANCE", "Where is zero?", "distance to centre  −  2 m")
+    for r in range(330, 0, -55):
+        d.ellipse(
+            (826 - r, 360 - r, 826 + r, 360 + r),
+            stone if r <= 220 else night,
+            mint if r == 220 else slate,
+            4 if r == 220 else 1,
         )
-        for r in range(330, 0, -55):
-            d.ellipse(
-                (826 - r, 360 - r, 826 + r, 360 + r),
-                stone if r <= 220 else night,
-                mint if r == 220 else slate,
-                4 if r == 220 else 1,
-            )
-        x = (
-            330
-            - 110 * ease(t, cues[0], cues[0] + 0.06)
-            - 55 * ease(t, cues[1], cues[1] + 0.06)
-        )
-        d.line((826, 360, 1156, 360), white, 2)
-        d.line((1046, 360, 826 + x, 360), mint, 7)
-        dot(d, 826, 360, 7, white)
-        dot(d, 826 + x, 360, 12, gold)
-        v = (x - 220) / 110
-        label(d, 74, 357, "0 m" if not v else f"{v:+.2f} m", 75, sky if v > 0 else mint)
-    elif n == 3:
-        cx = 853
-        a = 190 - 76 * ease(t, 0, 0.35)
-        k = 122 * ease(t, cues[0], min(1, cues[0] + 0.3))
-        heading(
-            d,
-            "02    /    UNION",
-            "Either will do",
-            "smooth min (a, b)" if k else "min (a, b)",
-        )
-        for sign in [-1, 1]:
-            x = cx + sign * a
-            d.ellipse((x - 158, 202, x + 158, 518), stone, gold, 3)
-        if a < 158:
-            top = []
-            for x in range(-265, 266):
-                lo, hi = 0, 200
-                for _ in range(10):
-                    y = (lo + hi) / 2
-                    p, q = math.hypot(x + a, y) - 158, math.hypot(x - a, y) - 158
-                    value = (
-                        min(p, q) - max(k - abs(p - q), 0) ** 2 / (4 * k)
-                        if k
-                        else min(p, q)
-                    )
-                    if value < 0:
-                        lo = y
-                    else:
-                        hi = y
-                top.append((cx + x, 360 - y))
-            for curve in [top, [(x, 720 - y) for x, y in top]]:
-                d.polygon(curve + [(curve[-1][0], 360), (curve[0][0], 360)], stone)
-                d.line(curve, mint, 4)
-        for sign, name in [(-1, "a"), (1, "b")]:
-            label(d, cx + sign * a, 360, name, 49, white, True, "mm")
-    else:
-        heading(d, "03    /    DIFFERENCE", "A vote for air", "max (wall, −cutter)")
-        d.rounded_rectangle((555, 145, 1185, 558), 65, stone, gold, 4)
-        y = 690 - 230 * ease(t, 0.08, 0.53)
-        d.ellipse((706, y - 174, 1034, y + 174), night, sky, 4)
-        d.rectangle((540, 559, 1200, 720), night)
-        if y < 530:
-            label(d, 870, y, "+", 65, sky, False, "mm")
+    x = 330 - 110 * ease(u, 0.15, 0.3) - 55 * ease(u, 0.5, 0.65)
+    d.line((826, 360, 1156, 360), white, 2)
+    d.line((1046, 360, 826 + x, 360), mint, 7)
+    dot(d, 826, 360, 7, white)
+    dot(d, 826 + x, 360, 12, gold)
+    v = (x - 220) / 110
+    label(d, 74, 357, "0 m" if not v else f"{v:+.2f} m", 75, sky if v > 0 else mint)
 
 
-def beds(d, n, t):
-    joint = n == 6
-    heading(
-        d,
-        "05    /    STRUCTURE" if joint else "04    /    STRATA",
-        "Across the beds" if joint else "A stripe in relief",
-        "joints" if joint else "hard  /  soft  /  hard",
-    )
-    angle = 0.19 + 0.6 * (1 - t if joint else t)
-    c, s = math.cos(angle), math.sin(angle)
-
-    def point(x, y, z):
-        return (870 + c * x - s * y, 371 + 0.38 * (s * x + c * y) - z)
-
-    gap = 0 if joint else 68 * math.sin(math.pi * ease(t, 0.04, 0.54))
-    retreat = 58 * (1 if joint else ease(t, 0.46, 0.86))
-    for i in range(3):
-        size = retreat if i == 1 else 0
-        h = (i - 1) * (98 + gap)
-        crack = 18 * ease(t, 0.07, 0.61) if joint else 0
-        shift = 48 if i == 1 else -30
-        for left, right in (
-            [(-247 + size, shift - crack), (shift + crack, 247 - size)]
-            if crack
-            else [(-247 + size, 247 - size)]
-        ):
-
-            def rim(z):
-                return [
-                    point(x, y, z)
-                    for x, y in [
-                        (left, -146 + size),
-                        (right, -146 + size),
-                        (right, 146 - size),
-                        (left, 146 - size),
-                    ]
-                ]
-
-            base, cap = rim(h - 49), rim(h + 49)
-            for j, colour in [(1, "#8d4535"), (2, "#d88c56")]:
-                d.polygon(
-                    [base[j], base[j + 1], cap[j + 1], cap[j]],
-                    colour if i != 1 else "#884837",
-                    night,
-                    2,
-                )
-            d.polygon(cap, gold if i != 1 else "#cf7952", night, 2)
+def union(d, u, smooth):
+    cx = 853
+    a = 114 if smooth else 190 - 76 * ease(u, 0, 0.5)
+    k = 122 * ease(u, 0, 0.5) if smooth else 0
+    heading(d, "UNION", "Either will do", "smooth min (a, b)" if smooth else "min (a, b)")
+    for sign in [-1, 1]:
+        x = cx + sign * a
+        d.ellipse((x - 158, 202, x + 158, 518), stone, gold, 3)
+    if a < 158:
+        top = []
+        for x in range(-265, 266):
+            lo, hi = 0, 200
+            for _ in range(10):
+                y = (lo + hi) / 2
+                p, q = math.hypot(x + a, y) - 158, math.hypot(x - a, y) - 158
+                value = min(p, q) - max(k - abs(p - q), 0) ** 2 / (4 * k) if k else min(p, q)
+                lo, hi = (y, hi) if value < 0 else (lo, y)
+            top.append((cx + x, 360 - y))
+        for curve in [top, [(x, 720 - y) for x, y in top]]:
+            d.polygon(curve + [(curve[-1][0], 360), (curve[0][0], 360)], stone)
+            d.line(curve, mint, 4)
+    for sign, name in [(-1, "a"), (1, "b")]:
+        label(d, cx + sign * a, 360, name, 49, white, True, "mm")
 
 
-def corner(d, n, t, cues):
-    avg = n == 10
-    heading(
-        d,
-        "07    /    FACE DIRECTIONS" if avg else "06    /    SAMPLING",
-        "A tiny chisel" if avg else "Find the skin",
-        "nearest to both faces"
-        if avg and t > cues[0]
-        else "average"
-        if avg
-        else "−    stone      +    air",
-    )
+def difference(d, u):
+    heading(d, "DIFFERENCE", "A vote for air", "max (wall, −cutter)")
+    d.rounded_rectangle((555, 145, 1185, 558), 65, stone, gold, 4)
+    y = 690 - 230 * ease(u, 0.08, 0.6)
+    d.ellipse((706, y - 174, 1034, y + 174), night, sky, 4)
+    d.rectangle((540, 559, 1200, 720), night)
+    if y < 530:
+        label(d, 870, y, "+", 65, sky, False, "mm")
+
+
+def corner(d, u):
+    heading(d, "THE MESH", "One vertex per cell", "faces' planes meet")
     d.polygon([(560, 627), (560, 445), (855, 150), (1150, 445), (1150, 627)], stone)
     for x in range(705, 1006, 300):
-        if not avg and x > 555 + 2100 * t:
+        if x > 555 + 1400 * u:
             continue
         d.line((x, 90, x, 650), slate, 2)
         for y in range(90, 651, 300):
             d.line((555, y, 1155, y), slate, 2)
             dot(d, x, y, 9, gold if y > 150 + abs(x - 855) else sky)
-    # The two side crossings share the cell centred on the peak.
     d.rectangle((705, 90, 1005, 390), outline=white, width=3)
     for sign in [-1, 1]:
         x = 855 + sign * 150
-        if avg or t > cues[0]:
+        if u > 0.3:
             dot(d, x, 300, 11, mint)
-        if avg:
-            f = ease(t, cues[0], cues[1])
-            d.line((x, 300, x + sign * f * 74, 300 - f * 74), sky, 5)
-            g = ease(t, cues[1], 0.94)
-            d.line((x, 300, x - sign * 150 * g, 300 - 150 * g), mint, 6)
-    if avg:
-        d.line((705, 300, 1005, 300), gold, 4)
-        dot(d, 855, 300 - 150 * ease(t, cues[1], 0.94), 14, white)
-
-
-def patch(d, t, cues):
-    heading(
-        d, "08    /    DUAL CONTOURING", "One crossing", "4 cells   /   2 triangles"
-    )
-    a = 0.12 + t * 0.30
-
-    def p(x, y, z):
-        return (
-            865 + math.cos(a) * x - math.sin(a) * y,
-            365 + 0.5 * (math.sin(a) * x + math.cos(a) * y) - z,
-        )
-
-    for i in [-210, 0, 210]:
-        for j in [-210, 0, 210]:
-            d.line([p(i, j, -112), p(i, j, 112)], "#62788b", 3)
-            for z in [-112, 112]:
-                d.line([p(i, -210, z), p(i, 210, z)], "#62788b", 3)
-                d.line([p(-210, i, z), p(210, i, z)], "#62788b", 3)
-    d.line([p(0, 0, -112), p(0, 0, 112)], sky, 5)
-    points = [p(-105, -105, 22), p(105, -105, 38), p(105, 105, -22), p(-105, 105, -38)]
-    if t > cues[1]:
-        d.polygon(points, stone, gold, 4)
-    if t > cues[1] + 0.14:
-        d.line([points[1], points[3]], mint, 4)
-    for j, q in enumerate(points):
-        if t > cues[0] + j * 0.06:
-            dot(d, *q, 11, white)
-    d.line([p(0, 0, 0), p(0, 0, 112)], sky, 5)
-    dot(d, *p(0, 0, 0), 13, mint)
-    d.text((883, 336), "0", mint, font(30, False), stroke_width=3, stroke_fill=night)
-
-
-def speed(d, t, cues):
-    if t < cues[0]:
-        heading(d, "09    /    COST", "Skip empty space", "fine samples near zero")
-        d.ellipse((695, 190, 1035, 530), stone, mint, 4)
-        for x in range(577, 1154, 72):
-            for y in range(72, 649, 72):
-                dot(d, x, y, 5, white)
-                if (
-                    abs(math.hypot(x - 865, y - 360) - 170) < 54
-                    and t > (x - 577) / 2400
-                ):
-                    for u in range(-30, 36, 12):
-                        for v in range(-30, 36, 12):
-                            dot(d, x + u, y + v, 3, gold)
-        return
-    label(
-        d,
-        96,
-        90,
-        "09    /    CPU     •     15 cm cells     •     seed 3     •     16 busy threads",
-        26,
-        mint,
-    )
-    label(d, 96, 179, "Seconds to generate", 51, white, True)
-    for j, (name, secs) in enumerate(
-        [("Arch", [0.81, 0.63, 0.58]), ("Columns", [183.49, 31.02, 19.45])]
-    ):
-        start = cues[j]
-        if t < start:
-            continue
-        y = 284 + j * 147
-        label(d, 96, y, name, 34)
-        label(d, 1180, y, ["2.07 s", "235.97 s"][j], 34, white, False, "rm")
-        x = 96
-        for duration, color in zip(secs, [gold, mint, sky]):
-            end = x + duration * 4.5 * ease(t, start, start + 0.15)
-            d.rectangle((x, y + 36, end, y + 77), color)
-            x = end
-    for x, s, c in [(96, "Field", gold), (437, "Meshing", mint), (805, "Shading", sky)]:
-        label(d, x, 614, s, 31, c)
+        g = ease(u, 0.45, 0.8)
+        d.line((x, 300, x - sign * 150 * g, 300 - 150 * g), mint, 6)
+    dot(d, 855, 300 - 150 * ease(u, 0.45, 0.8), 14, white)
 
 
 @cache
-def still(name):
-    return (
-        Image.open(f"docs/stills/{name}.jpg")
-        .convert("RGB")
-        .resize((1536, 864), Image.Resampling.LANCZOS)
-    )
+def image(path, w=W, h=H):
+    from PIL import Image
+
+    im = Image.open(path).convert("RGB")
+    scale = min(w / im.width, h / im.height)
+    fit = im.resize((round(im.width * scale), round(im.height * scale)), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGB", (w, h), night)
+    canvas.paste(fit, ((w - fit.width) // 2, (h - fit.height) // 2))
+    return canvas
 
 
-def view(name, t):
-    w = 1536 / (1 + 0.17 * ease(t))
+def push(name, u, zoom=0.17):
+    from PIL import Image
+
+    src = image(f"docs/stills/{name}.jpg", 1536, 864)
+    w = 1536 / (1 + zoom * ease(u))
     h = w * 9 / 16
-    return still(name).resize(
-        (W, H),
-        Image.Resampling.BILINEAR,
-        ((1536 - w) / 2, (864 - h) / 2, (1536 + w) / 2, (864 + h) / 2),
-    )
+    box = ((1536 - w) / 2, (864 - h) / 2, (1536 + w) / 2, (864 + h) / 2)
+    return src.resize((W, H), Image.Resampling.BILINEAR, box)
 
 
-def badge(im, name):
+def badge(im, text, top=False):
+    from PIL import ImageDraw
+
     d = ImageDraw.Draw(im)
-    width = d.textlength(name, font(30, False))
-    d.rectangle((54, 592, 98 + width, 660), night)
-    label(d, 76, 626, name, 30, white)
+    size = 26 if top else 30
+    width = d.textlength(text, font(size, False))
+    y = 40 if top else 626
+    d.rectangle((54, y - 30, 98 + width, y + 30), night)
+    label(d, 76, y, text, size, mint if top else white)
 
 
-@cache
-def strip(name, count):
-    src = Image.open(f"docs/{name}.jpg")
-    w = src.width // count
-    y = (src.height - w * 9 // 16) // 2
-    return [
-        src.crop((w * i, y, w * (i + 1), src.height - y)).resize(
-            (W, H), Image.Resampling.LANCZOS
-        )
-        for i in range(count)
-    ]
+def seeds():
+    from PIL import Image, ImageDraw
 
-
-def wipe(frames, t, cues, names):
-    i = sum(t >= cue for cue in cues)
-    im = frames[i].copy()
-    if i:
-        x = round(W * ease(t, cues[i - 1], cues[i - 1] + 0.095))
-        im.paste(frames[i - 1].crop((x, 0, W, H)), (x, 0))
-        if x < W:
-            ImageDraw.Draw(im).line((x, 0, x, H), mint, 4)
-    badge(im, names[i])
-    return im
-
-
-def frame(n, t, cues):
-    if n in [1, 14] or (n == 4 and t > cues[0]):
-        im = view("arch", t if n != 4 else (t - cues[0]) / (1 - cues[0]))
-        if n == 14 and t > cues[0]:
-            badge(im, "One sample can rule out a whole block.")
-        if n == 1 and t < cues[0]:
-            d = ImageDraw.Draw(im)
-            d.text(
-                (64, 67),
-                "How much is a hole worth?",
-                white,
-                font(55, True),
-                stroke_width=3,
-                stroke_fill=night,
-            )
-        return im
-    if n == 7:
-        hoodoos = (cues[2] + 1) / 2
-        if t > hoodoos:
-            im = view("hoodoos", 1 - (t - hoodoos) / (1 - hoodoos))
-            badge(im, "Hoodoos")
-            return im
-        return wipe(
-            strip("stages", 4),
-            t,
-            cues,
-            ["Mass", "Strata", "Structure", "Weathering"],
-        )
-    if n == 12:
-        return wipe(
-            strip("detail", 2), t, cues, ["6 cm grid", "Same mesh   /   pixel detail"]
-        )
-    if n == 8 or (n == 6 and t > cues[0]):
-        names, cues = (
-            (["Columns", "Dome", "Karst"], [0] + cues)
-            if n == 8
-            else (["Butte", "Cuesta", "Tor"], cues)
-        )
-        i = sum(t >= a for a in cues) - 1
-        im = view(names[i].lower(), (t - cues[i]) / ((cues + [1])[i + 1] - cues[i]))
-        badge(im, names[i])
-        return im
     im = Image.new("RGB", (W, H), night)
     d = ImageDraw.Draw(im)
-    if n <= 4:
-        field(d, n, t, cues)
-    elif n <= 6:
-        beds(d, n, t if n == 5 else t / cues[0])
-    elif n <= 10:
-        corner(d, n, t, cues)
-    elif n == 11:
-        patch(d, t, cues)
-    elif n == 13:
-        speed(d, t, cues)
-    else:
-        raise ValueError(n)
+    for s in range(8):
+        tile = image(f"{OUT}/renders/seed-{s}.png", 316, 178)
+        x, y = 4 + (s % 4) * 318, 150 + (s // 4) * 250
+        im.paste(tile, (x, y))
+        label(d, x + 8, y + 196, f"seed {s}", 22, white)
+        label(d, x + 8, y + 224, f"form {s % 3}   colours {s % 5}   ×{PROPORTION[s % 7]}", 19, gold)
+    label(d, 74, 80, "seed  mod 3  ·  mod 5  ·  mod 7", 30, mint)
     return im
 
 
-def render(out):
-    counts = {}
-    seconds = json.loads((out / "cues.json").read_text())
-    with wave.open(str(out / "1.wav"), "rb") as first:
-        rate = first.getframerate()
+OUT = "cut"
+
+
+def panel_image(n, p, u):
+    from PIL import Image, ImageDraw
+
+    kind, seed, _ = shot_of(n)
+    if isinstance(p, str):
+        if p == "hole":
+            im = push("arch", u)
+            if u < 0.3:
+                ImageDraw.Draw(im).text(
+                    (64, 67), "How much is a hole worth?", white, font(55, True), stroke_width=3, stroke_fill=night
+                )
+            return im
+        if p == "push":
+            im = push("arch", u, 0.6)
+            badge(im, "One sample can rule out a whole block.")
+            return im
+        if p == "seeds":
+            return seeds()
+        if p == "detail":
+            half = Image.new("RGB", (W, H), night)
+            full = Image.open("docs/detail.jpg").convert("RGB")
+            w = full.width // 2
+            y = (full.height - w * 9 // 16) // 2
+            left, right = [
+                full.crop((w * i, y, w * (i + 1), full.height - y)).resize((W, H), Image.Resampling.LANCZOS) for i in range(2)
+            ]
+            x = round(W * ease(u, 0.35, 0.6))
+            half.paste(right)
+            half.paste(left.crop((x, 0, W, H)), (x, 0))
+            badge(half, "6 cm grid   /   same mesh, per-pixel detail")
+            return half
+        im = Image.new("RGB", (W, H), night)
+        d = ImageDraw.Draw(im)
+        {
+            "distance": lambda: distance(d, u),
+            "union": lambda: union(d, u, False),
+            "blend": lambda: union(d, u, True),
+            "difference": lambda: difference(d, u),
+            "corner": lambda: corner(d, u),
+        }[p]()
+        return im
+    if p[0] == "other":
+        _, kind, seed, st, name = p
+        im = image(str(render_path(Path(OUT), 0, kind, seed, st[1], st[2]))).copy()
+        badge(im, name)
+        return im
+    if p[0] == "render":
+        im = image(str(render_path(Path(OUT), n, kind, seed, p[1], p[2]))).copy()
+        badge(im, p[3])
+        return im
+    im = image(f"{OUT}/renders/{p[1]}.png").copy()
+    badge(im, p[2])
+    return im
+
+
+def timeline(n, starts):
+    """When each panel comes on, as (start, its sentence, the panel); a held sentence adds none."""
+    panels = SHOTS[n - 1]["panels"]
+    spans = []
+    for k, p in enumerate(panels):
+        if p is not None:
+            spans.append((LEAD + (starts[k] if k else 0), k, p))
+    return spans
+
+
+def frame(n, t, starts, length):
+    from PIL import Image, ImageDraw
+
+    spans = timeline(n, starts)
+    i = max(j for j, s in enumerate(spans) if s[0] <= t or j == 0)
+    begin, _, p = spans[i]
+    end = spans[i + 1][0] if i + 1 < len(spans) else length
+    im = panel_image(n, p, min(1, max(0, (t - begin) / max(end - begin, 1e-3))))
+    if i and t - begin < WIPE:
+        before = spans[i - 1]
+        prev_end = begin
+        old = panel_image(n, before[2], min(1, (prev_end - before[0]) / max(prev_end - before[0], 1e-3)))
+        x = round(W * ease(t - begin, 0, WIPE))
+        im = im.copy()
+        im.paste(old.crop((x, 0, W, H)), (x, 0))
+        if x < W:
+            ImageDraw.Draw(im).line((x, 0, x, H), mint, 4)
+    if n > 1:
+        im = im.copy()
+        badge(im, titles[n - 1].upper(), top=True)
+    return im
+
+
+def durations(out):
+    starts = json.loads((out / "starts.json").read_text())
+    rate = None
+    length = {}
+    for n in range(1, len(lines) + 1):
+        with wave.open(str(out / f"{n}.wav"), "rb") as src:
+            rate = src.getframerate()
+            length[n] = math.ceil((src.getnframes() / rate + LEAD + TAIL) * FPS) / FPS
+    return {int(k): v for k, v in starts.items()}, length, rate
+
+
+def contact(out):
+    """One frame per sentence, a little after it starts, beside the sentence: the draft's check."""
+    from PIL import Image, ImageDraw
+
+    starts, length, _ = durations(out)
+    rows = []
+    for n in range(1, len(lines) + 1):
+        said = sentences(lines[n - 1])
+        for k, sentence in enumerate(said):
+            at = LEAD + starts[n][k] + WIPE + 0.3
+            im = frame(n, at, starts[n], length[n]).resize((480, 270))
+            row = Image.new("RGB", (1280, 280), "#1c1c1c")
+            row.paste(im, (5, 5))
+            d = ImageDraw.Draw(row)
+            words, text, y = sentence.split(), "", 20
+            label(d, 500, y, f"{n:02}.{k + 1}", 20, mint)
+            for word in words:
+                if d.textlength(text + " " + word, font(20, False)) > 740:
+                    label(d, 560, y, text, 20)
+                    text, y = word, y + 28
+                else:
+                    text = (text + " " + word).strip()
+            label(d, 560, y, text, 20)
+            rows.append(row)
+    for i in range(0, len(rows), 8):
+        sheet = Image.new("RGB", (1280, 280 * len(rows[i : i + 8])), "#1c1c1c")
+        for j, row in enumerate(rows[i : i + 8]):
+            sheet.paste(row, (0, 280 * j))
+        sheet.save(out / f"contact-{i // 8:02}.jpg", quality=85)
+
+
+def film(out):
+    starts, length, rate = durations(out)
     with wave.open(str(out / "mix.wav"), "wb") as mix:
-        lead = bytes(rate // 2)
         mix.setparams((1, 2, rate, 0, "NONE", ""))
         total = 0
         for n in range(1, len(lines) + 1):
             with wave.open(str(out / f"{n}.wav"), "rb") as src:
-                assert src.getparams()[:3] == (1, 2, rate)
-                length = src.getnframes()
-                counts[n] = math.ceil((length / rate + 0.85) * FPS)
-                total += counts[n]
+                frames = round(length[n] * FPS)
+                total += frames
+                lead = bytes(2 * round(LEAD * rate))
+                clip = src.readframes(src.getnframes())
                 samples = round(total * rate / FPS) - mix.tell()
-                mix.writeframes(
-                    lead
-                    + src.readframes(length)
-                    + bytes(2 * (samples - length) - len(lead))
-                )
+                mix.writeframes(lead + clip + bytes(2 * samples - len(clip) - len(lead)))
     cmd = ["ffmpeg", "-loglevel", "error", "-y"]
-    for n in [2, 3, 5, 9, 10, 11, 13, 1, 4, 6, 7, 8, 12, 14]:
-        print(n, counts[n], flush=True)
-        cues = [c * FPS / (counts[n] - 20) for c in seconds[str(n)]]
-        with subprocess.Popen(
+    for n in range(1, len(lines) + 1):
+        if (out / f"{n}.mp4").exists():
+            continue
+        frames = round(length[n] * FPS)
+        print(n, frames, flush=True)
+        enc = subprocess.Popen(
             cmd
-            + [
-                "-f",
-                "rawvideo",
-                "-pix_fmt",
-                "rgb24",
-                "-s",
-                f"{W}x{H}",
-                "-r",
-                str(FPS),
-                "-i",
-                "-",
-                "-pix_fmt",
-                "yuv420p",
-                "-c:v",
-                "libx264",
-                "-threads",
-                "6",
-                "-crf",
-                "20",
-                "-preset",
-                "fast",
-                out / f"{n}.mp4",
-            ],
+            + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-"]
+            + ["-pix_fmt", "yuv420p", "-c:v", "libx264", "-threads", "6", "-crf", "21", "-preset", "slow"]
+            + [str(out / f"{n}.mp4")],
             stdin=subprocess.PIPE,
-        ) as enc:
-            for j in range(counts[n]):
-                t = max(0, min(1, (j - 6) / (counts[n] - 20)))
-                im = frame(n, t, cues)
-                enc.stdin.write(im.tobytes())
-        if enc.returncode:
+        )
+        for j in range(frames):
+            enc.stdin.write(frame(n, j / FPS, starts[n], length[n]).tobytes())
+        enc.stdin.close()
+        if enc.wait():
             raise RuntimeError(n)
     listing = out / "shots.txt"
-    listing.write_text("".join(f"file {n}.mp4\n" for n in counts))
+    listing.write_text("".join(f"file {n}.mp4\n" for n in range(1, len(lines) + 1)))
     subprocess.run(
         cmd
-        + [
-            "-f",
-            "concat",
-            "-i",
-            listing,
-            "-i",
-            out / "mix.wav",
-            "-c:v",
-            "copy",
-            "-af",
-            "loudnorm=I=-17:TP=-2:LRA=9",
-            "-ar",
-            "48000",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "112k",
-            "-movflags",
-            "+faststart",
-            out / "explainer-part1.mp4",
-        ],
+        + ["-f", "concat", "-i", str(listing), "-i", str(out / "mix.wav"), "-c:v", "copy"]
+        + ["-af", "loudnorm=I=-17:TP=-2:LRA=9", "-ar", "48000", "-c:a", "aac", "-b:a", "112k"]
+        + ["-movflags", "+faststart", str(out / "explainer-part1.mp4")],
         check=True,
     )
 
@@ -550,6 +664,11 @@ def render(out):
 if __name__ == "__main__":
     *files, directory = sys.argv[1:]
     out = Path(directory)
+    OUT = str(out)
     out.mkdir(exist_ok=True, parents=True)
-    voice(files, out)
-    render(out)
+    if not (out / "starts.json").exists():
+        voice(files, out)
+    if os.environ.get("VOICE_ONLY"):
+        sys.exit()
+    renders(out)
+    contact(out) if DRAFT else film(out)

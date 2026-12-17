@@ -82,7 +82,7 @@ impl Block {
         let q = Vec3::new(q.x, q.y / thin, q.z);
         let whole = rounded_box(q, half, self.radius);
         let mut d = whole;
-        if stage >= Stage::Structure {
+        if stage.has(Stage::Structure, 0) {
             for i in 0..self.fractures.len() {
                 let f = self.fractures.get(w, i);
                 let (j, k) = ((f.axis + 1) % 3, (f.axis + 2) % 3);
@@ -91,6 +91,8 @@ impl Block {
                 let gap = (0.03 + 0.35 * (0.2 + whole).max(0.0)) * smoothstep(0.0, 0.5, -patch);
                 d = d.max(-((q[f.axis] - f.at).abs() - gap).max(patch) / 1.5);
             }
+        }
+        if stage.has(Stage::Structure, 1) {
             for i in 0..self.chips.len() {
                 let c = self.chips.get(w, i);
                 d = d.max(c.normal.dot(q) - c.offset);

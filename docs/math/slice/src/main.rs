@@ -22,7 +22,9 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let num = |i: usize, default: f32| a.get(i).map_or(default, |s| s.parse().expect("a number"));
     let f = Formation::of_kind(Kind::named(&a[1]).expect("a kind"), a[2].parse().unwrap());
-    let stage = Stage::numbered(a[3].parse().unwrap()).expect("stage 1 to 4");
+    let stage = Stage::numbered(a[3].parse().unwrap())
+        .expect("stage 1 to 4")
+        .up_to(std::env::var("TERMS").map_or(u32::MAX, |s| s.parse().expect("TERMS a count")));
     let px: f32 = std::env::var("PX").map_or(0.02, |s| s.parse().expect("PX in metres"));
     let (w, h, at): (usize, usize, Plane) = match a[5].as_str() {
         "v" => {
@@ -52,13 +54,16 @@ fn main() {
         }
     };
     let field: Vec<f32> = (0..w * h).into_par_iter().map(|i| f.eval(at((i % w) as f32 * px, (i / w) as f32 * px), stage)).collect();
+    let beds = std::env::var("BEDS").is_ok();
     let mut rgb = vec![0u8; w * h * 3];
     for y in 0..h {
         for x in 0..w {
             let d = field[y * w + x];
             let grad = |dx: usize, dy: usize| (field[(y + dy).min(h - 1) * w + (x + dx).min(w - 1)] - d).abs();
             let step = grad(1, 0).max(grad(0, 1)).max(1e-4);
-            let base = if d < 0.0 { STONE } else { AIR };
+            // With BEDS set, stone is striped by its bed's softness, soft beds dark.
+            let soft = if beds { f.softness(at(x as f32 * px, y as f32 * px)).unwrap_or(0.0) } else { 0.0 };
+            let base = if d < 0.0 { STONE.map(|c| c * (1.0 - 0.55 * soft)) } else { AIR };
             let shade = if d < 0.0 { 1.0 - 0.35 * (-d / 1.5).min(1.0) } else { 1.0 - 0.3 * (d / 3.0).min(1.0) };
             let frac = (d / 0.25).rem_euclid(1.0);
             let ring = frac.min(1.0 - frac) * 0.25 / step;

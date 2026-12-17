@@ -2,14 +2,14 @@
   "about": "Touched-path to test-suite map. First matching rule wins. `tests: []` means consciously untested and carries its why. Commands run from the repo root.",
   "rules": [
     {
+      "paths": ["video/cut.py", "video/script.md", "docs/explainer-part1.mp4"],
+      "tests": ["python3 -B -c 'from video.cut import SHOTS, lines, titles, sentences, panel_image; assert len(SHOTS) == len(lines) == len(titles); assert all(len(s[\"panels\"]) == len(sentences(l)) for s, l in zip(SHOTS, lines)); [panel_image(n, p, u) for n, s in enumerate(SHOTS, 1) for p in s[\"panels\"] if isinstance(p, str) and p != \"seeds\" for u in (0, .5, 1)]'", "ffmpeg -v error -xerror -i docs/explainer-part1.mp4 -map 0:v -map 0:a -f null -"],
+      "why": "check the storyboard against the script, draw its diagrams and decode both streams without synthesizing the narration or rendering the rocks again"
+    },
+    {
       "paths": ["**/*.md", "docs/*.jpg", "docs/*.png", "docs/stills/*.jpg", ".gitignore", "LICENSE", "test-map.json", "rustfmt.toml", "docs/math/*.jpg", "docs/lod.log", "docs/speed.log", "docs/speed-before.log", "docs/band.log"],
       "tests": [],
       "why": "prose, pictures and the licence: nothing executes them"
-    },
-    {
-      "paths": ["video/cut.py", "docs/explainer-part1.mp4"],
-      "tests": ["python3 -B -c 'from video.cut import frame, lines, sentences, CUES; assert len(lines) == 14; assert all(any(s.startswith(a) for s in sentences(lines[n - 1])) for n in CUES for a in CUES[n]); [frame(i, t, [(k + 1) / (len(CUES.get(i, [])) + 1) for k in range(len(CUES.get(i, [])))]) for i in range(1, 15) for t in (0, .5, 1)]'", "ffmpeg -v error -xerror -i docs/explainer-part1.mp4 -map 0:v -map 0:a -f null -"],
-      "why": "exercise the storyboard and decode both streams without synthesizing the narration again"
     },
     {
       "paths": ["video/music.py"],

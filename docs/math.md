@@ -39,6 +39,8 @@ Last, every kind is buried: $f \leftarrow \max(f, -(y + 0.5))$, so the rock is c
 
 Every kind answers `carve(p, stage)` and adds terms stage by stage, in the order rock forms: **mass** (the outline),
 **strata** (beds, or what plays their part), **structure** (what breaks it) and **weathering** (grain, then talus).
+Within a stage `render --terms n` keeps only its first $n$ terms, in the order each kind below adds them; the film's
+build-ups step through them one at a time.
 Each kind below shows its build-up and slices of the terms that make it.
 
 ## Shared layers
@@ -57,15 +59,15 @@ and $\hat d$ a random horizontal direction. Beds are laid from $b = -24$ to $16$
 Hardness comes in runs: each bed flips from hard to soft with probability 0.55, a hard bed draws $U(0.65,1)$ and a soft
 one $U(0, 0.4)$. Softness is $1 - \text{hardness}$.
 
-A bed's softness moves the surface out by a recess, and the recess is eased across each parting with a smoothstep
+A bed's softness moves the surface back into the rock by a recess, and the recess is eased across each parting with a smoothstep
 over a band $w$ so the field has no step there (a step would mesh as a serrated wall):
 
 ```math
 r(p) = \rho \cdot \mathrm{soft}\big(b(p)\big)^{1.5}
 ```
 
-$\rho$ is 0.4 m for a butte, 0.35 m for a cuesta, 0.2 m for an arch. The power 1.5 keeps mid-hard beds
-nearly flush, so only the soft ones read as shelves. Hoodoos scale width instead (below). The bed colour is the
+$\rho$ is 0.4 m for a butte, 0.35 m for a cuesta, 0.2 m for an arch. The power 1.5 keeps the hard beds, at most
+0.35 soft, within a fifth of $\rho$ of flush, so only the soft ones pull back and the hard beds over them stand out. Hoodoos scale width instead (below). The bed colour is the
 palette's first colour lerped 55% toward a random one of its three, scaled by $U(0.88,1.1)(0.85+0.3\,\text{hardness})$:
 hard beds are lighter. Colour grades into the neighbour over the outer 20% of a bed, and the bed above stains the one
 below in streaks, $S(0.1,0.6,N(2.2x,0.12y,2.2z))\,e^{-\Delta/\ell}$, where $\Delta$ is depth under the contact and the
@@ -166,7 +168,8 @@ the formation's height across stands at least 0.15 of its height higher; it take
 hexagonal prism; each is tilted to the slope's normal, then sunk by a hashed share of its height, and takes the colour
 of a random point on the rock above the foot, darkened to about 0.61–0.83 of it. The field asks only the 3×3 cells around $p$ and floors the answer at
 the least distance any further piece could be, so it does not step as $p$ crosses a cell. The talus field is
-$\mathrm{smin}_{0.04}(\text{slab}, \text{pieces})$.
+$\mathrm{smin}_{0.04}(\text{slab}, \text{pieces})$. Its terms follow the rock's own in the weathering stage, from the third: the plain cone ($w = 1$, no toe), the
+wander and cones, the toe, the lumps, then the pieces a size at a time, biggest first.
 
 | kind | height (share of the rock) | slope | pieces |
 |---|---|---|---|
@@ -321,7 +324,7 @@ A tor is granite parted into slabs by near-level sheeting joints and into blocks
 round on its own. A stack starts 0.35 m into the ground; each slab is a rounded box of half height $U(0.3, 0.5)$
 (40%) or $U(0.55, 1.0)$, half width $w$ shrinking by $U(0.75, 1.05)$ per slab (never under 1 m) and half depth
 $\min(U(0.9, 1.6), 1.2w)$, turned within ±0.2 rad of its stack, resting 0.2 m into the slab below. The pair form is two
-stacks of 4–6 and 3–5 side by side, the tall form one stack of 5–7, the broad form a low cluster of 5–7 stacks of 1–3.
+stacks of 4–6 and 3–5 side by side, the tall form one stack of 5–7, the broad form a low cluster of 5–7 stacks, three slabs in the middle one and one or two in each of the others.
 A slab is split along its length into two (45%) or three (15%) blocks at cuts jittered ±0.3 of an even share, kept
 whole if a block would be under 0.9 m wide; each block of a split shrinks back 3–9 cm from its neighbour, is tipped
 ±0.03 rad and turned ±0.06, and thins toward one end at $t = U(-0.08, 0.08)$ per metre:
@@ -425,7 +428,7 @@ size, the window, the beds and where the pockets fall.
 ![karst in plan](math/karst-plan.jpg)
 
 Karst is a height map, $f = (y - h(x,z))\cdot\mu$, with $\mu = 1/(1 + s_\text{max})$, $s_\text{max}$ the map's steepest slope, so the field grows no
-faster than distance. Peaks are laid by form: a forest of 20–35 in a disc, a ridge of 20–29 along a line, or 4–7 round
+faster than distance; there are two, one for the low domes before the blades and one for the blades and clefts after. Peaks are laid by form: a forest of 20–35 in a disc, a ridge of 20–29 along a line, or 4–7 round
 towers. Each peak is stretched along the grain direction and falls across it:
 
 ```math

@@ -192,7 +192,7 @@ pub(crate) fn shade(f: &Formation, stage: Stage, bulk: Bulk, sampled: &Sampled, 
                     below = (up, d);
                 }
                 let broad = gradient(|q| sampled.at(q), p, BROAD).try_normalize().unwrap_or(nrm);
-                f.surface(p, nrm, &Exposure { sky: ao, shelter: shelter / SHELTER.len() as f32, lip, broad }, rock)
+                f.surface(p, nrm, &Exposure { sky: ao, shelter: shelter / SHELTER.len() as f32, lip, broad }, rock, stage)
             } else {
                 (Surface { color: Vec3::splat(0.6), lamination: 0.0, grain: 0.0, cracks: 0.0, fresh: 0.0 }, [-1.0, -1.0, -1.0, NO_VEIN])
             };

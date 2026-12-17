@@ -401,15 +401,24 @@ impl Hoodoos {
             return fin.block(at, p.y, width);
         }
         // Rain runs straight down every bed in rills, cutting the soft ones a little deeper.
-        let rills = ridged(Vec3::new(p.x * 1.1, p.y * 0.05, p.z * 1.1), 3, self.nseed ^ 99) * (0.75 + 0.25 * soft);
+        let rills = if stage.has(Stage::Structure, 2) {
+            ridged(Vec3::new(p.x * 1.1, p.y * 0.05, p.z * 1.1), 3, self.nseed ^ 99) * (0.75 + 0.25 * soft)
+        } else {
+            0.0
+        };
+        let necked = if stage.has(Stage::Structure, 1) { soft } else { 0.0 };
         let spire = |i: usize| {
-            let s = fin.spires.get(w, i);
-            let join = if fin.waisted { fin.join(w, i, at.x - s.along, p.y) } else { 0.0 };
-            self.spire(&s, at, p, soft, rills, join)
+            let mut s = fin.spires.get(w, i);
+            s.capped &= stage.has(Stage::Structure, 4);
+            let join = if fin.waisted && stage.has(Stage::Structure, 3) { fin.join(w, i, at.x - s.along, p.y) } else { 0.0 };
+            self.spire(&s, at, p, necked, rills, join)
         };
         let mut spires = spire(0);
         for i in 1..fin.spires.len() {
             spires = smin(spires, spire(i), 0.4);
+        }
+        if !stage.has(Stage::Structure, 3) {
+            return spires;
         }
         if fin.waisted {
             let ragged = 0.4 * perlin(p * 0.7, self.nseed ^ 41);

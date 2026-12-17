@@ -141,8 +141,10 @@ impl Karst {
                 cleft = cleft.min((s - k).abs() * spacing);
             }
         }
-        h = h.min(0.25 * h + (cleft - 0.04).max(0.0) * CLEFT);
-        if stage >= Stage::Weathering {
+        if stage.has(Stage::Structure, 1) {
+            h = h.min(0.25 * h + (cleft - 0.04).max(0.0) * CLEFT);
+        }
+        if stage.has(Stage::Weathering, 0) {
             let flute = ridged(Vec3::new(q.x, 0.0, q.y) * 3.4, 2, self.nseed ^ 99);
             h *= 0.72 + 0.28 * flute / RIDGED_MAX;
         }
@@ -179,7 +181,7 @@ impl Carve for Karst {
             let band = if band < 0.0 { band + 1.0 } else { band };
             d += 0.02 * (1.0 - smoothstep(0.0, 0.08, band)) * smoothstep(0.1, 0.5, p.y);
         }
-        if stage >= Stage::Weathering {
+        if stage.has(Stage::Weathering, 1) {
             d += 0.012 * grain(p, self.nseed);
         }
         d

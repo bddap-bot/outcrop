@@ -5,17 +5,26 @@ use crate::shape::{hex_prism, rounded_box, smax, smin, smoothstep, PERLIN_SLOPE}
 #[cfg(not(target_arch = "spirv"))]
 use crate::words::Heap;
 use crate::words::{words, List, Maybe, Words};
+use crate::Stage;
 use glam::{Mat3, Vec2, Vec3};
 #[cfg(target_arch = "spirv")]
 #[allow(unused_imports)]
 use spirv_std::num_traits::Float;
+
+// The talus's terms of the weathering stage, after the rock's own two: the slope as a plain cone out from the foot, its
+// height wandering and gathering into cones, the toe easing out in lobes, its lumps, then the pieces, a size at a time.
+pub const SLOPE: u32 = 2;
+const CONES: u32 = 3;
+const EASED: u32 = 4;
+const LUMPY: u32 = 5;
+const PIECES: u32 = 6;
 
 /// The shape a kind's rock breaks into when it falls.
 #[derive(Clone, Copy)]
 pub enum Lump {
     /// Angular blocks, bounded by joints and partings.
     Block,
-    /// Corestones, rounded before they were bared.
+    /// Rounded slabs, as granite breaks along its sheets.
     Boulder,
     /// Drums of cooling column this wide, snapped at their cross joints.
     Prism(f32),
@@ -459,16 +468,23 @@ impl Talus {
 
     // Where the steep cone meets the plain it eases out into a gentler toe, as fans of fine debris do. Under the plain
     // the toe turns down as steeply as the cone, so the slope ends within the bounds.
-    fn surface(&self, w: &[u32], q: Vec2) -> f32 {
-        let (wander, foot, out) = self.footing(w, q);
+    fn surface(&self, w: &[u32], q: Vec2, stage: Stage) -> f32 {
+        let (wander, foot, out) = self.footing(w, q, stage);
         let cone = self.height * wander - self.slope * foot;
+        if !stage.has(Stage::Weathering, EASED) {
+            return cone;
+        }
         let toe = self.height * wander - self.slope * out;
         smax(cone, (0.35 * toe).min(toe + TOE_DEPTH), 0.25 * self.height)
     }
 
     /// At `q`: the slope's height as a share of its mean, how far out from the rock's foot it lies, and how far out
     /// past where the toe's lobes would put the foot.
-    fn footing(&self, w: &[u32], q: Vec2) -> (f32, f32, f32) {
+    fn footing(&self, w: &[u32], q: Vec2, stage: Stage) -> (f32, f32, f32) {
+        if !stage.has(Stage::Weathering, CONES) {
+            let foot = self.footprint.at(w, q);
+            return (1.0, foot, foot);
+        }
         let wander = 1.0
             + WANDER * perlin(Vec3::new(q.x, 0.0, q.y) * WANDER_FREQ, self.nseed ^ 0x7a1)
             + self.cones * perlin(Vec3::new(q.x, 0.5, q.y) * CONES_PER_HEIGHT / self.tallest, self.nseed ^ 0x7a9);
@@ -482,10 +498,11 @@ impl Talus {
     }
 
     // The toe runs on under the plain; past where the pieces end it is walled off, under the plain and inside the bounds.
-    fn slab(&self, w: &[u32], p: Vec3) -> f32 {
+    fn slab(&self, w: &[u32], p: Vec3, stage: Stage) -> f32 {
         let q = Vec2::new(p.x, p.z);
         let wall = (self.footprint.at(w, q) - self.edge()) / core::f32::consts::SQRT_2;
-        ((p.y - self.surface(w, q) + LUMPS * fbm(p * LUMP_FREQ, 2, self.nseed ^ 0x7a3)) / self.steepest).max(wall)
+        let lumps = if stage.has(Stage::Weathering, LUMPY) { LUMPS * fbm(p * LUMP_FREQ, 2, self.nseed ^ 0x7a3) } else { 0.0 };
+        ((p.y - self.surface(w, q, stage) + lumps) / self.steepest).max(wall)
     }
 
     // How far past the foot the slope may reach: past the last pieces, where the cone, even where it gathers highest, has
@@ -543,7 +560,7 @@ impl Talus {
             _ => Mat3::from_euler(glam::EulerRot::YXZ, yaw, 0.5 * (h(8) - 0.5), 0.5 * (h(9) - 0.5)),
         };
         // A piece settles into the slope it came to rest on.
-        let ground = |q: Vec2| self.surface(w, q).max(0.0);
+        let ground = |q: Vec2| self.surface(w, q, Stage::Weathering).max(0.0);
         let (g, normal) = lodged.filter(|&(h, _)| h > ground(at)).unwrap_or_else(|| {
             let g = ground(at);
             (g, Vec3::new(g - ground(at + Vec2::X * 0.25), 0.25, g - ground(at + Vec2::Y * 0.25)).normalize())
@@ -618,9 +635,13 @@ impl Talus {
         (best.0.max(floor), best.1)
     }
 
-    fn pieces(&self, w: &[u32], p: Vec3) -> (f32, Maybe<Piece>) {
+    // The pieces of the sizes built by `stage`, biggest first; at least the biggest.
+    fn pieces(&self, w: &[u32], p: Vec3, stage: Stage) -> (f32, Maybe<Piece>) {
         let mut best = self.nearest(w, 0, p);
         for s in 1..self.sizes {
+            if !stage.has(Stage::Weathering, PIECES + s as u32) {
+                break;
+            }
             let b = self.nearest(w, s, p);
             if b.0 < best.0 {
                 best = b;
@@ -630,24 +651,28 @@ impl Talus {
     }
 
     /// The talus's own field, to be taken with the rock's by `min`.
-    pub fn field(&self, w: &[u32], p: Vec3) -> f32 {
-        smin(self.slab(w, p), self.pieces(w, p).0, 0.04)
+    pub fn field(&self, w: &[u32], p: Vec3, stage: Stage) -> f32 {
+        let slab = self.slab(w, p, stage);
+        if !stage.has(Stage::Weathering, PIECES) {
+            return slab;
+        }
+        smin(slab, self.pieces(w, p, stage).0, 0.04)
     }
 
-    /// What lies at `p` where the talus, not the rock (whose field is `d`), is nearest.
+    /// What lies at `p` where the talus built by `stage`, not the rock (whose field is `d`), is nearest.
     #[cfg(not(target_arch = "spirv"))]
-    pub fn at(&self, w: &[u32], d: f32, p: Vec3) -> Option<Fallen> {
-        let (piece_d, piece) = self.pieces(w, p);
-        let slab = self.slab(w, p);
-        if let Some(piece) = piece.get().filter(|_| piece_d < d && piece_d < slab) {
+    pub fn at(&self, w: &[u32], d: f32, p: Vec3, stage: Stage) -> Option<Fallen> {
+        let slab = self.slab(w, p, stage);
+        let built = stage.has(Stage::Weathering, PIECES).then(|| self.pieces(w, p, stage));
+        if let Some(color) = built.and_then(|(piece_d, piece)| piece.get().filter(|_| piece_d < d && piece_d < slab).map(|piece| piece.color)) {
             // Out in the open a piece takes on the cliff's dark rind, not the colour of the rock under it.
-            return Some(Fallen::Piece(piece.color * (0.72 + 0.12 * perlin(p * 2.0, self.nseed ^ 9))));
+            return Some(Fallen::Piece(color * (0.72 + 0.12 * perlin(p * 2.0, self.nseed ^ 9))));
         }
         // Fines wash down and out onto the plain, and grade into its sand over the lowest part of the slope, measured
         // against the slope's own height there, so the grit gives out higher on the cones and lower between them rather
         // than at one height. Spills of it run out over the sand, longest where the slope gathers into cones.
         let q = Vec2::new(p.x, p.z);
-        let below = 1.0 - self.surface(w, q) / (self.height * self.footing(w, q).0).max(1e-3);
+        let below = 1.0 - self.surface(w, q, stage) / (self.height * self.footing(w, q, stage).0).max(1e-3);
         let spills = (0.8 + 2.0 * self.cones) * self.toe * fbm(p * SPILL_FREQ, 2, self.nseed ^ 0x7b1);
         let fines = self.fines.lerp(ground_at(p), smoothstep(1.0 - self.toe, 1.0 + 0.5 * self.toe, below - spills));
         (slab < d).then(|| Fallen::Fines(fines * (0.9 + 0.1 * perlin(p * 3.0, self.nseed ^ 13))))

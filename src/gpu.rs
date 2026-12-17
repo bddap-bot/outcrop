@@ -140,8 +140,7 @@ impl Gpu {
     }
 
     fn run(&self, f: &Formation, stage: Stage, points: Points, body: bool) -> Vec<f32> {
-        let mut job =
-            Job { count: 0, mode: 1, stage: stage as u32, nx: 0, ny: 0, lo_x: 0.0, lo_y: 0.0, lo_z: 0.0, voxel: 0.0, rock_only: body as u32 };
+        let mut job = Job { count: 0, mode: 1, stage: stage.0, nx: 0, ny: 0, lo_x: 0.0, lo_y: 0.0, lo_z: 0.0, voxel: 0.0, rock_only: body as u32 };
         if let Points::Nodes { lo, voxel, n, .. } = &points {
             (job.mode, job.nx, job.ny) = (0, n[0] as u32, n[1] as u32);
             (job.lo_x, job.lo_y, job.lo_z, job.voxel) = (lo.x, lo.y, lo.z, *voxel);

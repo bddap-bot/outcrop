@@ -398,18 +398,24 @@ impl Jointed {
         self.face(w, ids, Stage::Structure).store(out, at);
     }
 
-    fn mass(&self, w: &[u32], p: Vec3) -> f32 {
-        let pw = p + warp(p, self.warp_freq, self.nseed) * self.warp_amp * 2.0;
+    fn mass(&self, w: &[u32], p: Vec3, stage: Stage) -> f32 {
+        let warped = if stage.has(Stage::Mass, 2) { warp(p, self.warp_freq, self.nseed) * self.warp_amp * 2.0 } else { Vec3::ZERO };
+        let pw = p + warped;
         if self.ridge.some {
             let r = self.ridge.value;
-            rounded_box(r.rot.transpose() * (pw - r.center), r.half, 0.0).max((self.strata.coord(p) - r.dip_cut) / self.strata.coord_slope(p))
+            let block = rounded_box(r.rot.transpose() * (pw - r.center), r.half, 0.0);
+            if stage.has(Stage::Mass, 0) {
+                block.max((self.strata.coord(p) - r.dip_cut) / self.strata.coord_slope(p))
+            } else {
+                block
+            }
         } else {
-            self.outline.field(w, xz(pw), p.dot(self.strata.normal))
+            self.outline.field(w, xz(pw), p.dot(self.strata.normal), stage)
         }
     }
 
     fn stratified(&self, w: &[u32], p: Vec3, stage: Stage) -> f32 {
-        let m = self.mass(w, p);
+        let m = self.mass(w, p, stage);
         if stage < Stage::Strata {
             return m;
         }
@@ -493,7 +499,7 @@ impl Jointed {
     // The rock before it cracks, asking for the cuts of blocks and beds out to `ask` metres off.
     fn solid(&self, w: &[u32], p: Vec3, stage: Stage, ask: f32) -> f32 {
         let mut d = self.stratified(w, p, stage);
-        if stage >= Stage::Structure {
+        if stage.has(Stage::Structure, 0) {
             // A block's face is a plane cut into it. It cuts on through what is left of the bed above, as a fracture
             // does: stopped at the parting, it would leave that remnant standing as a plate over the cut. It is not
             // stopped at a depth either: a depth follows the surface, which the plane meets at a grazing angle, and the
@@ -576,9 +582,14 @@ impl Jointed {
         if stage >= Stage::Weathering {
             // Eased across partings as the soft beds' recess is, so weathering steps nowhere a bed meets a bed.
             let soft = self.strata.blended(w, self.strata.coord(p), |_| 0.12, |i| self.strata.softness(w, i));
-            let upright = across(gradient(|q| self.mass(w, q), p, 0.5) / (4.0 * 0.5), Vec3::Y, 0.85, 0.35);
-            let flute = ridged(Vec3::new(p.x * 1.1, p.y * 0.12, p.z * 1.1), 3, self.nseed ^ 99);
-            d += self.flute_amp * flute * smoothstep(0.3, 1.5, p.y) * upright;
+            if stage.has(Stage::Weathering, 0) {
+                let upright = across(gradient(|q| self.mass(w, q, Stage::Mass), p, 0.5) / (4.0 * 0.5), Vec3::Y, 0.85, 0.35);
+                let flute = ridged(Vec3::new(p.x * 1.1, p.y * 0.12, p.z * 1.1), 3, self.nseed ^ 99);
+                d += self.flute_amp * flute * smoothstep(0.3, 1.5, p.y) * upright;
+            }
+            if !stage.has(Stage::Weathering, 1) {
+                return d;
+            }
             d += GRAIN * (0.6 + 0.8 * soft) * grain(p, self.nseed);
             d += 0.12 * soft * smoothstep(0.35, 0.7, perlin(p * 1.7, self.nseed ^ 1234));
         }
@@ -653,7 +664,7 @@ impl Jointed {
     // partings of its bed.
     fn cut(&self, w: &[u32], p: Vec3, stage: Stage, ask: f32) -> f32 {
         let d = self.solid(w, p, stage, ask);
-        if stage < Stage::Structure {
+        if !stage.has(Stage::Structure, 1) {
             return d;
         }
         // A crack shallows toward the ground, so it cuts no block off from it.
@@ -666,7 +677,7 @@ impl Jointed {
             if (wall.gap - at.abs()).min(wall.bound) <= d.max(open) {
                 return (open, surface, read);
             }
-            let surface = if read { surface } else { gradient(|q| self.mass(w, q), p, LIP_REACH) / (4.0 * LIP_REACH) };
+            let surface = if read { surface } else { gradient(|q| self.mass(w, q, Stage::Mass), p, LIP_REACH) / (4.0 * LIP_REACH) };
             let depth = CRACK_DEPTH * wall.deep * ground * across(surface, normal, LIP_COS, LIP_COS);
             let floor = self.solid(w, p - normal * at, stage, ask) + depth;
             (open.max((wall.gap - at.abs()).min(floor).min(wall.bound)), surface, true)
@@ -837,9 +848,10 @@ impl Outline {
         }
     }
 
-    fn field(&self, w: &[u32], q: Vec2, b: f32) -> f32 {
+    fn field(&self, w: &[u32], q: Vec2, b: f32, stage: Stage) -> f32 {
         let mut cleft = f32::MIN;
-        for i in 0..self.slots.len() {
+        let slots = if stage.has(Stage::Mass, 1) { self.slots.len() } else { 0 };
+        for i in 0..slots {
             let s = self.slots.get(w, i);
             cleft = cleft.max(-rect(s.turn.transpose() * (q - s.at), s.half, 0.1));
         }
@@ -847,7 +859,7 @@ impl Outline {
         for i in 0..self.pillars.len() {
             let p = self.pillars.get(w, i);
             let h = rect(p.turn.transpose() * (q - p.at), p.half, p.round).max(cleft);
-            d = d.min(self.profile(w, h, b, p.top));
+            d = d.min(if stage.has(Stage::Mass, 0) { self.profile(w, h, b, p.top) } else { h.max(b - p.top) });
         }
         d
     }

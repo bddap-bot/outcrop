@@ -328,7 +328,7 @@ impl Columns {
         if behind < 0.0 || flow < 0.0 {
             return None;
         }
-        if stage < Stage::Structure {
+        if !stage.has(Stage::Structure, 1) {
             return Some(flow);
         }
         // A few columns at the face have lost drums off their tops, in runs where the face is most broken, so the
@@ -351,7 +351,7 @@ impl Columns {
         let mut tilted = top;
         let neighbour_top = self.top_of(cell.neighbour, cell.neighbour_site, stage);
         let (mut inset, mut joint) = (0.0, f32::MAX);
-        if stage >= Stage::Structure {
+        if stage.has(Stage::Structure, 0) {
             // Heights along the column are measured on its tilted joints, so its top is tilted with them.
             let off = (warped - cell.site) * self.width;
             let y = p.y + self.tilt(cell.id).dot(off);
@@ -384,7 +384,7 @@ impl Columns {
         // no slot opens under it where a column ends low.
         let ground = -flow / self.flow_steepest();
         let mass = front.max(top).max(ground);
-        if stage < Stage::Structure {
+        if !stage.has(Stage::Structure, 2) {
             return mass;
         }
         let (cell, joint) = self.hackle(p);

@@ -52,7 +52,7 @@ fn run<B: Carve + Words>(id: UVec3, job: &Job, words: &[u32], input: &[u32], out
     } else {
         Vec3::new(f32::from_bits(input[3 * i]), f32::from_bits(input[3 * i + 1]), f32::from_bits(input[3 * i + 2]))
     };
-    let stage = Stage::of(job.stage);
+    let stage = Stage(job.stage);
     let body = B::read(words, words[0] as usize);
     let field = Field::read(words, words[1] as usize);
     out[i] = if job.rock_only == 1 { field.carve(&body, words, p, stage) } else { field.eval(&body, words, p, stage) };

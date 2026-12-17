@@ -60,7 +60,7 @@ fn seeds_reach_every_kind_and_names_round_trip() {
         assert_eq!(Kind::named(kind.name()), Some(kind));
     }
     assert_eq!(Kind::named("brick"), None);
-    assert_eq!(Stage::ALL.map(|s| Stage::numbered(s as u32)), Stage::ALL.map(Some));
+    assert_eq!(Stage::ALL.map(|s| Stage::numbered(s.number())), Stage::ALL.map(Some));
     assert_eq!(Stage::numbered(0), None);
     assert_eq!(Stage::numbered(5), None);
 }

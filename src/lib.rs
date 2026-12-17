@@ -94,29 +94,68 @@ impl Kind {
     }
 }
 
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Stage {
-    Mass = 1,
-    Strata = 2,
-    Structure = 3,
-    Weathering = 4,
-}
+/// How far a formation is built: every term of the stages before its number, and the first `terms` of that stage's, in
+/// the order its `carve` adds them. Stages compare by number alone, so a partial stage is that stage. One word, the
+/// number in its low byte and the terms above it, as the GPU reads it.
+#[derive(Clone, Copy)]
+pub struct Stage(u32);
 
+const EVERY_TERM: u32 = 0xff_ffff;
+
+#[allow(non_upper_case_globals)]
 impl Stage {
+    pub const Mass: Stage = Stage(1 | EVERY_TERM << 8);
+    pub const Strata: Stage = Stage(2 | EVERY_TERM << 8);
+    pub const Structure: Stage = Stage(3 | EVERY_TERM << 8);
+    pub const Weathering: Stage = Stage(4 | EVERY_TERM << 8);
     pub const ALL: [Stage; 4] = [Stage::Mass, Stage::Strata, Stage::Structure, Stage::Weathering];
 
-    fn of(n: u32) -> Stage {
-        match n {
-            1 => Stage::Mass,
-            2 => Stage::Strata,
-            3 => Stage::Structure,
-            _ => Stage::Weathering,
-        }
+    pub fn numbered(n: u32) -> Option<Stage> {
+        Stage::ALL.into_iter().find(|s| s.number() == n)
     }
 
-    pub fn numbered(n: u32) -> Option<Stage> {
-        Stage::ALL.into_iter().find(|s| *s as u32 == n)
+    pub fn number(self) -> u32 {
+        self.0 & 0xff
+    }
+
+    fn terms(self) -> u32 {
+        self.0 >> 8
+    }
+
+    /// This stage with only its first `terms` terms.
+    pub fn up_to(self, terms: u32) -> Stage {
+        Stage(self.number() | terms.min(EVERY_TERM) << 8)
+    }
+
+    /// Whether term `k` (from 0) of `stage` is built.
+    pub fn has(self, stage: Stage, k: u32) -> bool {
+        self.number() > stage.number() || (self.number() == stage.number() && k < self.terms())
+    }
+}
+
+#[cfg(not(target_arch = "spirv"))]
+impl core::fmt::Debug for Stage {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+        f.write_str(["Mass", "Strata", "Structure", "Weathering"][self.number() as usize - 1])?;
+        if self.terms() < EVERY_TERM {
+            write!(f, " to term {}", self.terms())?;
+        }
+        Ok(())
+    }
+}
+
+impl PartialEq for Stage {
+    fn eq(&self, other: &Self) -> bool {
+        self.number() == other.number()
+    }
+}
+
+impl Eq for Stage {}
+
+#[cfg(not(target_arch = "spirv"))]
+impl core::hash::Hash for Stage {
+    fn hash<H: core::hash::Hasher>(&self, h: &mut H) {
+        self.number().hash(h);
     }
 }
 
@@ -126,33 +165,33 @@ impl PartialOrd for Stage {
         Some(self.cmp(other))
     }
     fn lt(&self, other: &Self) -> bool {
-        (*self as u32) < (*other as u32)
+        self.number() < other.number()
     }
     fn le(&self, other: &Self) -> bool {
-        (*self as u32) <= (*other as u32)
+        self.number() <= other.number()
     }
     fn gt(&self, other: &Self) -> bool {
-        (*self as u32) > (*other as u32)
+        self.number() > other.number()
     }
     fn ge(&self, other: &Self) -> bool {
-        (*self as u32) >= (*other as u32)
+        self.number() >= other.number()
     }
 }
 
 impl Ord for Stage {
     fn cmp(&self, other: &Self) -> core::cmp::Ordering {
-        (*self as u32).cmp(&(*other as u32))
+        self.number().cmp(&other.number())
     }
 }
 
 impl Words for Stage {
     const N: usize = 1;
     fn read(w: &[u32], at: usize) -> Self {
-        Stage::of(w[at])
+        Stage(w[at])
     }
     #[cfg(not(target_arch = "spirv"))]
     fn write(&self, out: &mut Vec<u32>) {
-        out.push(*self as u32);
+        out.push(self.0);
     }
 }
 
@@ -253,16 +292,16 @@ impl Field {
     }
 
     fn rock_scale(&self, stage: Stage) -> f32 {
-        self.rock_scale[stage as usize - 1]
+        self.rock_scale[stage.number() as usize - 1]
     }
 
     /// Negative inside the rock, positive outside, growing by between `scale` and 1 per metre away from it.
     fn eval<B: Carve + ?Sized>(&self, body: &B, w: &[u32], p: Vec3, stage: Stage) -> f32 {
-        if !self.talus.some || stage < Stage::Weathering {
+        if !self.talus.some || !stage.has(Stage::Weathering, talus::SLOPE) {
             return bury(self.carve(body, w, p, stage), p);
         }
         let talus = &self.talus.value;
-        let fallen = talus.field(w, p);
+        let fallen = talus.field(w, p, stage);
         // Out on the talus the rock's field is at least its least growth times the distance to where rock can be, and where
         // that is already above the talus's the rock is not asked.
         let out = Vec2::new(p.x, p.z).length() - self.clear;
@@ -397,7 +436,7 @@ impl Formation {
 
     pub fn scale(&self, stage: Stage) -> f32 {
         let rock = self.field.rock_scale(stage);
-        self.field.talus.get().filter(|_| stage >= Stage::Weathering).map_or(rock, |t| rock.min(t.scale()))
+        self.field.talus.get().filter(|_| stage.has(Stage::Weathering, talus::SLOPE)).map_or(rock, |t| rock.min(t.scale()))
     }
 
     pub fn bounds(&self) -> (Vec3, Vec3) {
@@ -428,6 +467,11 @@ impl Formation {
         self.body.strata().is_some()
     }
 
+    /// How soft the bed at `p` is, 0 to 1, in a bedded kind.
+    pub fn softness(&self, p: Vec3) -> Option<f32> {
+        self.body.strata().map(|s| s.smooth_softness(&self.words, s.coord(self.unstretched(p)), 0.12))
+    }
+
     pub fn bed_normal(&self) -> Vec3 {
         self.bed_gradient().normalize()
     }
@@ -442,11 +486,12 @@ impl Formation {
         self.body.surface(&self.words, self.unstretched(Vec3::new(0.0, u * self.top(), 0.0))).color
     }
 
-    /// The finished surface at `p`, where the body's own field (`carve` at the last stage) is `rock`.
-    fn surface(&self, p: Vec3, n: Vec3, e: &Exposure, rock: f32) -> (Surface, [f32; 4]) {
+    /// The surface at `p` once weathered, with as much talus as `stage` builds, where the body's own field (`carve` at
+    /// the last stage) is `rock`.
+    fn surface(&self, p: Vec3, n: Vec3, e: &Exposure, rock: f32, stage: Stage) -> (Surface, [f32; 4]) {
         let mut s = self.body.surface(&self.words, self.unstretched(p));
-        let talus = self.field.talus.get();
-        let fallen = talus.and_then(|t| t.at(&self.words, rock, p));
+        let talus = self.field.talus.get().filter(|_| stage.has(Stage::Weathering, talus::SLOPE));
+        let fallen = talus.and_then(|t| t.at(&self.words, rock, p, stage));
         match fallen {
             Some(Fallen::Piece(c)) => (s.color, s.fresh) = (c, FALLEN),
             Some(Fallen::Fines(c)) => (s.color, s.fresh, s.lamination, s.grain, s.cracks) = (c, FINES, 0.0, 1.0, 0.0),

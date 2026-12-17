@@ -120,16 +120,19 @@ impl Arch {
 }
 
 impl Arch {
-    fn mass(&self, w: &[u32], p: Vec3) -> f32 {
-        let pw = self.rot.transpose() * p + warp(p, 0.22, self.nseed) * WARP;
+    fn mass(&self, w: &[u32], p: Vec3, stage: Stage) -> f32 {
+        let warped = if stage.has(Stage::Mass, 1) { warp(p, 0.22, self.nseed) * WARP } else { Vec3::ZERO };
+        let pw = self.rot.transpose() * p + warped;
         let mut d = f32::MAX;
-        for i in 0..self.lobes.len() {
+        let lobes = if stage.has(Stage::Mass, 0) { self.lobes.len() } else { 1 };
+        for i in 0..lobes {
             let l = self.lobes.get(w, i);
             let local = l.rot.transpose() * (pw - l.center);
             let taper = 1.0 + 0.35 * smoothstep(-l.half.y, l.half.y, local.y);
             d = smin(d, rounded_box(local * Vec3::new(1.0, 1.0, taper), l.half, l.half.min_element() * 0.85) / taper, 1.1);
         }
-        for i in 0..self.openings.len() {
+        let openings = if stage.has(Stage::Mass, 2) { self.openings.len() } else { 0 };
+        for i in 0..openings {
             let o = self.openings.get(w, i);
             let rel = pw - o.center;
             let k = Vec2::new(rel.x / o.radii.x, rel.y / o.radii.y).length();
@@ -141,16 +144,18 @@ impl Arch {
 
 impl Carve for Arch {
     fn carve(&self, w: &[u32], p: Vec3, stage: Stage) -> f32 {
-        let mut d = self.mass(w, p);
+        let mut d = self.mass(w, p, stage);
         if stage < Stage::Strata {
             return d;
         }
         let soft = self.strata.smooth_softness(w, self.strata.coord(p), 0.45);
         d += 0.2 * soft.powf(1.5);
-        if stage >= Stage::Structure {
+        if stage.has(Stage::Structure, 0) {
             let patch = smoothstep(-0.05, 0.3, perlin(p * 0.35, self.nseed ^ 61));
             let cells = worley(p * Vec3::new(1.5, 2.3, 1.5), self.nseed ^ 67);
             d += 0.3 * self.cavities * soft * patch * smoothstep(0.55, 0.15, cells);
+        }
+        if stage.has(Stage::Structure, 1) {
             let scoop = worley(p * 0.42, self.nseed ^ 71);
             d += 0.28 * smoothstep(0.5, 0.1, scoop) * smoothstep(0.1, 0.4, perlin(p * 0.2, self.nseed ^ 73));
         }

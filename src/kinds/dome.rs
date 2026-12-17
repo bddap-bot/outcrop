@@ -241,15 +241,17 @@ impl Dome {
         if stage >= Stage::Strata {
             let (sheeted, bared, stripping, s) = self.sheeted(p);
             (d, lag) = (sheeted, bared as f32 - stripping);
-            if stage >= Stage::Structure {
+            if stage.has(Stage::Structure, 0) {
                 d = d.min(self.slabs(s, d));
             }
         }
-        if stage >= Stage::Structure {
+        if stage.has(Stage::Structure, 1) {
             for i in 0..self.loose.len() {
                 let l = self.loose.get(w, i);
                 d = d.min(rounded_box(l.rot.transpose() * (p - l.center), l.half, 0.06));
             }
+        }
+        if stage.has(Stage::Structure, 2) {
             for i in 0..self.joints.len() {
                 let j = self.joints.get(w, i);
                 let across = (p.dot(j.normal) - j.offset + 0.4 * perlin(p * 0.2, self.nseed ^ (60 + i as u32))).abs();
