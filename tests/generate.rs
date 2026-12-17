@@ -224,7 +224,7 @@ fn each_lighter_level_keeps_about_a_quarter_of_the_triangles_on_maps_that_face_o
             let at = |c: f32| ((c * maps.size as f32) as usize).min(maps.size as usize - 1);
             let m = Vec3::from(maps.normal[at(uv[1]) * maps.size as usize + at(uv[0])].map(|c| c as f32 / 127.5 - 1.0));
             let n = Vec3::from(v.normal);
-            let tangent = (Vec3::new(t[0], t[1], t[2]) - n * n.dot(Vec3::new(t[0], t[1], t[2]))).normalize();
+            let tangent = (Vec3::new(t[0], t[1], t[2]) - n * n.dot(Vec3::new(t[0], t[1], t[2]))).normalize_or(n.any_orthonormal_vector());
             let g = field(Vec3::from(v.pos));
             baked += (tangent * m.x + n.cross(tangent) * t[3] * m.y + n * m.z).normalize().dot(g);
             smooth += n.dot(g);
