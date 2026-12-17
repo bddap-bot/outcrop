@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Generates seed 3 of every kind three times at the default cell (columns at 10 cm, the cell their pictures use) and
 # keeps every run's line in speed.log, under the command and the commit, then each kind's median run as a table. It
-# fails if a run sampled the field on the CPU or a kind's runs made different meshes.
+# fails if a run sampled the field on the CPU or a kind's runs made different numbers of triangles.
 # OUTCROP names the viewer binary when it is not in ../target/release; LOG names the log when it is not speed.log.
 set -euo pipefail
 bin=$(realpath "${OUTCROP:-$(dirname "$0")/../target/release/outcrop}")
@@ -28,7 +28,7 @@ done
       for (i = 1; i < NF; i++) if ($(i + 2) == "ms" || $i ~ /^(kind|voxel|m:)$/) v[$i] = $(i + 1)
       k = v["kind"]; n[k]++
       if (/on the CPU/) { print k ": the field ran on the CPU" > "/dev/stderr"; bad = 1 }
-      if (n[k] > 1 && v["m:"] != tris[k]) { print k ": the runs made different meshes" > "/dev/stderr"; bad = 1 }
+      if (n[k] > 1 && v["m:"] != tris[k]) { print k ": the runs made different numbers of triangles" > "/dev/stderr"; bad = 1 }
       tris[k] = v["m:"]
       row[k, n[k]] = sprintf("| %s | %s | %.0fk | %.1f | %.1f | %.1f | %.1f | %.1f |", k, v["voxel"], v["m:"] / 1000,
         v["setup"] / 1000, v["field"] / 1000, v["mesh"] / 1000, v["shade"] / 1000, v["total"] / 1000)

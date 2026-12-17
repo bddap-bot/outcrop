@@ -184,8 +184,7 @@ arch stand in their own bedrock, so they rise from a low swell of weathered grou
 height, at 12° to 18°, with what broke off them strewn past it. The slope falls away from the rock by how far each point of the ground lies from the rock's
 outline, the outline being where the rock stands at any height the slope reaches. Its height rises and falls by up to
 30% around the foot and gathers into cones of rubble about one of the rock's heights apart along the
-foot. In the standing-height pictures of columns the cones lift the toe off a level line; under the other kinds the toe
-still mostly meets the plain on a level line. Where it meets the plain its fall flattens to a third as steep.
+foot. From standing height the toe still mostly meets the plain on a level line. Where it meets the plain its fall flattens to a third as steep.
 
 The slope is fine debris of the cliff's colours that grades into the plain's sand over the lowest third of its own
 height there (under columns, whose grit is dark basalt, over the lowest tenth), further out in spills of grit. In the
@@ -217,7 +216,7 @@ Every render stands the formation in a landscape (`src/setting.rs`, `outcrop::se
 the rock's foot it is drifted, deepest at the rock and thinning outward, furthest downwind, so the rock and its talus
 go into the ground on a line that wanders up and down the debris rather than stopping on a level one. Past the drifts
 the sand is cut by the wind into low ridges a few metres apart, over low swells; between the rock and where the
-viewer stands lie hummocks a tenth to a quarter of a metre high. Past where the viewer stands it rises
+viewer stands lie hummocks a tenth to a quarter of a metre high, which the butte, dome and hoodoos stills do not show. Past where the viewer stands it rises
 into hills of the formation's own country rock: soil holds on gentle ground, and slopes and high ground take the
 rock's colour, banded where the rock is bedded. Kilometres out, ridges close the view. Loose stones of the same rock,
 of many sizes, lie about the floor, thickest near the foot and on the same side as the talus's pieces, shifted along
@@ -429,7 +428,7 @@ AMD Ryzen 9 3900X held for the runs and an NVIDIA GeForce RTX 2080, before and a
 their joint blocks on the GPU; seconds, from the run whose total is the median of three. `docs/speed.sh` takes the runs
 and keeps them, under the command and the commit, in `docs/speed-before.log` and `docs/speed.log`. It fails if a run
 sampled the field on the CPU, which happens without a word when the Vulkan loader is not on the library path, or if a
-kind's three runs made different meshes:
+kind's three runs made different numbers of triangles:
 
 | kind | triangles | setup | field | meshing | shading | total |
 |---|---|---|---|---|---|---|
@@ -444,12 +443,11 @@ kind's three runs made different meshes:
 
 Setup includes opening the GPU, and varies by a few tenths of a second from run to run; the total also counts the work
 between the steps. The first butte run in each log spent 18 and 13 s in setup, which the medians leave out. The six
-kinds this change does not touch run the same code in both logs and are up to 8% slower in the second (columns 18.8 to
+kinds this change does not touch run the same code in both logs and are up to 9.4% slower in the second (karst 2.3 to 2.5 s, tor 8.8%, columns 18.8 to
 20.4 s): the machine's drift between sessions, which only butte's and cuesta's setup exceeds. Each kind makes the same
 number of triangles in the second log as in the first. Butte and cuesta find the face of every joint block before the
 field can be sampled; that search is now one pass over each block's samples, which the GPU runs from the same source as
-the CPU (a test compares every face of six seeds of each). Only these two kinds wait for the GPU to open before their
-setup ends; the others build while it opens.
+the CPU (a test compares every face of six seeds of each).
 
 A formation takes 2.3 to 5.6 s at the default cell, and columns 20.4 s at 10 cm. The field and meshing steps are most of
 every total. The field step samples exactly every node within a block of four cells of where a coarser grid says the
