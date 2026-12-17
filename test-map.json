@@ -12,6 +12,11 @@
       "why": "exercise the storyboard and decode both streams without synthesizing the narration again"
     },
     {
+      "paths": ["video/music.py"],
+      "tests": ["python3 -B -c 'import subprocess, video.music as m; subprocess.run([\"ffmpeg\", \"-v\", \"error\", \"-xerror\", \"-filter_complex\", m.graph(), \"-map\", \"[out]\", \"-f\", \"null\", \"-\"], check=True)'"],
+      "why": "synthesize the whole track once without writing it"
+    },
+    {
       "paths": ["docs/render.sh", "docs/math/render.sh", "docs/lod.sh", "docs/speed.sh"],
       "tests": ["bash -n docs/render.sh", "bash -n docs/math/render.sh", "bash -n docs/lod.sh", "bash -n docs/speed.sh"],
       "why": "it needs a GPU to run; the syntax check is what a landing can afford, and its output is looked at by whoever regenerates the pictures"
