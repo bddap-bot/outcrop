@@ -23,7 +23,8 @@ done
   echo "| kind | cell (m) | triangles | setup | field | meshing | shading | total |"
   echo "|---|---|---|---|---|---|---|---|"
   awk '/^seed/ {
-      for (i = 1; i < NF; i++) v[$i] = $(i + 1)
+      delete v
+      for (i = 1; i < NF; i++) if ($(i + 2) == "ms" || $i ~ /^(kind|voxel|m:)$/) v[$i] = $(i + 1)
       k = v["kind"]; n[k]++
       row[k, n[k]] = sprintf("| %s | %s | %.0fk | %.1f | %.1f | %.1f | %.1f | %.1f |", k, v["voxel"], v["m:"] / 1000,
         v["setup"] / 1000, v["field"] / 1000, v["mesh"] / 1000, v["shade"] / 1000, v["total"] / 1000)
@@ -33,6 +34,7 @@ done
     END {
       for (j = 1; j <= kinds; j++) {
         k = order[j]
+        if (n[k] != 3) { print k ": " n[k] " runs, not 3" > "/dev/stderr"; exit 1 }
         # The run whose total is the median of three.
         for (a = 1; a <= 3; a++) {
           below = 0

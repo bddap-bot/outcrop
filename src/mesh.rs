@@ -207,13 +207,30 @@ pub(crate) fn shade(f: &Formation, stage: Stage, bulk: Bulk, sampled: &Sampled, 
         .collect()
 }
 
-// The node and the 26 around it, inside the grid.
+// The node and the 26 around it, inside the grid. Away from the grid's faces, which is nearly every node, no bound is
+// checked: the meshing passes ask this of millions of nodes.
 fn around(i: usize, n: [usize; 3]) -> impl Iterator<Item = usize> {
     let at = [i % n[0], (i / n[0]) % n[1], i / (n[0] * n[1])];
+    let inner = (0..3).all(|a| at[a] > 0 && at[a] + 1 < n[a]);
     (0..27).filter_map(move |k| {
-        let c: [isize; 3] = std::array::from_fn(|a| at[a] as isize + (k / [1, 3, 9][a] % 3) as isize - 1);
+        let d = [k % 3, k / 3 % 3, k / 9];
+        if inner {
+            return Some(i + d[0] + d[1] * n[0] + d[2] * n[0] * n[1] - 1 - n[0] - n[0] * n[1]);
+        }
+        let c: [isize; 3] = std::array::from_fn(|a| at[a] as isize + d[a] as isize - 1);
         (0..3).all(|a| c[a] >= 0 && (c[a] as usize) < n[a]).then(|| (c[2] as usize * n[1] + c[1] as usize) * n[0] + c[0] as usize)
     })
+}
+
+// The six nodes beside a node, inside the grid.
+fn six(i: usize, n: [usize; 3]) -> impl Iterator<Item = usize> {
+    let strides = [1, n[0], n[0] * n[1]];
+    (0..3)
+        .flat_map(move |a| {
+            let c = (i / strides[a]) % n[a];
+            [(c > 0).then(|| i - strides[a]), (c + 1 < n[a]).then(|| i + strides[a])]
+        })
+        .flatten()
 }
 
 struct Grid {
@@ -222,7 +239,8 @@ struct Grid {
     /// Nodes within a block of the surface, sorted.
     surface: Vec<usize>,
     /// Nodes of blocks away from the surface whose corners still differ in sign, which only a field steeper than one per
-    /// metre makes; every other block away from it is interpolated from corners of one sign, so holds no crossing.
+    /// metre makes; every other block away from it is interpolated from corners of one sign, so holds no crossing. Unsorted,
+    /// and a node may repeat.
     mixed: Vec<usize>,
 }
 
@@ -272,7 +290,6 @@ fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), bulk: Bulk, lo: Vec3, hi: Vec3, 
         let own = (c / BLOCK).min(count - 1);
         (if c.is_multiple_of(BLOCK) && c > 0 { own.min(c / BLOCK - 1) } else { own }, own)
     };
-    // Row by row along x: the block a node is interpolated in, and whether it lies in a block near the surface.
     let row_blocks = |r: usize| {
         let (y, z) = (r % n[1], r / n[1]);
         let (by, bz) = ((y / BLOCK).min(nb[1] - 1), (z / BLOCK).min(nb[2] - 1));
@@ -336,20 +353,7 @@ fn break_rock(
     let n = *n;
     // Only a node with a neighbour on the other side of the surface can break, be too thin, or end a crossed edge;
     // nodes the passes below change are added as they change.
-    let boundary: Vec<usize> = surface
-        .par_iter()
-        .copied()
-        .filter(|&i| {
-            let rock = field[i] < 0.0;
-            let at = [i % n[0], (i / n[0]) % n[1], i / (n[0] * n[1])];
-            if (0..3).all(|a| at[a] > 0 && at[a] + 1 < n[a]) {
-                let corner = i - 1 - n[0] - n[0] * n[1];
-                (0..27).any(|k| (field[corner + k % 3 + (k / 3 % 3) * n[0] + (k / 9) * n[0] * n[1]] < 0.0) != rock)
-            } else {
-                around(i, n).any(|j| (field[j] < 0.0) != rock)
-            }
-        })
-        .collect();
+    let boundary: Vec<usize> = surface.par_iter().copied().filter(|&i| around(i, n).any(|j| (field[j] < 0.0) != (field[i] < 0.0))).collect();
     let above_ground = |i: usize| lo.y + ((i / n[0]) % n[1]) as f32 * voxel >= 0.0;
     let mut breaks = break_wedges(field, n, &boundary, above_ground, |gs: &[Vec3]| many(&gs.iter().map(|&g| lo + g * voxel).collect::<Vec<_>>()));
     let node = |i: usize| lo + Vec3::new((i % n[0]) as f32, ((i / n[0]) % n[1]) as f32, (i / (n[0] * n[1])) as f32) * voxel;
@@ -373,14 +377,8 @@ fn break_rock(
     (breaks, changed, boundary)
 }
 
-// `nodes` and their six neighbours, those of them in the sorted `within`.
 fn beside(nodes: &[usize], n: [usize; 3], within: &[usize]) -> Vec<usize> {
-    let strides = [1, n[0], n[0] * n[1]];
-    nodes
-        .iter()
-        .flat_map(|&i| std::iter::once(i).chain(strides.into_iter().flat_map(move |s| [i.wrapping_sub(s), i + s])))
-        .filter(|j| within.binary_search(j).is_ok())
-        .collect()
+    nodes.iter().flat_map(|&i| std::iter::once(i).chain(six(i, n))).filter(|j| within.binary_search(j).is_ok()).collect()
 }
 
 /// The surface where `eval` crosses zero inside `lo..hi`, as vertices and triangles.
@@ -423,7 +421,6 @@ pub(crate) fn contour(
         .collect();
     keys.par_sort_unstable();
     keys.dedup();
-    drop((boundary, mixed));
     let crossed: Vec<(usize, usize, [usize; 3], [usize; 3])> = keys
         .par_iter()
         .map(|&k| {
@@ -462,7 +459,6 @@ pub(crate) fn contour(
     let mut probed = probes.iter().zip(found.iter().zip(&normals)).map(|(p, (&at, &(g, _)))| (p.0, at, g.normalize_or_zero()));
     let crossings: Vec<Crossing> = ends.iter().map(|e| e.unwrap_or_else(|_| probed.next().expect("a crossing per probe"))).collect();
     let crossing = |key: usize| crossings.binary_search_by_key(&key, |c| c.0).ok().map(|i| &crossings[i]);
-    // A cell holds a vertex if the surface crosses one of its edges.
     let mut cells: Vec<usize> = crossed
         .par_iter()
         .flat_map_iter(|&(_, axis, base, _)| {
@@ -715,15 +711,7 @@ fn break_wedges(
 /// to rock that no longer reaches the ground is rock again, until all rock that reached the ground still does.
 /// `grounded` says whether rock in a row of nodes this many up the grid stands on the ground.
 fn keep_support(field: &mut [f32], n: [usize; 3], breaks: &mut [Break], grounded: impl Fn(usize) -> bool, restore: impl Fn(usize) -> f32) {
-    let strides = [1, n[0], n[0] * n[1]];
-    let neighbours = move |i: usize| {
-        (0..3)
-            .flat_map(move |a| {
-                let c = (i / strides[a]) % n[a];
-                [(c > 0).then(|| i - strides[a]), (c + 1 < n[a]).then(|| i + strides[a])]
-            })
-            .flatten()
-    };
+    let neighbours = |i: usize| six(i, n);
     // Rock this many cells across along every axis is a block the mesh keeps if it rests on other rock; less is a chip.
     const CHIP_CELLS: usize = 3;
     let rows = n[1] * n[2];
@@ -732,8 +720,8 @@ fn keep_support(field: &mut [f32], n: [usize; 3], breaks: &mut [Break], grounded
         if broken.is_empty() {
             return;
         }
-        // Rock as runs along x, row by row, joined where they overlap the row below or behind: the work goes with the
-        // runs, not with the nodes of the whole grid.
+        // Rock as runs along x, row by row, joined where they overlap the row below or behind: the pieces are joined run
+        // by run, not node by node.
         let per_row: Vec<Vec<(u32, u32)>> = (0..rows)
             .into_par_iter()
             .map(|r| {
