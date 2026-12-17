@@ -140,32 +140,47 @@ impl Gpu {
     }
 
     fn run(&self, f: &Formation, stage: Stage, points: Points, body: bool) -> Vec<f32> {
-        let pipeline = self.pipeline(entry(f.kind));
+        let mut job =
+            Job { count: 0, mode: 1, stage: stage as u32, nx: 0, ny: 0, lo_x: 0.0, lo_y: 0.0, lo_z: 0.0, voxel: 0.0, rock_only: body as u32 };
+        if let Points::Nodes { lo, voxel, n, .. } = &points {
+            (job.mode, job.nx, job.ny) = (0, n[0] as u32, n[1] as u32);
+            (job.lo_x, job.lo_y, job.lo_z, job.voxel) = (lo.x, lo.y, lo.z, *voxel);
+        }
+        self.dispatch(entry(f.kind), f.words(), job, points.len(), 1, |start, end| match &points {
+            Points::Nodes { nodes, .. } => nodes[start..end].to_vec(),
+            Points::At(p) => p[start..end].iter().flat_map(|v| v.to_array().map(f32::to_bits)).collect(),
+        })
+    }
+
+    /// The `per` words `entry` works out for each item of `input`, `stride` words each, reading `words`.
+    pub(crate) fn batch(&self, entry: &'static str, words: &[u32], input: &[u32], stride: usize, per: usize) -> Vec<u32> {
+        assert!(input.len().is_multiple_of(stride), "the input is whole items");
+        let job = Job { count: 0, mode: 0, stage: 0, nx: 0, ny: 0, lo_x: 0.0, lo_y: 0.0, lo_z: 0.0, voxel: 0.0, rock_only: 0 };
+        self.dispatch(entry, words, job, input.len() / stride, per, |start, end| input[start * stride..end * stride].to_vec())
+    }
+
+    fn dispatch<T: bytemuck::Pod>(
+        &self,
+        entry: &'static str,
+        words: &[u32],
+        mut job: Job,
+        total: usize,
+        per: usize,
+        input: impl Fn(usize, usize) -> Vec<u32>,
+    ) -> Vec<T> {
+        let pipeline = self.pipeline(entry);
         let storage = wgpu::BufferUsages::STORAGE;
         let words = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("words"),
-            contents: bytemuck::cast_slice(f.words()),
+            contents: bytemuck::cast_slice(words),
             usage: storage,
         });
-        let total = points.len();
-        let mut out = Vec::with_capacity(total);
-        let mut job =
-            Job { count: 0, mode: 0, stage: stage as u32, nx: 0, ny: 0, lo_x: 0.0, lo_y: 0.0, lo_z: 0.0, voxel: 0.0, rock_only: body as u32 };
+        let mut out = Vec::with_capacity(total * per);
         let mut start = 0;
         while start < total {
             let end = (start + CHUNK).min(total);
             job.count = (end - start) as u32;
-            let input: Vec<u32> = match &points {
-                Points::Nodes { lo, voxel, n, nodes } => {
-                    (job.mode, job.nx, job.ny) = (0, n[0] as u32, n[1] as u32);
-                    (job.lo_x, job.lo_y, job.lo_z, job.voxel) = (lo.x, lo.y, lo.z, *voxel);
-                    nodes[start..end].to_vec()
-                }
-                Points::At(p) => {
-                    job.mode = 1;
-                    p[start..end].iter().flat_map(|v| v.to_array().map(f32::to_bits)).collect()
-                }
-            };
+            let input = input(start, end);
             let uniform = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("job"),
                 contents: bytemuck::bytes_of(&job),
@@ -176,7 +191,7 @@ impl Gpu {
                 contents: bytemuck::cast_slice(&input),
                 usage: storage,
             });
-            let size = (end - start) as u64 * 4;
+            let size = ((end - start) * per) as u64 * 4;
             let result = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("out"),
                 size,

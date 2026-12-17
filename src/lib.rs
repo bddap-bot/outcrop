@@ -205,8 +205,13 @@ trait Body: Carve + Put + Send + Sync {
     }
     /// Works out once, for every point between `lo` and `hi` (as the body sees them, unstretched), what the field would
     /// otherwise work out sample by sample, into `heap`.
-    fn prepare(&mut self, _: &mut words::Heap, _: Vec3, _: Vec3) {}
+    fn prepare(&mut self, _: &mut words::Heap, _: Vec3, _: Vec3, _: Batch) {}
 }
+
+/// Runs a shader entry over many items at once on the GPU, if there is one: the entry, the words it reads, its input,
+/// words in per item, and words out per item.
+#[cfg(not(target_arch = "spirv"))]
+type Batch<'a> = &'a dyn Fn(&'static str, &[u32], &[u32], usize, usize) -> Option<Vec<u32>>;
 
 /// Lays a value out in a heap, returning where it starts: how a body reaches the GPU.
 #[cfg(not(target_arch = "spirv"))]
@@ -307,11 +312,28 @@ const LATTICE: f32 = 0.3;
 impl Formation {
     /// Seeds take each kind in turn: seed `n` is seed `n / Kind::ALL.len()` of its kind.
     pub fn new(seed: u64) -> Self {
-        let kinds = Kind::ALL.len() as u64;
-        Self::of_kind(Kind::ALL[(seed % kinds) as usize], seed / kinds)
+        let (kind, seed) = Self::seeded(seed);
+        Self::of_kind(kind, seed)
     }
 
     pub fn of_kind(kind: Kind, seed: u64) -> Self {
+        Self::built(kind, seed, &|_, _, _, _, _| None)
+    }
+
+    /// Seed `seed`'s kind and its seed within the kind.
+    pub fn seeded(seed: u64) -> (Kind, u64) {
+        let kinds = Kind::ALL.len() as u64;
+        (Kind::ALL[(seed % kinds) as usize], seed / kinds)
+    }
+
+    /// The formation of `kind`, with the setup a kind has to run run on the GPU `gpu` returns, which only such a kind asks
+    /// for.
+    #[cfg(feature = "gpu")]
+    pub fn of_kind_on<'g>(kind: Kind, seed: u64, gpu: &dyn Fn() -> Option<&'g Gpu>) -> Self {
+        Self::built(kind, seed, &|entry, words, input, stride, per| gpu().map(|g| g.batch(entry, words, input, stride, per)))
+    }
+
+    fn built(kind: Kind, seed: u64, batch: Batch) -> Self {
         let (mut r, nseed) = stream(seed);
         let mut heap = words::Heap(vec![0; 2]);
         let mut body: Box<dyn Body> = match kind {
@@ -335,7 +357,7 @@ impl Formation {
         let beyond = talus.as_ref().map_or(0.0, |t| (t.outer() - reach).max(0.0));
         let side = reach + PAD + (beyond / LATTICE).ceil() * LATTICE;
         let bounds = (Vec3::new(-side, -PAD, -side), Vec3::new(side, top * proportion + PAD, side));
-        body.prepare(&mut heap, unstretched(bounds.0), unstretched(bounds.1));
+        body.prepare(&mut heap, unstretched(bounds.0), unstretched(bounds.1), batch);
         let cover = Cover::new(body.coats(), seed, bounds.0, Vec3::new(side, top * proportion, side));
         let field = Field {
             proportion,

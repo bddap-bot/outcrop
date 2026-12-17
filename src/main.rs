@@ -663,14 +663,17 @@ fn build(args: &[String], count: u32) -> (Formation, Vec<Level>, Sampled) {
     let kind: String = arg(args, "--kind", String::new());
     let t = Instant::now();
     let on_cpu = args.iter().any(|a| a == "--cpu");
+    let (kind, seed) = match Kind::named(&kind) {
+        Some(k) => (k, seed),
+        None if kind.is_empty() => Formation::seeded(seed),
+        None => panic!("unknown kind {kind}; one of {:?}", Kind::ALL.map(Kind::name)),
+    };
+    // The GPU opens while the formation is set up, which waits for it only if its setup runs there.
     let (gpu, f) = std::thread::scope(|s| {
-        let gpu = s.spawn(|| if on_cpu { None } else { opening(Gpu::new) });
-        let f = match Kind::named(&kind) {
-            Some(k) => Formation::of_kind(k, seed),
-            None if kind.is_empty() => Formation::new(seed),
-            None => panic!("unknown kind {kind}; one of {:?}", Kind::ALL.map(Kind::name)),
-        };
-        (gpu.join().unwrap(), f.with_layers(layers(args)))
+        let open = s.spawn(|| if on_cpu { None } else { opening(Gpu::new) });
+        let mut gpu = std::cell::LazyCell::new(|| open.join().unwrap());
+        let f = Formation::of_kind_on(kind, seed, &|| gpu.as_ref()).with_layers(layers(args));
+        (std::mem::take(&mut *gpu), f)
     });
     let setup = t.elapsed().as_secs_f64() * 1e3;
     let sampler = gpu.as_ref().map_or(Sampler::Cpu, Sampler::Gpu);

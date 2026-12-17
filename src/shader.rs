@@ -1,4 +1,6 @@
 #[cfg(target_arch = "spirv")]
+use crate::kinds::jointed::FACE_WORDS;
+#[cfg(target_arch = "spirv")]
 use crate::words::Words;
 #[cfg(target_arch = "spirv")]
 use crate::{
@@ -79,6 +81,24 @@ entry!(arch, Arch);
 entry!(karst, Karst);
 entry!(dome, Dome);
 entry!(columns, Columns);
+
+/// The face of each jointed block `input` names, by bed and by cell across either joint set.
+#[cfg(target_arch = "spirv")]
+#[spirv(compute(threads(64)))]
+pub fn jointed_faces(
+    #[spirv(global_invocation_id)] id: UVec3,
+    #[spirv(uniform, descriptor_set = 0, binding = 0)] job: &Job,
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] words: &[u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] input: &[u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] out: &mut [u32],
+) {
+    let i = (id.x + id.y * ROW * GROUP) as usize;
+    if i >= job.count as usize {
+        return;
+    }
+    let body = Jointed::read(words, words[0] as usize);
+    body.store_face(words, [input[3 * i] as i32, input[3 * i + 1] as i32, input[3 * i + 2] as i32], out, FACE_WORDS * i);
+}
 
 /// The entry point that evaluates a kind's field.
 #[cfg(not(target_arch = "spirv"))]

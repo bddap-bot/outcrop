@@ -8,9 +8,9 @@ use crate::shape::{gradient, grain, rect, rounded_box, smoothstep, warp, xz, Str
 use crate::talus::{Debris, TALUS};
 #[cfg(not(target_arch = "spirv"))]
 use crate::words::Heap;
-use crate::words::{words, List, Maybe};
+use crate::words::{words, List, Maybe, Words};
 #[cfg(not(target_arch = "spirv"))]
-use crate::{Body, Kind, Surface};
+use crate::{Batch, Body, Kind, Surface};
 use crate::{Carve, Stage};
 use glam::{Mat2, Mat3, Vec2, Vec3};
 #[cfg(not(target_arch = "spirv"))]
@@ -37,7 +37,6 @@ enum Form {
 
 const HELD: u32 = 0;
 const FALLEN: u32 = 1;
-#[cfg(not(target_arch = "spirv"))]
 const CUT: u32 = 2;
 
 words! {
@@ -50,9 +49,31 @@ words! {
     }
 }
 
+/// The words a face takes where the GPU hands it back.
+pub const FACE_WORDS: usize = Face::N;
+
 impl Face {
     fn whole(state: u32) -> Self {
         Face { state, normal: Vec3::ZERO, at: Vec3::ZERO }
+    }
+
+    // As `Words::read` reads it back: the GPU has no `Words::write`, which grows a vector.
+    #[cfg(any(target_arch = "spirv", test))]
+    fn store(&self, out: &mut [u32], at: usize) {
+        let words = [
+            self.state,
+            self.normal.x.to_bits(),
+            self.normal.y.to_bits(),
+            self.normal.z.to_bits(),
+            self.at.x.to_bits(),
+            self.at.y.to_bits(),
+            self.at.z.to_bits(),
+        ];
+        let mut k = 0;
+        while k < FACE_WORDS {
+            out[at + k] = words[k];
+            k += 1;
+        }
     }
 }
 
@@ -147,12 +168,10 @@ const LIP_REACH: f32 = 1.0;
 const DEEP: f32 = 1.2;
 // A block with no rock this near the surface is not broken out: its cut would only reach the surface through the rock
 // of its neighbours, leaving thin rock there.
-#[cfg(not(target_arch = "spirv"))]
 const SKIN: f32 = 0.4;
 // A block thinner than this along its face's normal or either joint's is a sliver left between a joint and the face, or a
 // flag of a thin bed: cut back, it would leave a plate beside the cut block behind it or a skin on the bed below, so it
 // falls whole.
-#[cfg(not(target_arch = "spirv"))]
 const BLOCK_LEAST: f32 = 0.5;
 const SEAM: f32 = 0.04;
 // A cut under rock it leaves standing opens a gap as deep as itself, which the default grid holds only from two cells.
@@ -237,79 +256,10 @@ impl Jointed {
         }
     }
 
-    // A block's face is the plane square to its outward direction that touches the rock of its own cell, so its inset
-    // is the deepest it cuts, whatever other rock shares the cell.
-    fn face(&self, w: &[u32], ids: [i32; 3], stage: Stage) -> Face {
-        let li = ids[0] as usize;
-        let (bottom, top) = self.strata.span(w, li);
-        let spacing = Vec3::new(1.0, self.joints[0].spacing, self.joints[1].spacing);
-        let coords = |p: Vec3| Vec3::new(self.strata.coord(p), self.joint(p, li, 0), self.joint(p, li, 1)) * spacing;
-        let centre = Vec3::new((bottom + top) * 0.5, ids[1] as f32 + 0.5, ids[2] as f32 + 0.5) * spacing;
-        let m = Mat3::from_cols(self.strata.normal, self.joints[0].normal, self.joints[1].normal).transpose().inverse();
-        // Folds and noise bend the cell away from the plain grid, slowly enough that a few steps find its centre.
-        let mut c = Vec3::ZERO;
-        for _ in 0..6 {
-            c += m * (centre - coords(c));
-        }
-        let mine =
-            |p: Vec3| self.strata.layer_at(w, self.strata.coord(p)).0 == li && (0..2).all(|j| self.joint(p, li, j).floor() as i32 == ids[j + 1]);
-        // Folds tilt a bed, and the joints' noise shifts them, by up to about half a metre and a third of a spacing
-        // across a cell, and spread joints widen it, so the search reaches that far past the cell around its centre.
-        const N: [usize; 3] = [12, 9, 9];
-        let span =
-            Vec3::new(top - bottom + 1.0, self.joints[0].spacing, self.joints[1].spacing) * Vec3::new(1.0, 1.7 + self.uneven, 1.7 + self.uneven);
-        let rock: Vec<(Vec3, f32)> = (0..N[0] * N[1] * N[2])
-            .filter_map(|i| {
-                let at = [i % N[0], i / N[0] % N[1], i / (N[0] * N[1])];
-                let p = c + m * (Vec3::from_array(std::array::from_fn(|k| at[k] as f32 / (N[k] - 1) as f32 - 0.5)) * span);
-                if !mine(p) {
-                    return None;
-                }
-                let v = self.stratified(w, p, stage);
-                (v < 0.0).then_some((p, v))
-            })
-            .collect();
-        if rock.is_empty() {
-            return Face::whole(FALLEN);
-        }
-        if rock.iter().all(|r| r.1 <= -SKIN) {
-            return Face::whole(HELD);
-        }
-        let g = gradient(|q| self.stratified(w, q, stage), c, 0.15).try_normalize().unwrap_or(Vec3::Y);
-        let jitter =
-            Vec3::new(unit(hash(ids[0], ids[1], ids[2], 1)), unit(hash(ids[0], ids[1], ids[2], 2)), unit(hash(ids[0], ids[1], ids[2], 3))) - 0.5;
-        let g = (g + jitter * 0.15).normalize();
-        let extent = |dir: Vec3| {
-            let along = rock.iter().map(|r| r.0.dot(dir));
-            along.clone().fold(f32::MIN, f32::max) - along.fold(f32::MAX, f32::min)
-        };
-        if [g, self.joints[0].normal, self.joints[1].normal].into_iter().any(|dir| extent(dir) < BLOCK_LEAST) {
-            return Face::whole(FALLEN);
-        }
-        let inside = rock.iter().map(|r| r.0).max_by(|a, b| (*a - c).dot(g).total_cmp(&(*b - c).dot(g))).expect("the block has rock");
-        let at = {
-            let (mut a, mut b) = (0.0, 0.0);
-            while self.stratified(w, inside + g * b, stage) < 0.0 {
-                a = b;
-                b += 0.1;
-            }
-            for _ in 0..12 {
-                let mid = (a + b) * 0.5;
-                if self.stratified(w, inside + g * mid, stage) < 0.0 {
-                    a = mid;
-                } else {
-                    b = mid;
-                }
-            }
-            inside + g * b
-        };
-        Face { state: CUT, normal: g, at }
-    }
-
     // Works out the face of every block the field asks for, reading out to `ask` metres, from points between `lo` and
     // `hi`. One table serves every stage that cuts blocks: a face reads the rock through `stratified`, which tells apart
     // only the stages before the beds.
-    fn tabulate(&mut self, heap: &mut Heap, lo: Vec3, hi: Vec3, ask: f32) {
+    fn tabulate(&mut self, heap: &mut Heap, lo: Vec3, hi: Vec3, ask: f32, batch: Batch) {
         let w = &heap.0;
         // A crack's floor is read across the crack from the point asked, at most its widest half past the hold at DEEP,
         // under which grain lowers the field by less than twice its amplitude.
@@ -335,17 +285,20 @@ impl Jointed {
         });
         let n = [beds.1 - beds.0 + 1, (cells[0].1 - cells[0].0 + 1) as usize, (cells[1].1 - cells[1].0 + 1) as usize];
         let lo = [beds.0 as i32, cells[0].0, cells[1].0];
-        let faces: Vec<Face> = (0..n[0] * n[1] * n[2])
-            .into_par_iter()
-            .map(|i| {
-                let ids = [lo[0] + (i / (n[1] * n[2])) as i32, lo[1] + (i / n[2] % n[1]) as i32, lo[2] + (i % n[2]) as i32];
-                // A mantled bed's blocks are never asked for.
-                if self.mantled(w, ids[0] as usize) {
-                    return Face::whole(FALLEN);
-                }
-                self.face(w, ids, Stage::Structure)
-            })
-            .collect();
+        let ids = |i: usize| [lo[0] + (i / (n[1] * n[2])) as i32, lo[1] + (i / n[2] % n[1]) as i32, lo[2] + (i % n[2]) as i32];
+        // A mantled bed's blocks are never asked for.
+        let asked: Vec<usize> = (0..n[0] * n[1] * n[2]).filter(|&i| !self.mantled(w, ids(i)[0] as usize)).collect();
+        let input: Vec<u32> = asked.iter().flat_map(|&i| ids(i).map(|id| id as u32)).collect();
+        let mut words = Heap(w.to_vec());
+        words.0[0] = words.put(&*self);
+        let found: Vec<Face> = match batch("shader::jointed_faces", &words.0, &input, 3, FACE_WORDS) {
+            Some(out) => (0..asked.len()).map(|k| Face::read(&out, k * FACE_WORDS)).collect(),
+            None => asked.par_iter().map(|&i| self.face(w, ids(i), Stage::Structure)).collect(),
+        };
+        let mut faces = vec![Face::whole(FALLEN); n[0] * n[1] * n[2]];
+        for (&i, face) in asked.iter().zip(found) {
+            faces[i] = face;
+        }
         self.faces = Faces { lo, n: n.map(|n| n as i32), faces: heap.list(&faces) };
     }
 
@@ -357,6 +310,94 @@ impl Jointed {
 }
 
 impl Jointed {
+    // A block's face is the plane square to its outward direction that touches the rock of its own cell, so its inset
+    // is the deepest it cuts, whatever other rock shares the cell. The GPU works it out from this same source.
+    fn face(&self, w: &[u32], ids: [i32; 3], stage: Stage) -> Face {
+        let li = ids[0] as usize;
+        let (bottom, top) = self.strata.span(w, li);
+        let spacing = Vec3::new(1.0, self.joints[0].spacing, self.joints[1].spacing);
+        let coords = |p: Vec3| Vec3::new(self.strata.coord(p), self.joint(p, li, 0), self.joint(p, li, 1)) * spacing;
+        let centre = Vec3::new((bottom + top) * 0.5, ids[1] as f32 + 0.5, ids[2] as f32 + 0.5) * spacing;
+        let m = Mat3::from_cols(self.strata.normal, self.joints[0].normal, self.joints[1].normal).transpose().inverse();
+        // Folds and noise bend the cell away from the plain grid, slowly enough that a few steps find its centre.
+        let mut c = Vec3::ZERO;
+        for _ in 0..6 {
+            c += m * (centre - coords(c));
+        }
+        let mine = |p: Vec3| {
+            self.strata.layer_at(w, self.strata.coord(p)).0 == li
+                && self.joint(p, li, 0).floor() as i32 == ids[1]
+                && self.joint(p, li, 1).floor() as i32 == ids[2]
+        };
+        let g = gradient(|q| self.stratified(w, q, stage), c, 0.15).try_normalize().unwrap_or(Vec3::Y);
+        let jitter =
+            Vec3::new(unit(hash(ids[0], ids[1], ids[2], 1)), unit(hash(ids[0], ids[1], ids[2], 2)), unit(hash(ids[0], ids[1], ids[2], 3))) - 0.5;
+        let g = (g + jitter * 0.15).normalize();
+        let (j0, j1) = (self.joints[0].normal, self.joints[1].normal);
+        // Folds tilt a bed, and the joints' noise shifts them, by up to about half a metre and a third of a spacing
+        // across a cell, and spread joints widen it, so the search reaches that far past the cell around its centre. Of
+        // the rock it finds: whether all of it is held, its extent along the face's normal and either joint's, and the
+        // point of it furthest out along the normal.
+        const N: [u32; 3] = [12, 9, 9];
+        let span =
+            Vec3::new(top - bottom + 1.0, self.joints[0].spacing, self.joints[1].spacing) * Vec3::new(1.0, 1.7 + self.uneven, 1.7 + self.uneven);
+        let (mut found, mut held) = (false, true);
+        let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        let (mut inside, mut out) = (Vec3::ZERO, f32::MIN);
+        let mut i = 0;
+        while i < N[0] * N[1] * N[2] {
+            let at = Vec3::new((i % N[0]) as f32, (i / N[0] % N[1]) as f32, (i / (N[0] * N[1])) as f32);
+            i += 1;
+            let p = c + m * ((at / (Vec3::new(N[0] as f32, N[1] as f32, N[2] as f32) - 1.0) - 0.5) * span);
+            if !mine(p) {
+                continue;
+            }
+            let v = self.stratified(w, p, stage);
+            if v >= 0.0 {
+                continue;
+            }
+            found = true;
+            held &= v <= -SKIN;
+            let along = Vec3::new(p.dot(g), p.dot(j0), p.dot(j1));
+            (lo, hi) = (lo.min(along), hi.max(along));
+            if (p - c).dot(g) >= out {
+                (inside, out) = (p, (p - c).dot(g));
+            }
+        }
+        if !found {
+            return Face::whole(FALLEN);
+        }
+        if held {
+            return Face::whole(HELD);
+        }
+        if (hi - lo).min_element() < BLOCK_LEAST {
+            return Face::whole(FALLEN);
+        }
+        let at = {
+            let (mut a, mut b) = (0.0, 0.0);
+            while self.stratified(w, inside + g * b, stage) < 0.0 {
+                a = b;
+                b += 0.1;
+            }
+            for _ in 0..12 {
+                let mid = (a + b) * 0.5;
+                if self.stratified(w, inside + g * mid, stage) < 0.0 {
+                    a = mid;
+                } else {
+                    b = mid;
+                }
+            }
+            inside + g * b
+        };
+        Face { state: CUT, normal: g, at }
+    }
+
+    /// The face of block `ids` at the structure stage, into `out` from `at`.
+    #[cfg(target_arch = "spirv")]
+    pub fn store_face(&self, w: &[u32], ids: [i32; 3], out: &mut [u32], at: usize) {
+        self.face(w, ids, Stage::Structure).store(out, at);
+    }
+
     fn mass(&self, w: &[u32], p: Vec3) -> f32 {
         let pw = p + warp(p, self.warp_freq, self.nseed) * self.warp_amp * 2.0;
         if self.ridge.some {
@@ -408,7 +449,6 @@ impl Jointed {
         p.dot(self.joints[j].normal) / self.joints[j].spacing + offset
     }
 
-    #[cfg(not(target_arch = "spirv"))]
     fn joint(&self, p: Vec3, layer: usize, j: usize) -> f32 {
         self.place(p, layer, j).0
     }
@@ -876,14 +916,60 @@ impl Body for Jointed {
         })
     }
 
-    fn prepare(&mut self, heap: &mut Heap, lo: Vec3, hi: Vec3) {
-        self.tabulate(heap, lo, hi, DEEP);
+    fn prepare(&mut self, heap: &mut Heap, lo: Vec3, hi: Vec3, batch: Batch) {
+        self.tabulate(heap, lo, hi, DEEP, batch);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_face_comes_back_from_its_words_as_it_went_in() {
+        let face = Face { state: CUT, normal: Vec3::new(0.6, -0.8, 0.0), at: Vec3::new(1.5, -2.25, 7.0) };
+        let mut out = [0; FACE_WORDS];
+        face.store(&mut out, 0);
+        let back = Face::read(&out, 0);
+        assert!(back.state == face.state && back.normal == face.normal && back.at == face.at);
+    }
+
+    // The GPU's sines and roots round differently from the CPU's; a block on the edge of a threshold would stand, fall or
+    // be cut differently, a change of a whole block, so every face of several seeds is compared.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_gpu_finds_the_same_faces_as_the_cpu() {
+        let gpu = crate::Gpu::new().expect("this test needs a GPU");
+        let on_gpu = |entry: &'static str, words: &[u32], input: &[u32], stride: usize, per: usize| Some(gpu.batch(entry, words, input, stride, per));
+        let mut failures = Vec::new();
+        for kind in [Kind::Butte, Kind::Cuesta] {
+            for seed in 0..6u64 {
+                let [cpu, gpu]: [Vec<Face>; 2] = [&|_: &'static str, _: &[u32], _: &[u32], _: usize, _: usize| None, &on_gpu as Batch].map(|batch| {
+                    let (mut r, nseed) = crate::stream(seed);
+                    let mut heap = Heap(vec![0; 2]);
+                    let mut rock = Jointed::new(kind, seed, nseed, &mut r, &mut heap);
+                    let (reach, top) = rock.extent(&heap.0);
+                    rock.tabulate(&mut heap, Vec3::new(-reach, -0.5, -reach), Vec3::new(reach, top, reach), DEEP, batch);
+                    let n = rock.faces.n;
+                    (0..(n[0] * n[1] * n[2]) as usize).map(|i| rock.faces.faces.get(&heap.0, i)).collect()
+                });
+                let cut = cpu.iter().filter(|f| f.state == CUT).count();
+                let differ = cpu.iter().zip(&gpu).filter(|(a, b)| a.state != b.state).count();
+                let moved = cpu
+                    .iter()
+                    .zip(&gpu)
+                    .filter(|(a, _)| a.state == CUT)
+                    .map(|(a, b)| (a.at - b.at).length().max((a.normal - b.normal).length()))
+                    .fold(0.0, f32::max);
+                println!("{kind:?} seed {seed}: {} faces, {cut} cut, {differ} differ in state, cut faces moved by up to {moved:.1e}", cpu.len());
+                let finite = gpu.iter().all(|f| f.at.is_finite() && f.normal.is_finite());
+                if differ > 0 || moved > 1e-3 || !finite || cut == 0 {
+                    failures.push(format!("{kind:?} seed {seed}: {cut} cut, {differ} states differ, moved {moved:.1e}, finite {finite}"));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
 
     // The field asks for beds, blocks and crack walls only out to the depth it is held at. Asking out to four metres
     // instead gives the same field, to the bit, at the structure and finished stages, at points through the rock and just
@@ -902,7 +988,7 @@ mod tests {
                     let mut heap = Heap::default();
                     let mut rock = Jointed::new(kind, seed, nseed, &mut r, &mut heap);
                     let (reach, top) = rock.extent(&heap.0);
-                    rock.tabulate(&mut heap, Vec3::new(-reach, -0.5, -reach), Vec3::new(reach, top, reach), FAR);
+                    rock.tabulate(&mut heap, Vec3::new(-reach, -0.5, -reach), Vec3::new(reach, top, reach), FAR, &|_, _, _, _, _| None);
                     let w = &heap.0;
                     let found: Vec<(Vec3, f32, f32)> = (0..DRAWS)
                         .into_par_iter()
