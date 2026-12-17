@@ -463,13 +463,14 @@ levels of detail below carry the mesh's own detail in a normal map, but not this
 
 ## Levels of detail
 
-`gen --lods 4 --glb rock.glb` writes one glTF binary holding the full mesh and three lighter levels, each with a quarter
-of the triangles of the one before, linked by `MSFT_lod`. Each lighter level is the full mesh cut down by collapsing the
+`gen --lods 4 --glb rock.glb` writes one glTF binary holding the full mesh and three lighter levels, each with about a
+quarter of the triangles of the one before, linked by `MSFT_lod`. Each lighter level is the full mesh cut down by collapsing the
 edges whose loss moves the surface least (Garland and Heckbert's quadric error), rather than meshed again on a coarser
-grid, because a coarser grid drops every spire and lip thinner than two of its cells; and its colour, occlusion and normal
+grid, because a coarser grid breaks off rock thinner than two of its cells, which took the spire beside this butte's
+tower and the notches of its top; and its colour, occlusion and normal
 maps are baked from the field itself, each texel moved onto the surface the field defines and shaded there as a vertex
-of the full mesh would be, so nothing is baked from a second copy of the rock. The maps are 2048 texels square for the
-first lighter level, halved for each after it; the floor that closes the mesh under the ground is left out of them.
+of the full mesh would be. The maps are 2048 texels square for the first lighter level, halved for each after it. The
+floor that closes the full mesh under the ground is left out of the lighter levels.
 
 Level k stands in for a grid 2^k times as coarse as the full mesh's, and is meant for where a cell of that grid is four
 pixels or fewer across. Butte seed 3 on the full mesh's 6 cm cell, from `docs/lod.sh` (its output
@@ -482,13 +483,13 @@ in `docs/lod.log`):
 | 2 | 24 cm | 55,700 | 6.2 MB | 1024² |
 | 3 | 48 cm | 13,924 | 1.7 MB | 512² |
 
-The full mesh and the lightest level from 190 m, the distance the lightest level is meant for in a frame 1000 pixels
+The full mesh and the lightest level from 190 m off the formation's axis, the distance the lightest level is meant for in a frame 1000 pixels
 tall, each pixel drawn four times as wide:
 
-![the full mesh and the lightest level from 190 m](docs/lod.jpg)
+![the full mesh and the lightest level from 190 m off its axis](docs/lod.jpg)
 
 `render --lod k` draws level k with its maps, and `--from` stands the camera that many metres off the formation's axis.
-`--map` sets the first lighter level's map size.
+`--map` sets the first lighter level's map size; too small a map for a level's charts stops the run.
 
 ## Licence
 

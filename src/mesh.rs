@@ -33,8 +33,8 @@ pub struct Timings {
     pub field_ms: f64,
     pub mesh_ms: f64,
     pub shade_ms: f64,
-    /// Unwrapping a lighter level and baking its normal map.
-    pub bake_ms: f64,
+    /// Cutting down, unwrapping and baking the lighter levels of detail.
+    pub levels_ms: f64,
     pub samples: usize,
     pub floating_dropped: usize,
 }

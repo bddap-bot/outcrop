@@ -41,13 +41,6 @@ struct GpuMesh {
     count: u32,
 }
 
-/// What a mesh with a normal map adds to its vertices.
-struct Mapping<'a> {
-    uv: &'a [[f32; 2]],
-    tangent: &'a [[f32; 4]],
-    maps: &'a Maps,
-}
-
 struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -345,15 +338,15 @@ impl Renderer {
         }
     }
 
-    fn upload(&self, v: &[Vertex], i: &[u32], mapping: Option<Mapping>) -> GpuMesh {
+    fn upload(&self, v: &[Vertex], i: &[u32], maps: Option<&Maps>) -> GpuMesh {
         let vb = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(v),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        let flat = Maps { size: 1, normal: vec![[128, 128, 255]], colour: vec![[0; 4]] };
-        let (per_vertex, maps): (Vec<[f32; 6]>, &Maps) = match &mapping {
-            Some(m) => (m.uv.iter().zip(m.tangent).map(|(u, t)| [u[0], u[1], t[0], t[1], t[2], t[3]]).collect(), m.maps),
+        let flat = Maps { uv: Vec::new(), tangent: Vec::new(), size: 1, normal: vec![[128, 128, 255]], colour: vec![[0; 4]] };
+        let (per_vertex, maps): (Vec<[f32; 6]>, &Maps) = match maps {
+            Some(m) => (m.uv.iter().zip(&m.tangent).map(|(u, t)| [u[0], u[1], t[0], t[1], t[2], t[3]]).collect(), m),
             None => (vec![[0.0; 6]; v.len()], &flat),
         };
         let mapped = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -697,7 +690,7 @@ fn build(args: &[String], count: u32) -> (Formation, Vec<Level>, Sampled) {
         tm.field_ms,
         tm.mesh_ms,
         tm.shade_ms,
-        tm.bake_ms,
+        tm.levels_ms,
         rayon::current_num_threads()
     );
     (f, levels, sampled)
@@ -753,8 +746,7 @@ fn main() {
     let lod: u32 = arg(&args, "--lod", 0);
     let scene = |r: &Renderer, f: &Formation, l: &Level, rock: &Sampled, out: f32| {
         let land = setting(f, rock, shot.eye.map_or(out, |e| Vec2::new(e.x, e.z).length()) * 1.25);
-        let mapping = l.maps.as_ref().map(|maps| Mapping { uv: &l.uv, tangent: &l.tangent, maps });
-        [r.upload(&l.mesh.vertices, &l.mesh.indices, mapping), r.upload(&land.vertices, &land.indices, None)]
+        [r.upload(&l.mesh.vertices, &l.mesh.indices, l.maps.as_ref()), r.upload(&land.vertices, &land.indices, None)]
     };
     match cmd {
         "gen" => {
@@ -768,7 +760,7 @@ fn main() {
                 let bytes = write_glb(&levels, &format!("{}-{}", f.kind.name(), f.seed), std::path::Path::new(&glb)).unwrap();
                 for (k, (l, b)) in levels.iter().zip(bytes).enumerate() {
                     let map = l.maps.as_ref().map_or(String::new(), |m| format!(", {0}×{0} maps", m.size));
-                    println!("level {k}: {} m cell, {} tris, {b} bytes{map}", l.voxel, l.mesh.triangles());
+                    println!("level {k}: {} m cell, {} tris, {b} bytes{map}", l.cell, l.mesh.triangles());
                 }
             }
         }

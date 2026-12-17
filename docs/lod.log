@@ -1,10 +1,10 @@
-seed 3 kind butte stage Weathering voxel 0.06 m: 891204 tris 501180 verts, 30584964 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 2400.8 ms field 2936.0 ms mesh 3533.7 ms shade 818.8 ms levels 10976.0 ms total 20812.0 ms (threads 8)
+seed 3 kind butte stage Weathering voxel 0.06 m: 891204 tris 501180 verts, 30584964 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 3018.2 ms field 2921.5 ms mesh 3603.6 ms shade 838.8 ms levels 10957.9 ms total 21500.1 ms (threads 8)
 level 0: 0.06 m cell, 891204 tris, 46779408 bytes
 level 1: 0.12 m cell, 222800 tris, 21817716 bytes, 2048×2048 maps
 level 2: 0.24 m cell, 55700 tris, 6219964 bytes, 1024×1024 maps
 level 3: 0.48 m cell, 13924 tris, 1715332 bytes, 512×512 maps
 the lightest level, a 0.48 m cell, is meant from 190 m off the formation's axis, in a frame 1000 pixels tall over 35°
-seed 3 kind butte stage Weathering voxel 0.06 m: 891204 tris 501180 verts, 30584964 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 1750.4 ms field 3002.8 ms mesh 3720.4 ms shade 828.4 ms levels 35.3 ms total 9493.4 ms (threads 8)
+seed 3 kind butte stage Weathering voxel 0.06 m: 891204 tris 501180 verts, 30584964 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 2405.1 ms field 2889.0 ms mesh 3623.8 ms shade 814.0 ms levels 24.7 ms total 9905.4 ms (threads 8)
 adapter NVIDIA GeForce RTX 2080 wrote 0.png; eye at 155.64,1.70,108.98
-seed 3 kind butte stage Weathering voxel 0.06 m: 891204 tris 501180 verts, 30584964 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 1859.0 ms field 2974.1 ms mesh 3558.6 ms shade 831.4 ms levels 10951.4 ms total 20327.9 ms (threads 8)
+seed 3 kind butte stage Weathering voxel 0.06 m: 891204 tris 501180 verts, 30584964 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 1785.3 ms field 2950.6 ms mesh 3564.4 ms shade 804.3 ms levels 10876.8 ms total 20132.1 ms (threads 8)
 adapter NVIDIA GeForce RTX 2080 wrote 3.png; eye at 155.64,1.70,108.98

@@ -7,18 +7,18 @@ use std::collections::{HashMap, VecDeque};
 /// One level of detail. Level 0 is the full mesh and carries no map; each level after it is the last with a quarter of
 /// its triangles, as if meshed at twice the cell, unwrapped onto maps baked from the field.
 pub struct Level {
-    /// The cell whose mesh would have as many triangles.
-    pub voxel: f32,
+    /// The cell whose grid would mesh about as many triangles.
+    pub cell: f32,
     pub mesh: Mesh,
+    pub maps: Option<Maps>,
+}
+
+/// Where a lighter level's vertices lie on its maps, and what the full surface is at each texel, rows from the top.
+pub struct Maps {
     pub uv: Vec<[f32; 2]>,
     /// Per vertex, the direction `uv.x` grows along the surface, and as `w` the sign that turns `normal × tangent` into
     /// the direction a map's green grows (towards the image's top).
     pub tangent: Vec<[f32; 4]>,
-    pub maps: Option<Maps>,
-}
-
-/// What the full surface is at each texel of a lighter level, rows from the top.
-pub struct Maps {
     pub size: u32,
     /// The normal in tangent space: red along the tangent, green along the bitangent, blue out of the surface.
     pub normal: Vec<[u8; 3]>,
@@ -36,8 +36,9 @@ const CHART_REACH: f32 = 16.0;
 
 /// `count` levels of `f` at `stage` from the full mesh at `voxel`, level k ≥ 1 with maps `map` texels square at
 /// level 1, halved with each level after it, as a level meant for twice the distance needs half the texels. Also
-/// returns the full mesh's sampled field and timings, the lighter levels' in `bake_ms`.
+/// returns the full mesh's sampled field and timings, the lighter levels' in `levels_ms`.
 pub fn levels(f: &Formation, voxel: f32, count: u32, map: u32, stage: Stage, sampler: Sampler) -> (Vec<Level>, Sampled, Timings) {
+    assert!(count >= 1, "level 0 is the full mesh");
     let (full, sampled, mut timings) = generate(f, voxel, stage, sampler);
     let t = std::time::Instant::now();
     let bulk = Bulk::of(sampler, f, stage);
@@ -50,11 +51,11 @@ pub fn levels(f: &Formation, voxel: f32, count: u32, map: u32, stage: Stage, sam
         last = decimate(&last, last.triangles() / 4);
         let size = (map >> (k - 1)).max(16);
         let (mesh, uv, tangent) = unwrap(&last, size, CHART_REACH * cell);
-        let maps = bake(&many, &surface, &mesh, &uv, &tangent, size, voxel, cell);
-        out.push(Level { voxel: cell, mesh, uv, tangent, maps: Some(maps) });
+        let maps = bake(&many, &surface, &mesh, uv, tangent, size, voxel, cell);
+        out.push(Level { cell, mesh, maps: Some(maps) });
     }
-    timings.bake_ms = t.elapsed().as_secs_f64() * 1e3;
-    out.insert(0, Level { voxel, mesh: full, uv: Vec::new(), tangent: Vec::new(), maps: None });
+    timings.levels_ms = t.elapsed().as_secs_f64() * 1e3;
+    out.insert(0, Level { cell: voxel, mesh: full, maps: None });
     (out, sampled, timings)
 }
 
@@ -280,18 +281,8 @@ fn unwrap(mesh: &Mesh, size: u32, reach: f32) -> (Mesh, Vec<[f32; 2]>, Vec<[f32;
     let tris: Vec<[u32; 3]> = mesh.indices.chunks(3).map(|t| [t[0], t[1], t[2]]).collect();
     let normals: Vec<Vec3> = tris.iter().map(|&[a, b, c]| (pos(b) - pos(a)).cross(pos(c) - pos(a)).try_normalize().unwrap_or(Vec3::Y)).collect();
     let centres: Vec<Vec3> = tris.iter().map(|&[a, b, c]| (pos(a) + pos(b) + pos(c)) / 3.0).collect();
-    // Neighbours by where their corners lie: an arête splits a vertex into one per face group.
-    let mut welded: HashMap<[u32; 3], u32> = HashMap::new();
-    let place: Vec<u32> = mesh
-        .vertices
-        .iter()
-        .map(|v| {
-            let next = welded.len() as u32;
-            *welded.entry(v.pos.map(f32::to_bits)).or_insert(next)
-        })
-        .collect();
     let edge = |t: usize, e: usize| {
-        let (a, b) = (place[tris[t][e] as usize], place[tris[t][(e + 1) % 3] as usize]);
+        let (a, b) = (tris[t][e], tris[t][(e + 1) % 3]);
         (a.min(b), a.max(b))
     };
     let mut by_edge: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
@@ -442,7 +433,8 @@ fn pack(sizes: &[Vec2], size: f32) -> (f32, Vec<Vec2>) {
             hi = mid;
         }
     }
-    (lo, place(lo).expect("the smallest scale fits"))
+    let fits = place(lo).unwrap_or_else(|| panic!("{} charts do not fit a map {size} texels square: ask for a larger map", sizes.len()));
+    (lo, fits)
 }
 
 /// The full surface at every texel the charts cover: a texel's point on the light mesh is moved along the field's
@@ -453,8 +445,8 @@ fn bake(
     many: &(impl Fn(&[Vec3]) -> Vec<f32> + Sync),
     surface: &impl Fn(&[Vec3]) -> Vec<Vertex>,
     mesh: &Mesh,
-    uv: &[[f32; 2]],
-    tangent: &[[f32; 4]],
+    uv: Vec<[f32; 2]>,
+    tangent: Vec<[f32; 4]>,
     size: u32,
     fine: f32,
     cell: f32,
@@ -524,7 +516,7 @@ fn bake(
             }
         }
     }
-    Maps { size, normal, colour }
+    Maps { uv, tangent, size, normal, colour }
 }
 
 fn png(size: u32, colour: png::ColorType, data: &[u8]) -> Vec<u8> {
@@ -592,8 +584,8 @@ pub fn write_glb(levels: &[Level], name: &str, path: &std::path::Path) -> std::i
         let mut material = String::from("{\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":1");
         match &l.maps {
             Some(maps) => {
-                attrs.push(("TANGENT", attribute(&mut bin, l.tangent.as_flattened(), "VEC4", false)));
-                attrs.push(("TEXCOORD_0", attribute(&mut bin, l.uv.as_flattened(), "VEC2", false)));
+                attrs.push(("TANGENT", attribute(&mut bin, maps.tangent.as_flattened(), "VEC4", false)));
+                attrs.push(("TEXCOORD_0", attribute(&mut bin, maps.uv.as_flattened(), "VEC2", false)));
                 let rgb: Vec<u8> = maps.colour.iter().flat_map(|c| [c[0], c[1], c[2]]).collect();
                 let grey: Vec<u8> = maps.colour.iter().map(|c| c[3]).collect();
                 let mut image = |data: Vec<u8>| {
@@ -637,8 +629,9 @@ pub fn write_glb(levels: &[Level], name: &str, path: &std::path::Path) -> std::i
         .collect();
     let textures: Vec<String> = (0..images.len()).map(|i| format!("{{\"source\":{i}}}")).collect();
     let mut json = format!(
-        "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"outcrop\"}},\"extensionsUsed\":[\"MSFT_lod\"],\"scene\":0,\"scenes\":[{{\"nodes\":[0]}}],\
+        "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"outcrop\"}},{}\"scene\":0,\"scenes\":[{{\"nodes\":[0]}}],\
          \"nodes\":[{}],\"meshes\":[{}],\"materials\":[{}],\"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]",
+        if levels.len() > 1 { "\"extensionsUsed\":[\"MSFT_lod\"]," } else { "" },
         nodes.join(","),
         meshes.join(","),
         materials.join(","),

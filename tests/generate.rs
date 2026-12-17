@@ -196,11 +196,40 @@ fn each_lighter_level_keeps_about_a_quarter_of_the_triangles_on_maps_that_face_o
         let (full, light) = (pair[0].mesh.triangles(), pair[1].mesh.triangles());
         assert!(light * 3 < full && light * 8 > full, "{full} triangles became {light}");
     }
+    let field = |p: Vec3| {
+        let h = 0.5 * VOXEL;
+        Vec3::new(
+            f.eval(p + Vec3::X * h, Stage::Weathering) - f.eval(p - Vec3::X * h, Stage::Weathering),
+            f.eval(p + Vec3::Y * h, Stage::Weathering) - f.eval(p - Vec3::Y * h, Stage::Weathering),
+            f.eval(p + Vec3::Z * h, Stage::Weathering) - f.eval(p - Vec3::Z * h, Stage::Weathering),
+        )
+        .normalize_or_zero()
+    };
     for l in &levels[1..] {
         let maps = l.maps.as_ref().unwrap();
-        assert!(l.uv.iter().flatten().all(|c| (0.0..=1.0).contains(c)));
-        let out = maps.normal.iter().filter(|n| n[2] > 180).count();
-        assert!(out * 4 > maps.normal.len() * 3, "{out} of {} texels face out of the surface", maps.normal.len());
+        assert!(maps.uv.iter().flatten().all(|c| (0.0..=1.0).contains(c)));
+        let inward = l
+            .mesh
+            .indices
+            .chunks(3)
+            .filter(|t| {
+                let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(l.mesh.vertices[t[k] as usize].pos));
+                (b - a).cross(c - a).dot(field((a + b + c) / 3.0)) < 0.0
+            })
+            .count();
+        assert!(inward * 20 < l.mesh.triangles(), "{inward} of {} faces point into the rock", l.mesh.triangles());
+        // At a vertex the map's normal, read in the vertex's tangent frame, is nearer the field's than the vertex's own.
+        let (mut baked, mut smooth) = (0.0, 0.0);
+        for (v, (uv, t)) in l.mesh.vertices.iter().zip(maps.uv.iter().zip(&maps.tangent)) {
+            let at = |c: f32| ((c * maps.size as f32) as usize).min(maps.size as usize - 1);
+            let m = Vec3::from(maps.normal[at(uv[1]) * maps.size as usize + at(uv[0])].map(|c| c as f32 / 127.5 - 1.0));
+            let n = Vec3::from(v.normal);
+            let tangent = (Vec3::new(t[0], t[1], t[2]) - n * n.dot(Vec3::new(t[0], t[1], t[2]))).normalize();
+            let g = field(Vec3::from(v.pos));
+            baked += (tangent * m.x + n.cross(tangent) * t[3] * m.y + n * m.z).normalize().dot(g);
+            smooth += n.dot(g);
+        }
+        assert!(baked > smooth, "the maps' normals agree with the field by {baked}, the vertices' by {smooth}");
     }
     let path = std::env::temp_dir().join(format!("outcrop-{}.glb", std::process::id()));
     let bytes = write_glb(&levels, "hoodoos", &path).unwrap();
