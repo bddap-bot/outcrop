@@ -659,6 +659,7 @@ impl Body for Columns {
             toe: 0.1,
             scatter: 1.3,
             cones: 0.6,
+            lobes: 0.6,
             block: None,
             side: 0.0,
         })

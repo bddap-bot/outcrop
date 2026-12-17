@@ -145,8 +145,11 @@ distance transform gives $\phi(q)$, the distance in plan to the rock's foot. The
 z_{\text{cone}} = H\,w(q) - m\,\phi, \qquad z_{\text{toe}} = H\,w(q) - m\,(\phi - \ell(q)), \qquad z = \mathrm{smax}_{0.25H}\big(z_{\text{cone}},\ \min(0.35\,z_{\text{toe}},\ z_{\text{toe}} + 0.4)\big)
 ```
 
-$w = 1 + 0.3\,N(0.18q) + c\,N(0.04q)$ makes the height wander around the foot and gather into cones; $\ell$ pushes the
-toe out in lobes. The slab's field is $(y - z + 0.04\,\mathrm{fbm}(2p))/k$, with $k$ the steepest the cone can get
+$w = 1 + 0.3\,N(0.18q) + c\,N(1.2q/h)$, with $h$ the formation's height, makes the height wander around the foot and
+gather into cones about a height apart ($c$ is 0.35 under
+cliffs, 0.3 in a swell and 0.6 under columns); $\ell$ pushes the toe out in lobes, under columns only. The grit grades into the plain's sand
+where $u - (0.8 + 2c)\,\tau\,\mathrm{fbm}(0.35p)$ runs from $1 - \tau$ to $1 + \tau/2$, $u = 1 - z/(H w)$ being how
+far down the slope's own height a point lies and $\tau$ 0.35, or 0.1 under columns. The slab's field is $(y - z + 0.04\,\mathrm{fbm}(2p))/k$, with $k$ the steepest the cone can get
 ($\sqrt{1 + (\sqrt2 m + \text{wander})^2}$, since the interpolated distance transform can steepen to $\sqrt2$).
 
 **Pieces.** Three or four sizes, each half the last. The coarsest cell is 2.6 joint spacings where the kind has joints
@@ -201,7 +204,7 @@ thresholds the shader draws per pixel; each is a habitat times a noise:
 \end{aligned}
 ```
 
-Veins are $\mathrm{round}(V\,U(2,6))$ warped planes, $V$ per kind (none on hoodoos, up to six on limestone and two on granite), each pinching out where a noise falls; the vertex stores the signed
+Veins are $\mathrm{round}(V\,U(2,6))$ warped planes, $V$ per kind (none on hoodoos, up to six on limestone and two on granite), each pinching out where a noise falls and swelling between 0.3 and 1.7 of its width along its run, its fill 35% to 75% of the way from the rock's colour to milky white by a slow noise; the vertex stores the signed
 distance in half-widths so the shader can draw a vein a centimetre wide with sharp walls. The thresholds and weights
 are all by eye, against photographs. [`materials.jpg`](materials.jpg) shows the layers added one at a time.
 

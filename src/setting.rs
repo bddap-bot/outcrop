@@ -66,6 +66,11 @@ pub fn setting(f: &Formation, rock: &Sampled, standing: f32) -> Mesh {
 const BANK_REACH: (f32, f32) = (1.0, 3.0);
 const BANK_DOWNWIND: f32 = 0.8;
 
+// Hummocks stand this share of the formation's height, within a least and a most, and thin out from this share of the
+// way from the bounds to where the viewer stands.
+const HUMMOCKS: (f32, f32, f32) = (0.03, 0.1, 0.25);
+const HUMMOCKS_TO: f32 = 0.4;
+
 // Exposed rock darkens as it weathers, so the hills and loose stones are darker than the formation's fresh colour.
 const WEATHERED: f32 = 0.85;
 
@@ -116,7 +121,13 @@ impl<'a> Land<'a> {
         let crest = ridged(q / (13.0 * t), 4, s ^ 7);
         let hills = t * (0.3 + 1.8 * smoothstep(0.0, 14.0 * t, past)) * (rolling * 0.8 + crest * crest * 1.2) * smoothstep(0.0, 3.0 * t, past);
         let ridges = 260.0 * ridged(q / 1800.0, 5, s ^ 13) * smoothstep(600.0, 3000.0, r);
-        let plain = swell + hills + self.banked(p);
+        // Hummocks of sand and grit between the rock and where a person stands, which hide stretches of its foot.
+        let thinning = self.bounds + HUMMOCKS_TO * (self.standing - self.bounds);
+        let hummocks = (HUMMOCKS.0 * t).clamp(HUMMOCKS.1, HUMMOCKS.2)
+            * (0.3 + fbm(q / 4.0, 3, s ^ 37)).max(0.0)
+            * smoothstep(0.0, 1.5, self.near.gap(x, z))
+            * (1.0 - smoothstep(thinning, self.standing, r));
+        let plain = swell + hills + hummocks + self.banked(p);
         let country = self.f.country_top(x, z).filter(|&c| c > 0.0 && c >= plain);
         (country.unwrap_or(plain) + ridges, country)
     }
@@ -438,7 +449,7 @@ mod tests {
                 let at = |r: f32| land.height(r * a.cos(), r * a.sin());
                 assert!(i < 64 || (floor(land.bounds * 0.99) && floor(standing)), "{kind:?}: the viewer stands on a valley side");
                 if floor(land.bounds * 0.99) {
-                    assert!(at(land.bounds * 0.99) < 0.36, "{kind:?}: {} m where the debris ends", at(land.bounds * 0.99));
+                    assert!(at(land.bounds * 0.99) < 0.36 + 1.3 * HUMMOCKS.2, "{kind:?}: {} m where the debris ends", at(land.bounds * 0.99));
                 }
                 if floor(standing) {
                     assert!(at(standing) < 0.36, "{kind:?}: {} m under the viewer", at(standing));
@@ -454,7 +465,10 @@ mod tests {
             for i in 0..=40 {
                 let r = land.bounds + i as f32 / 40.0 * (land.standing - land.bounds);
                 let (h, country) = land.ground(r * a.cos(), r * a.sin());
-                assert!(country.is_none() && h < 0.36, "columns seed {seed}: {h} m of valley side {r} m out where the viewer stands");
+                assert!(
+                    country.is_none() && h < 0.36 + 1.3 * HUMMOCKS.2,
+                    "columns seed {seed}: {h} m of valley side {r} m out where the viewer stands"
+                );
             }
         }
     }

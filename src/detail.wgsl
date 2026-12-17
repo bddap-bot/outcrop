@@ -106,10 +106,11 @@ fn coat(p: vec3<f32>, rock: vec3<f32>, c: vec4<f32>, fp: f32) -> Coat {
     let speck = vnoise(p * 90.0 + 11.0) - 0.5;
     var a = rock;
 
-    let quartz = mix(rock, linear(vec3<f32>(0.84, 0.82, 0.77)), 0.75) * (1.0 + 0.3 * keep(25.0, fp) * (vnoise(p * 25.0) - 0.5));
+    // A vein's fill is milky in places and stained with the rock around it in others.
+    let fill = mix(rock, linear(vec3<f32>(0.80, 0.79, 0.75)), 0.35 + 0.4 * vnoise(p * 3.0 + 5.0)) * (1.0 + 0.3 * keep(25.0, fp) * (vnoise(p * 25.0) - 0.5));
     // A vein's walls are stained darker where water ran along them.
     a *= 1.0 - 0.25 * (within(c.w * 0.6) - within(c.w));
-    a = mix(a, quartz, 0.8 * within(c.w));
+    a = mix(a, fill, 0.85 * within(c.w));
 
     let dust = smoothstep(-0.12, 0.2, c.x + lace);
     let sand = mix(rock, linear(vec3<f32>(0.80, 0.70, 0.54)), 0.85) * (1.0 + 0.25 * keep(90.0, fp) * speck);

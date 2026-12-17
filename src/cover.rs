@@ -218,7 +218,9 @@ impl Cover {
         let mut best = (f32::MAX, NO_VEIN);
         for v in &self.veins {
             let d = (p - v.origin).dot(v.normal) + 0.35 * fbm(p * 0.3, 2, v.seed);
-            let half = v.half * smoothstep(-0.25, 0.15, perlin(p * 0.35, v.seed ^ 3));
+            let gives_out = smoothstep(-0.25, 0.15, perlin(p * 0.35, v.seed ^ 3));
+            let swell = 0.3 + 1.4 * smoothstep(-0.3, 0.3, perlin(p * 1.6, v.seed ^ 5));
+            let half = v.half * gives_out * swell;
             if half < 1e-3 {
                 continue;
             }

@@ -45,8 +45,9 @@ impl Words for Lump {
 #[cfg(not(target_arch = "spirv"))]
 /// What a kind sheds: how high its talus banks against it, as a fraction of its height, how steeply in degrees, in what
 /// pieces, in how many sizes of them, each half the one before, how much of the fine stuff between them is the
-/// plain's soil rather than the rock's own grit, how far up the slope, as a share of its height, that fine stuff grades
-/// into the plain's sand, how far past the slope its pieces scatter, and how much it gathers into cones.
+/// plain's soil rather than the rock's own grit, how far up the slope, as a share of its run, that fine stuff grades
+/// into the plain's sand, how far past the slope its pieces scatter, how much it gathers into cones, and how far its
+/// toe runs out in lobes.
 #[derive(Clone, Copy)]
 pub struct Debris {
     pub height: (f32, f32),
@@ -56,9 +57,11 @@ pub struct Debris {
     pub soil: f32,
     pub toe: f32,
     pub scatter: f32,
-    /// How far the slope's height rises and falls over long runs of the foot, as a share of it: cones of rubble under
-    /// the chutes that feed them.
+    /// How far the slope's height rises and falls along the foot, as a share of it, in cones of rubble about a
+    /// formation's height apart.
     pub cones: f32,
+    /// How far its toe runs out over the plain in lobes, or pulls back into coves, as a share of `LOBE` slope heights.
+    pub lobes: f32,
     /// The spacing of the joints the rock breaks along, in metres, which sets how big its pieces are; without one they
     /// scale with the formation's height.
     pub block: Option<f32>,
@@ -77,7 +80,8 @@ pub const TALUS: Debris = Debris {
     soil: 0.15,
     toe: TOE,
     scatter: 1.0,
-    cones: 0.0,
+    cones: 0.35,
+    lobes: 0.0,
     block: None,
     side: 0.35,
 };
@@ -92,7 +96,8 @@ pub const SWELL: Debris = Debris {
     soil: 0.55,
     toe: TOE,
     scatter: 1.6,
-    cones: 0.0,
+    cones: 0.3,
+    lobes: 0.0,
     block: None,
     side: 0.4,
 };
@@ -136,9 +141,10 @@ const WANDER: f32 = 0.3;
 // Where the toe's gentle fall has risen this far above the cone's own line, below the plain, it turns down with the cone.
 const TOE_DEPTH: f32 = 0.4;
 const WANDER_FREQ: f32 = 0.18;
-const CONE_FREQ: f32 = 0.04;
+// Cones stand about this many to each of the formation's heights along its foot.
+const CONES_PER_HEIGHT: f32 = 1.2;
 const TOE: f32 = 0.35;
-const TONGUE_FREQ: f32 = 0.35;
+const SPILL_FREQ: f32 = 0.35;
 // The toe's lobes reach this many times the slope's height out, or back, about this often.
 const LOBE: f32 = 4.5;
 const LOBE_FREQ: f32 = 0.035;
@@ -277,6 +283,7 @@ words! {
         sizes: usize,
         toe: f32,
         cones: f32,
+        lobes: f32,
         height: f32,
         slope: f32,
         /// How far out the pieces lie, past the foot.
@@ -349,7 +356,7 @@ impl Talus {
             _ => (tallest * COARSEST.0).clamp(COARSEST.1, COARSEST.2),
         };
         let spread = (height / slope).max(tallest * 0.6) * debris.scatter;
-        let outer = reach + spread * 1.3 + height * debris.cones * (1.0 / slope + LOBE) + coarsest + 1.0;
+        let outer = reach + spread * 1.3 + height * (debris.cones / slope + debris.lobes * LOBE) + coarsest + 1.0;
         let n = (2.0 * outer / CELL).ceil() as usize + 1;
         let origin = Vec2::splat(-outer);
         let node = |i: usize, j: usize| origin + Vec2::new(i as f32, j as f32) * CELL;
@@ -392,7 +399,8 @@ impl Talus {
         let mean = colors.iter().sum::<Vec3>() / colors.len() as f32;
         let fines = mean.lerp(GROUND, debris.soil) * 0.9;
         // The footprint's distance is exact at its nodes and interpolated between them, which can steepen it to √2.
-        let wander = height * (WANDER * WANDER_FREQ + debris.cones * (CONE_FREQ + slope * LOBE * LOBE_FREQ)) * PERLIN_SLOPE;
+        let wander =
+            height * (WANDER * WANDER_FREQ + (debris.cones * CONES_PER_HEIGHT / tallest + debris.lobes * slope * LOBE * LOBE_FREQ)) * PERLIN_SLOPE;
         let steepest = (1.0 + (slope * core::f32::consts::SQRT_2 + wander).powi(2)).sqrt() + LUMPS * LUMP_FREQ * PERLIN_SLOPE;
         let shelf = (!matches!(debris.lump, Lump::Prism(_))).then(|| Shelf::new(reach, tallest, &rock));
         let side_way = Vec2::from_angle(r.angle());
@@ -408,6 +416,7 @@ impl Talus {
             sizes: debris.sizes,
             toe: debris.toe,
             cones: debris.cones,
+            lobes: debris.lobes,
             height,
             slope,
             spread,
@@ -451,19 +460,25 @@ impl Talus {
     // Where the steep cone meets the plain it eases out into a gentler toe, as fans of fine debris do. Under the plain
     // the toe turns down as steeply as the cone, so the slope ends within the bounds.
     fn surface(&self, w: &[u32], q: Vec2) -> f32 {
-        let wander = 1.0
-            + WANDER * perlin(Vec3::new(q.x, 0.0, q.y) * WANDER_FREQ, self.nseed ^ 0x7a1)
-            + self.cones * perlin(Vec3::new(q.x, 0.5, q.y) * CONE_FREQ, self.nseed ^ 0x7a9);
-        let foot = self.footprint.at(w, q);
+        let (wander, foot, out) = self.footing(w, q);
         let cone = self.height * wander - self.slope * foot;
-        let toe = self.height * wander - self.slope * (foot - self.lobe(q));
+        let toe = self.height * wander - self.slope * out;
         smax(cone, (0.35 * toe).min(toe + TOE_DEPTH), 0.25 * self.height)
     }
 
-    /// How far the toe pushes out past the cone, or pulls back into a cove: where the slope gathers into cones, it
-    /// runs out over the plain in lobes.
+    /// At `q`: the slope's height as a share of its mean, how far out from the rock's foot it lies, and how far out
+    /// past where the toe's lobes would put the foot.
+    fn footing(&self, w: &[u32], q: Vec2) -> (f32, f32, f32) {
+        let wander = 1.0
+            + WANDER * perlin(Vec3::new(q.x, 0.0, q.y) * WANDER_FREQ, self.nseed ^ 0x7a1)
+            + self.cones * perlin(Vec3::new(q.x, 0.5, q.y) * CONES_PER_HEIGHT / self.tallest, self.nseed ^ 0x7a9);
+        let foot = self.footprint.at(w, q);
+        (wander, foot, foot - self.lobe(q))
+    }
+
+    /// How far the toe pushes out past the cone, or pulls back into a cove.
     fn lobe(&self, q: Vec2) -> f32 {
-        self.cones * LOBE * self.height * perlin(Vec3::new(q.x, 1.5, q.y) * LOBE_FREQ, self.nseed ^ 0x7b3)
+        self.lobes * LOBE * self.height * perlin(Vec3::new(q.x, 1.5, q.y) * LOBE_FREQ, self.nseed ^ 0x7b3)
     }
 
     // The toe runs on under the plain; past where the pieces end it is walled off, under the plain and inside the bounds.
@@ -476,7 +491,7 @@ impl Talus {
     // How far past the foot the slope may reach: past the last pieces, where the cone, even where it gathers highest, has
     // sunk under the plain.
     fn edge(&self) -> f32 {
-        self.spread * 1.3 + self.height * self.cones * (1.0 / self.slope + LOBE) + self.coarsest + 0.5
+        self.spread * 1.3 + self.height * (self.cones / self.slope + self.lobes * LOBE) + self.coarsest + 0.5
     }
 
     // The piece of size `s` in cell `cell`, if one lies there: more of them near the foot for the big sizes, and the
@@ -580,7 +595,7 @@ impl Talus {
         let bound = (size * (1.5 - STRAY - REACH) - PIECE_NOISE) / PIECE_STEEPEST;
         // No piece rises above the highest of its size, nor lies further out than where the sizes thin to nothing.
         let above = p.y - self.laid[s].top - PIECE_NOISE;
-        let beyond = (self.footprint.at(w, Vec2::new(p.x, p.z)) - self.run(size) * FURTHEST - self.height * self.cones * LOBE - size) / 1.5;
+        let beyond = (self.footprint.at(w, Vec2::new(p.x, p.z)) - self.run(size) * FURTHEST - self.height * self.lobes * LOBE - size) / 1.5;
         let floor = above.max(beyond) / PIECE_STEEPEST;
         let own = [(p.x / size).floor() as i32, (p.z / size).floor() as i32];
         let mut best = (bound, self.laid[s].get(w, [own[0], own[1]]));
@@ -628,10 +643,13 @@ impl Talus {
             // Out in the open a piece takes on the cliff's dark rind, not the colour of the rock under it.
             return Some(Fallen::Piece(piece.color * (0.72 + 0.12 * perlin(p * 2.0, self.nseed ^ 9))));
         }
-        // Fines wash down and out onto the plain, and grade into its sand at the toe.
-        // Where it gathers into cones, they spill tongues of grit out over the sand.
-        let tongues = self.cones * 2.0 * self.toe * self.height * fbm(p * TONGUE_FREQ, 2, self.nseed ^ 0x7b1);
-        let fines = self.fines.lerp(ground_at(p), smoothstep(self.toe * self.height, 0.0, p.y - tongues));
+        // Fines wash down and out onto the plain, and grade into its sand over the lowest part of the slope, measured
+        // against the slope's own height there, so the grit gives out higher on the cones and lower between them rather
+        // than at one height. Spills of it run out over the sand, longest where the slope gathers into cones.
+        let q = Vec2::new(p.x, p.z);
+        let below = 1.0 - self.surface(w, q) / (self.height * self.footing(w, q).0).max(1e-3);
+        let spills = (0.8 + 2.0 * self.cones) * self.toe * fbm(p * SPILL_FREQ, 2, self.nseed ^ 0x7b1);
+        let fines = self.fines.lerp(ground_at(p), smoothstep(1.0 - self.toe, 1.0 + 0.5 * self.toe, below - spills));
         (slab < d).then(|| Fallen::Fines(fines * (0.9 + 0.1 * perlin(p * 3.0, self.nseed ^ 13))))
     }
 }

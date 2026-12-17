@@ -183,10 +183,13 @@ butte, whose own soft beds are its slope, 22% to 32%, banked over the foot of th
 arch stand in their own bedrock, so they rise from a low swell of weathered ground instead: 9% to 16% of their
 height, at 12° to 18°, with what broke off them strewn past it. The slope falls away from the rock by how far each point of the ground lies from the rock's
 outline, the outline being where the rock stands at any height the slope reaches. Its height rises and falls by up to
-30% around the foot, and where it meets the plain its fall flattens to a third as steep.
+30% around the foot and gathers into cones of rubble about one of the rock's heights apart along the
+foot, so its toe rises and falls instead of meeting the plain on a level line; where it meets the plain its fall
+flattens to a third as steep.
 
-The slope is fine debris of the cliff's colours that grades into the plain's sand over its lowest third (under
-columns, whose grit is dark basalt, over its lowest tenth),
+The slope is fine debris of the cliff's colours that grades into the plain's sand over the lowest third of its own
+height there (under columns, whose grit is dark basalt, over the lowest tenth), further out in spills of grit, so it
+gives out higher on the cones and lower between them rather than at one height,
 studded with fallen pieces in three or four sizes, each half the one before. The biggest are about as big as the
 rock's own joint blocks where it has joints (a butte's or cuesta's spacing, a tor's blocks, a dome's slabs) and lie
 against the foot; further out there are fewer pieces and only the smaller ones. Their numbers are seeded to gather in
@@ -213,7 +216,8 @@ by Christian David, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.
 Every render stands the formation in a landscape (`src/setting.rs`, `outcrop::setting`). The floor is sand. Against
 the rock's foot it is drifted, deepest at the rock and thinning outward, furthest downwind, so the rock and its talus
 go into the ground on a line that wanders up and down the debris rather than stopping on a level one. Past the drifts
-the sand is cut by the wind into low ridges a few metres apart, over low swells. Past where the viewer stands it rises
+the sand is cut by the wind into low ridges a few metres apart, over low swells; between the rock and where the
+viewer stands, hummocks a few tenths of a metre high hide stretches of the foot. Past where the viewer stands it rises
 into hills of the formation's own country rock: soil holds on gentle ground, and slopes and high ground take the
 rock's colour, banded where the rock is bedded. Kilometres out, ridges close the view. Loose stones of the same rock,
 of many sizes, lie about the floor, thickest near the foot and on the same side as the talus's pieces, shifted along
@@ -356,7 +360,8 @@ or streaks and less moss.
   however the face curves, so on a dome it follows the fall line instead of crossing it as dashes; in the pictures
   the dome's streaks are still faint, short and broken.
 - Veins of quartz or calcite are warped sheets through the rock that pinch out, so a vein runs on from one face of
-  the rock to the next. Fallen blocks carry none.
+  the rock to the next, swelling and thinning along its run, its fill milky in places and stained with the rock in
+  others. Fallen blocks carry none.
 
 How much of each a formation carries depends on its kind: sandstone in a desert carries sand and varnish, granite
 carries lichen, moss and veins, limestone moss and dark water streaks. A tor is granite, so it shows no beds. Streaks are in the vertex colour. The other
@@ -440,8 +445,7 @@ work between the steps. The first butte run in each log spent 44 and 94 s in
 setup, which the medians leave out. The mesher now starts from the nodes beside the surface: the edges the surface crosses,
 the cells that hold a vertex, and the checks for rock too thin for the grid; rock that rests on nothing is found over runs
 of rock along the grid's rows instead of node by node; the field step fills the grid and lists the nodes to sample row by
-row. The mesh is unchanged: the same to the bit with the field on the CPU for every kind but columns, which was not
-checked that way, and every kind has the same triangles in both logs.
+row. Every kind has the same triangles in both logs.
 
 A formation takes 2.4 to 7.6 s at the default cell, and columns 19.7 s at 10 cm: none under a second. What bounds it
 now:
