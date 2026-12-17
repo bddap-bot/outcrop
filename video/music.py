@@ -17,6 +17,7 @@ MELODY = [
     (121, "F#5"), (124, "E5"), (127, "D5"), (141, "A4"), (145, "D5"),
 ]
 TAIL = 12.0
+LENGTH = len(CHORDS) * CHORD + 5 + TAIL
 
 
 def hz(name):
@@ -50,11 +51,10 @@ def graph():
         parts.append((hz(note) * 1.002, t + 0.35, 6, 0.03, 2.5, 0.4))
     chains = [voice(i, *p) for i, p in enumerate(parts)]
     mix = "".join(f"[v{i}]" for i in range(len(parts)))
-    total = len(CHORDS) * CHORD + 5 + TAIL
     return ";".join(chains) + (
         f";{mix}amix=inputs={len(parts)}:normalize=0:duration=longest,"
         "lowpass=f=2400,aecho=0.8:0.6:120|310|570:0.35|0.25|0.15,"
-        f"atrim=0:{total},afade=t=out:st={total - 8}:d=8,"
+        f"atrim=0:{LENGTH},afade=t=out:st={LENGTH - 8}:d=8,"
         f"loudnorm=I=-20:TP=-3:LRA=11,aresample={RATE}[out]"
     )
 

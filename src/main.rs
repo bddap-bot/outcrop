@@ -3,6 +3,8 @@ use outcrop::{
     levels, setting, write_glb, write_obj, Formation, Gpu, Kind, Layer, Layers, Level, Maps, Mesh, Sampled, Sampler, Stage, Vertex, EXTENT, FRONT,
     GROUND_COLOR,
 };
+use rayon::prelude::*;
+use std::io::Write;
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 
@@ -449,7 +451,8 @@ impl Renderer {
         self.queue.submit([enc.finish()]);
     }
 
-    fn save_png(&self, path: &str, ss: u32) {
+    /// The frame as RGB rows, each pixel the mean of its `ss`×`ss` samples in linear light.
+    fn pixels(&self, ss: u32) -> Vec<u8> {
         let row = (self.w * 4).div_ceil(256) * 256;
         let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -473,25 +476,32 @@ impl Renderer {
         let data = slice.get_mapped_range();
         let (ow, oh) = (self.w / ss, self.h / ss);
         let linear: Vec<f32> = (0..256).map(|v| (v as f32 / 255.0).powf(2.2)).collect();
-        let mut px = Vec::with_capacity((ow * oh * 4) as usize);
-        for y in 0..oh {
-            for x in 0..ow {
+        let mut px = vec![0u8; (ow * oh * 3) as usize];
+        px.par_chunks_mut((ow * 3) as usize).enumerate().for_each(|(y, out)| {
+            for x in 0..ow as usize {
                 let mut sum = [0.0f32; 3];
-                for sy in 0..ss {
-                    for sx in 0..ss {
-                        let at = ((y * ss + sy) * row + (x * ss + sx) * 4) as usize;
+                for sy in 0..ss as usize {
+                    for sx in 0..ss as usize {
+                        let at = (y * ss as usize + sy) * row as usize + (x * ss as usize + sx) * 4;
                         for (c, s) in sum.iter_mut().enumerate() {
                             *s += linear[data[at + c] as usize];
                         }
                     }
                 }
-                px.extend(sum.map(|s| ((s / (ss * ss) as f32).powf(1.0 / 2.2) * 255.0).round() as u8));
-                px.push(255);
+                for (c, s) in sum.iter().enumerate() {
+                    out[x * 3 + c] = ((s / (ss * ss) as f32).powf(1.0 / 2.2) * 255.0).round() as u8;
+                }
             }
-        }
+        });
+        px
+    }
+
+    fn save_png(&self, path: &str, ss: u32) {
+        let (ow, oh) = (self.w / ss, self.h / ss);
+        let px = self.pixels(ss);
         let file = std::fs::File::create(path).unwrap();
         let mut e = png::Encoder::new(std::io::BufWriter::new(file), ow, oh);
-        e.set_color(png::ColorType::Rgba);
+        e.set_color(png::ColorType::Rgb);
         e.set_depth(png::BitDepth::Eight);
         e.write_header().unwrap().write_image_data(&px).unwrap();
     }
@@ -524,6 +534,7 @@ fn mips(size: u32, texels: &[[f32; 4]], unit: bool) -> Vec<Vec<u8>> {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Shot {
     zoom: f32,
     /// Metres off the formation's axis, in place of the standing distance.
@@ -552,9 +563,9 @@ fn center(f: &Formation) -> Vec3 {
     Vec3::new((lo.x + hi.x) * 0.5, f.top() * 0.45, (lo.z + hi.z) * 0.5)
 }
 
-fn eye_at(f: &Formation, az: f32, out: f32) -> Vec3 {
+fn eye_at(f: &Formation, az: f32, out: f32, height: f32) -> Vec3 {
     let c = center(f);
-    Vec3::new(c.x + az.cos() * out, EYE_HEIGHT, c.z + az.sin() * out)
+    Vec3::new(c.x + az.cos() * out, height, c.z + az.sin() * out)
 }
 
 fn view_proj(eye: Vec3, look: Vec3, fov: f32, aspect: f32) -> Mat4 {
@@ -563,7 +574,7 @@ fn view_proj(eye: Vec3, look: Vec3, fov: f32, aspect: f32) -> Mat4 {
 
 /// How far out from the formation's axis a person stands to see it from each of `azimuths` (radians): 1.2
 /// formation heights past the near side of the rock a picture frames (`Formation::shown`), or further back where that
-/// rock would leave the frame. One distance for them all, so a turntable keeps its radius.
+/// rock would leave the frame. One distance for them all, so a move keeps its radius.
 fn standoff(f: &Formation, mesh: &Mesh, shot: &Shot, azimuths: impl Iterator<Item = f32>, aspect: f32) -> f32 {
     if let Some(from) = shot.from {
         return from;
@@ -576,7 +587,7 @@ fn standoff(f: &Formation, mesh: &Mesh, shot: &Shot, azimuths: impl Iterator<Ite
             let dir = Vec3::new(az.cos(), 0.0, az.sin());
             let near = points.iter().map(|p| (*p - look).dot(dir)).fold(0.0, f32::max);
             let fits = |out: f32| {
-                let vp = view_proj(eye_at(f, az, out), look, shot.fov, aspect);
+                let vp = view_proj(eye_at(f, az, out, EYE_HEIGHT), look, shot.fov, aspect);
                 points.iter().all(|p| {
                     let c = vp * p.extend(1.0);
                     c.w > 0.0 && c.x.abs() < 0.9 * c.w && c.y.abs() < 0.9 * c.w
@@ -595,7 +606,7 @@ fn uniforms(f: &Formation, shot: &Shot, out: f32, az_deg: f32, w: u32, h: u32) -
     let center = center(f);
     let radius = ((hi - lo) * 0.5).length();
     let az = az_deg.to_radians();
-    let eye = shot.eye.unwrap_or_else(|| eye_at(f, az, out));
+    let eye = shot.eye.unwrap_or_else(|| eye_at(f, az, out, EYE_HEIGHT));
     let view_proj = view_proj(eye, shot.look.unwrap_or(center), shot.fov, w as f32 / h as f32);
     let (sa, se) = (az + shot.sun_az.to_radians(), shot.sun_el.to_radians());
     let sun = Vec3::new(sa.cos() * se.cos(), se.sin(), sa.sin() * se.cos());
@@ -717,11 +728,12 @@ fn with_renderer<T>(w: u32, h: u32, work: impl FnOnce() -> T) -> (Renderer, T) {
 
 fn usage() -> String {
     format!(
-        "usage: outcrop <gen|render|turntable> [--seed N] [--kind {}]
+        "usage: outcrop <gen|render|fly> [--seed N] [--kind {}]
   [--voxel metres] [--stage 1-4 [--terms n]] [--obj path] [--lods n --glb path] [--lod k --map px]
   [--w px --h px --ss n] [--az deg --zoom x --from metres] [--eye x,y,z --look x,y,z] [--sun-az deg --sun-el deg]
   [--fov deg --haze per-metre --cloud 0-1]
-  [--cpu] [--detail 0|1] [--layers all|none|dust,lichen,moss,streaks,veins] [--out png] [--dir d --frames n]",
+  [--cpu] [--detail 0|1] [--layers all|none|dust,lichen,moss,streaks,veins] [--out png]
+  fly: --out raw-rgb-path [--frames n (120)] [--to-az deg (a full turn) --to-zoom x --eye-height m --to-eye-height m]",
         Kind::ALL.map(Kind::name).join("|")
     )
 }
@@ -779,19 +791,32 @@ fn main() {
             r.save_png(&out, ss);
             println!("adapter {} wrote {out}; eye at {:.2},{:.2},{:.2}", r.adapter_name, u.cam[0], u.cam[1], u.cam[2]);
         }
-        "turntable" => {
-            let dir: String = arg(&args, "--dir", "turntable".to_string());
+        "fly" => {
+            assert!(shot.eye.is_none(), "fly moves the eye itself; --look aims it");
+            assert!(shot.from.is_none() || !args.iter().any(|a| a == "--to-zoom"), "--from fixes the distance --to-zoom would move");
             let frames: u32 = arg(&args, "--frames", 120);
-            std::fs::create_dir_all(&dir).unwrap();
+            let to_az: f32 = arg(&args, "--to-az", az + 360.0);
+            let to = Shot { zoom: arg(&args, "--to-zoom", shot.zoom), ..shot };
+            let height: f32 = arg(&args, "--eye-height", EYE_HEIGHT);
+            let to_height: f32 = arg(&args, "--to-eye-height", height);
+            let path: String = arg(&args, "--out", String::new());
+            assert!(!path.is_empty(), "fly writes raw RGB frames to --out");
             let (r, (f, levels, sampled)) = with_renderer(w, h, || build(&args, lod + 1));
             let l = &levels[lod as usize];
-            let at = |i: u32| az + 360.0 * i as f32 / frames as f32;
-            let out = standoff(&f, &l.mesh, &shot, (0..frames).map(|i| at(i).to_radians()), aspect);
-            let [rock, g] = scene(&r, &f, l, &sampled, out);
+            // Frame i is at i / frames of the way, so a full turn loops without repeating its first frame.
+            let t = |i: u32| i as f32 / frames as f32;
+            let arc = || (0..=frames).map(|i| (az + (to_az - az) * t(i)).to_radians());
+            let (start, end) = (standoff(&f, &l.mesh, &shot, arc(), aspect), standoff(&f, &l.mesh, &to, arc(), aspect));
+            let [rock, g] = scene(&r, &f, l, &sampled, start.max(end));
+            let mut file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
             for i in 0..frames {
-                r.frame(&[&rock, &g], &uniforms(&f, &shot, out, at(i), w, h));
-                r.save_png(&format!("{dir}/{i:04}.png"), ss);
+                let out = start + (end - start) * t(i);
+                let eye = eye_at(&f, (az + (to_az - az) * t(i)).to_radians(), out, height + (to_height - height) * t(i));
+                // The sun keeps its place in the sky while the camera moves under it.
+                r.frame(&[&rock, &g], &uniforms(&f, &Shot { eye: Some(eye), ..shot }, out, az, w, h));
+                file.write_all(&r.pixels(ss)).unwrap();
             }
+            file.flush().unwrap();
         }
         _ => eprintln!("{}", usage()),
     }

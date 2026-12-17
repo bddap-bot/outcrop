@@ -1,6 +1,6 @@
 # How much is a hole worth?
 
-[Watch the narrated first half](../docs/explainer-part1.mp4) · [Read the script and shot list](script.md)
+[Watch the narrated first half](../docs/explainer-part1.mp4) · [Watch the second half](../docs/explainer-part2.mp4) · [Read the script and shot list](script.md)
 
 ## Render
 
@@ -24,9 +24,21 @@ Build dependencies and credits
 
 The diagrams use the smooth minimum from `src/shape.rs` and a simplified section through a block's corner. Every rock is rendered by the cut itself; only the push into the arch comes from `docs/stills/` and the detail comparison from `docs/detail.jpg`, which `docs/render.sh` regenerates after a change to the generator.
 
+## Second half
+
+`video/part2.py` cuts the second half: nine slow camera moves over complete formations, a new one every 20 seconds (two chords of the music below), each dissolving into the next over 2 seconds. The viewer's `fly` command renders a move as raw RGB frames piped to FFmpeg, with no image files: the camera turns about the formation's axis from `--az` to `--to-az`, its distance from the rock goes from `--zoom` to `--to-zoom` times the default shot's, and the eye rises from `--eye-height` to `--to-eye-height` metres. The sun stays where it was in the move's first view.
+
+```sh
+cargo build --release
+python3 video/part2.py cut2
+cp cut2/explainer-part2.mp4 docs/
+```
+
+The script makes the music with `music.py` and keeps each move's clip in the output directory, named for its settings, so a run after an edit to the moves renders only those that changed; after a change to the viewer, delete the clips. The result is `cut2/explainer-part2.mp4` at 3840 × 2160 and 30 frames per second, its video held to 4 Mb/s so the file stays under the 100 MB the repository's host accepts. `DRAFT=1` renders at 960 × 540 and writes `draft.mp4` and a contact sheet of each move's first, middle and last frame.
+
 ## Music
 
-`video/music.py` makes the track for the second half, which is not cut yet: detuned sine pads in D, a new chord every ten seconds, each fading into the next, with a sparse high line over them, softened by a low-pass at 2.4 kHz and a soft echo. It runs 2 minutes 57 seconds, at −20 LUFS with peaks near −9 dBFS. It is under the [project licence](../LICENSE); it uses no samples or recordings, only FFmpeg's sine source.
+`video/music.py` makes the track for the second half: detuned sine pads in D, a new chord every ten seconds, each fading into the next, with a sparse high line over them, softened by a low-pass at 2.4 kHz and a soft echo. It runs 2 minutes 57 seconds, at −20 LUFS with peaks near −9 dBFS. It is under the [project licence](../LICENSE); it uses no samples or recordings, only FFmpeg's sine source.
 
 ```sh
 python3 video/music.py music.flac

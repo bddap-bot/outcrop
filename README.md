@@ -374,7 +374,7 @@ bottom:
 
 ## Run it
 
-Needs Rust nightly with rust-gpu's backend, which `nix-shell` provides. `render` and `turntable` draw with
+Needs Rust nightly with rust-gpu's backend, which `nix-shell` provides. `render` and `fly` draw with
 Vulkan and need a driver for it. `gen` only generates and reports timings. Where there is a GPU the field is sampled
 on it; `--cpu` samples it on the CPU instead.
 
