@@ -9,9 +9,8 @@ use wgpu::util::DeviceExt;
 pub struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    module: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
-    cache: Option<(wgpu::PipelineCache, std::path::PathBuf)>,
+    cache: Option<(std::path::PathBuf, String)>,
     pipelines: Mutex<HashMap<&'static str, wgpu::ComputePipeline>>,
     pub adapter_name: String,
 }
@@ -37,6 +36,9 @@ impl Points<'_> {
     }
 }
 
+/// Each entry point's SPIR-V, from `build.rs`, which builds a module per entry point.
+const MODULES: &[(&str, &[u8])] = &include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+
 // Points evaluated per dispatch: their input and output fit the smallest storage binding every adapter allows.
 const CHUNK: usize = 1 << 22;
 
@@ -59,8 +61,6 @@ impl Gpu {
             ..Default::default()
         }))
         .ok()?;
-        // SAFETY: the module is rust-gpu's output for this crate, validated by spirv-val when it was built.
-        let module = unsafe { device.create_shader_module_passthrough(wgpu::include_spirv_raw!(env!("outcrop.spv"))) };
         let buffer = |binding: u32, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
@@ -78,24 +78,15 @@ impl Gpu {
             push_constant_ranges: &[],
         });
         // The driver takes most of a minute to compile the jointed kinds' field, so what it compiled is kept between runs,
-        // under a name that changes with the driver and the shader.
+        // under a name that changes with the driver and the entry point's module.
         let cache = wgpu::util::pipeline_cache_key(&adapter.get_info()).filter(|_| !cached.is_empty()).and_then(|key| {
-            let spirv: &[u8] = include_bytes!(env!("outcrop.spv"));
-            let shader = spirv.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
             let dir = std::env::var_os("XDG_CACHE_HOME")
                 .map(std::path::PathBuf::from)
                 .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".cache")))?
                 .join("outcrop");
-            let path = dir.join(format!("{key}-{shader:016x}"));
-            let data = std::fs::read(&path).ok();
-            // SAFETY: the data is what this cache wrote for this driver; with `fallback` the driver checks it and starts
-            // empty when it does not match.
-            let cache = unsafe {
-                device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor { label: Some("field"), data: data.as_deref(), fallback: true })
-            };
-            Some((cache, path))
+            Some((dir, key))
         });
-        Some(Gpu { device, queue, module, layout, cache, pipelines: Mutex::default(), adapter_name: adapter.get_info().name })
+        Some(Gpu { device, queue, layout, cache, pipelines: Mutex::default(), adapter_name: adapter.get_info().name })
     }
 
     fn pipeline(&self, name: &'static str) -> wgpu::ComputePipeline {
@@ -104,15 +95,35 @@ impl Gpu {
             .unwrap()
             .entry(name)
             .or_insert_with(|| {
+                let spirv = MODULES.iter().find(|m| m.0 == name).unwrap_or_else(|| panic!("no module holds the entry point {name}")).1;
+                let source = wgpu::util::make_spirv_raw(spirv);
+                // SAFETY: the module is rust-gpu's output for this crate, validated by spirv-val when it was built.
+                let module = unsafe {
+                    self.device.create_shader_module_passthrough(wgpu::ShaderModuleDescriptorPassthrough::SpirV(wgpu::ShaderModuleDescriptorSpirV {
+                        label: Some(name),
+                        source,
+                    }))
+                };
+                let cache = self.cache.as_ref().map(|(dir, key)| {
+                    let shader = spirv.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+                    let path = dir.join(format!("{key}-{shader:016x}"));
+                    let data = std::fs::read(&path).ok();
+                    // SAFETY: the data is what this cache wrote for this driver; with `fallback` the driver checks it and
+                    // starts empty when it does not match.
+                    let cache = unsafe {
+                        self.device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor { label: Some(name), data: data.as_deref(), fallback: true })
+                    };
+                    (cache, path)
+                });
                 let pipeline = self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(name),
                     layout: Some(&self.layout),
-                    module: &self.module,
+                    module: &module,
                     entry_point: Some(name),
                     compilation_options: Default::default(),
-                    cache: self.cache.as_ref().map(|c| &c.0),
+                    cache: cache.as_ref().map(|c| &c.0),
                 });
-                if let Some((data, path)) = self.cache.as_ref().and_then(|(c, path)| Some((c.get_data()?, path))) {
+                if let Some((data, path)) = cache.as_ref().and_then(|(c, path)| Some((c.get_data()?, path))) {
                     // Written aside and renamed into place, so a run reading it never sees half of another's.
                     let aside = path.with_extension(format!("{}", std::process::id()));
                     let written = path

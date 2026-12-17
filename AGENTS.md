@@ -24,19 +24,24 @@ other tests need none.
 ## Layout
 
 - `build.rs`: compiles the library again with rust-gpu, for the GPU, where only the field is built (everything else is
-  `#[cfg(not(target_arch = "spirv"))]`). Code the field reaches compiles for both, so it keeps to what rust-gpu takes:
+  `#[cfg(not(target_arch = "spirv"))]`), once per entry point (each `entry-<name>` feature in `Cargo.toml`), in parallel.
+  Every function the field reaches is inlined into each place it is called from, so a function called from two places
+  is compiled twice, with all it calls, and the build and the driver's compile grow with it. A large one (a kind's
+  `carve`, called once from `Field::eval`; a fold's visitor) is called from one place, with what differs between the
+  calls passed in as a value or a loop index. Code the field reaches compiles for both, so it keeps to what rust-gpu takes:
   index loops (`for i in a..b`, `while`), no iterators or array `map`; no `Option` or enum carrying a large struct (use
   `Maybe`); no `Ordering` (`cmp`, `total_cmp`, derived `PartialOrd`); no dynamic index into a glam vector (go through
   `to_array`); no `dyn`, recursion, allocation or `std`; float methods through `spirv_std::num_traits::Float` on the GPU.
   Keep floating-point operations in their order, so a seed's mesh on the CPU does not change. The GPU build reads past
   no bounds check (a panic there would inline every function into the entry point), so an index that would panic on the
   CPU is undefined on the GPU: `tests/gpu.rs` is what catches it. A new kind needs its arm in `Formation::of_kind` and,
-  naming the same type, its `entry!` line and `entry` arm in `src/shader.rs`.
+  naming the same type, its `entry!` line and `entry` arm in `src/shader.rs` and its `entry-<name>` feature.
 - `src/words.rs`: `Words`, a value as 32-bit words read the same way on both sides, the `words!` macro that declares a
   struct with its layout, `List` (a run of values in a formation's words), `Maybe`, and the CPU's `Heap` that
   constructors lay lists out in. A kind's data the field reads is `words!` structs and `List`s, never `Vec`.
 - `src/shader.rs`: one GPU entry point per kind (`entry!`), and the `Job` a pass runs. `src/gpu.rs`: `Gpu`, which runs
-  them through wgpu, passing the SPIR-V to the driver as it is, and keeps what the driver compiled between runs.
+  them through wgpu, passing each entry point's SPIR-V to the driver as it is, and keeps what the driver compiled
+  between runs.
 - `src/lib.rs`: `Formation`, `Kind`, `Stage`, the `Carve` trait (a kind's field, on both sides) and the `Body` trait (the
   rest of a kind, on the CPU) every kind implements. A formation owns what every kind shares: its talus, its bounds, its proportion (how far its height is scaled), burial in the ground.
 - `src/kinds/`: one file per way of forming rock. A new kind is a new file with its `mod` line, a `Kind` variant (in `Kind::ALL` too, which the compiler does not check) and a section in the README; a bedded kind answers `Body::strata`, which is `None` unless it does.

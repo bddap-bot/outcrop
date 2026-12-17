@@ -458,8 +458,18 @@ surface may cross, was tried and not kept (`docs/band.log`, two runs of each of 
 to 0.6 s and tor and hoodoos 0.1 to 0.16 s in the same two steps. A net gain of about 1% over those four kinds did not
 pay for a second lattice in the mesher's hottest code.
 
-The first run after a build waits while the driver compiles the field. What it compiled is kept in `~/.cache/outcrop/`,
-and later runs start at once.
+The first run after a build waits while the driver compiles the field. What it compiled is kept in `~/.cache/outcrop/`
+for each entry point, so later runs, and every kind a change leaves as it was, start at once.
+
+A one-line change to the field rebuilds in under a minute. `build.rs` compiles the field for the GPU once per entry
+point, side by side, each module holding one entry point, which calls its kind's field from one place. From the edit to the first picture
+(`cargo build --release`, then one `render` of the kind changed, the same 8 threads held for the runs), before and
+after that change; seconds:
+
+| field edited | build | render | total |
+|---|---|---|---|
+| tor, `src/kinds/tor.rs` | 289 → 38 | 18.0 → 3.7 | 307 → 41 |
+| butte, `src/kinds/jointed.rs` | 280 → 38 | 25.0 → 9.6 | 305 → 48 |
 
 The per-pixel detail evaluates the relief four times at every pixel, which a mobile headset cannot spare; the lighter
 levels of detail below carry the mesh's own detail in a normal map, but not this relief.

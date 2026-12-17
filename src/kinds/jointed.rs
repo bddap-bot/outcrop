@@ -616,24 +616,28 @@ impl Jointed {
                 let (rate, across) = (run.length().max(1e-3), other.length().max(1e-3));
                 // A wall further off than a crack's widest half and `ask` opens nothing the hold at DEEP keeps.
                 let reach = self.cells_within(self.width(1.0) + ask, rate);
-                for k in (s - reach).ceil() as i32..=(s + reach).floor() as i32 {
-                    let h = hash(l as i32, k, j as i32, self.nseed ^ 0x0be4);
-                    if unit(h) < self.crack_persistence {
-                        let at = u - self.joint_at(k, l, j);
-                        state =
-                            visit(state, Wall { layer: l, at, run, gap: self.width(unit(h >> 3)), bound: inside, deep: 1.0, near: at.abs() / rate });
-                    }
-                }
-                if !self.broken {
-                    continue;
-                }
+                let first = (s - reach).ceil() as i32;
+                let joints = ((s + reach).floor() as i32 - first + 1).max(0);
                 // A block is split again by a short fracture beside its joints, which runs in from one of its edges
                 // and from one of its partings and stops inside it.
                 // The blocks either side across the other set are asked too, as a fracture's end reaches past the
                 // block's edge.
-                let rows = self.cells_within(ask, across);
-                for k in (s - reach - 1.0).ceil() as i32..=(s + reach).floor() as i32 {
-                    for m in (t - rows).floor() as i32..=(t + rows).floor() as i32 {
+                let rows = if self.broken { self.cells_within(ask, across) } else { 0.0 };
+                let (first_k, first_m) = ((s - reach - 1.0).ceil() as i32, (t - rows).floor() as i32);
+                let ms = ((t + rows).floor() as i32 - first_m + 1).max(0);
+                let fractures = if self.broken { ((s + reach).floor() as i32 - first_k + 1).max(0) * ms } else { 0 };
+                // One call to `visit` for both: the GPU build inlines it, and with it the whole field, at each call.
+                for n in 0..joints + fractures {
+                    let wall = if n < joints {
+                        let k = first + n;
+                        let h = hash(l as i32, k, j as i32, self.nseed ^ 0x0be4);
+                        if unit(h) >= self.crack_persistence {
+                            continue;
+                        }
+                        let at = u - self.joint_at(k, l, j);
+                        Wall { layer: l, at, run, gap: self.width(unit(h >> 3)), bound: inside, deep: 1.0, near: at.abs() / rate }
+                    } else {
+                        let (k, m) = (first_k + (n - joints) / ms, first_m + (n - joints) % ms);
                         let roll = |salt: u32| unit(hash(l as i32, k, 2 * m + j as i32, self.nseed ^ salt));
                         if roll(0x5c0) >= 0.5 {
                             continue;
@@ -649,8 +653,9 @@ impl Jointed {
                         let bound = (edge / across).min(parting / bed_slope);
                         let at = u - plane;
                         let (gap, deep, near) = (self.width(0.0), 0.7 * smoothstep(0.0, 0.8, bound), at.abs() / rate + (-bound).max(0.0));
-                        state = visit(state, Wall { layer: l, at, run, gap, bound, deep, near });
-                    }
+                        Wall { layer: l, at, run, gap, bound, deep, near }
+                    };
+                    state = visit(state, wall);
                 }
             }
         }

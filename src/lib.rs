@@ -286,27 +286,38 @@ impl Field {
         Vec3::new(p.x, p.y / self.proportion, p.z)
     }
 
-    // Squashing makes the body's field change faster with height than distance does, so it is scaled back.
-    fn carve<B: Carve + ?Sized>(&self, body: &B, w: &[u32], p: Vec3, stage: Stage) -> f32 {
-        body.carve(w, self.unstretched(p), stage) * self.proportion.min(1.0)
-    }
-
     fn rock_scale(&self, stage: Stage) -> f32 {
         self.rock_scale[stage.number() as usize - 1]
     }
 
-    /// Negative inside the rock, positive outside, growing by between `scale` and 1 per metre away from it.
-    fn eval<B: Carve + ?Sized>(&self, body: &B, w: &[u32], p: Vec3, stage: Stage) -> f32 {
-        if !self.talus.some || !stage.has(Stage::Weathering, talus::SLOPE) {
-            return bury(self.carve(body, w, p, stage), p);
-        }
-        let talus = &self.talus.value;
-        let fallen = talus.field(w, p, stage);
+    /// Negative inside the rock, positive outside, growing by between `scale` and 1 per metre away from it; with `alone`,
+    /// the body's field by itself, without its talus or the ground. The body is asked at one call: the GPU build inlines
+    /// every call, so each further call would be the body's code over again.
+    fn eval<B: Carve + ?Sized>(&self, body: &B, w: &[u32], p: Vec3, stage: Stage, alone: bool) -> f32 {
+        let talus = !alone && self.talus.some && stage.has(Stage::Weathering, talus::SLOPE);
+        let fallen = if talus { self.talus.value.field(w, p, stage) } else { 0.0 };
         // Out on the talus the rock's field is at least its least growth times the distance to where rock can be, and where
         // that is already above the talus's the rock is not asked.
-        let out = Vec2::new(p.x, p.z).length() - self.clear;
-        let least = (self.rock_scale(stage) * out).min(self.floor);
-        bury(if out > 0.0 && fallen < least { fallen } else { self.carve(body, w, p, stage).min(fallen) }, p)
+        let covered = talus && {
+            let out = Vec2::new(p.x, p.z).length() - self.clear;
+            out > 0.0 && fallen < (self.rock_scale(stage) * out).min(self.floor)
+        };
+        let d = if covered {
+            fallen
+        } else {
+            // Squashing makes the body's field change faster with height than distance does, so it is scaled back.
+            let rock = body.carve(w, self.unstretched(p), stage) * self.proportion.min(1.0);
+            if talus {
+                rock.min(fallen)
+            } else {
+                rock
+            }
+        };
+        if alone {
+            d
+        } else {
+            bury(d, p)
+        }
     }
 }
 
@@ -426,12 +437,12 @@ impl Formation {
     }
 
     fn carve(&self, p: Vec3, stage: Stage) -> f32 {
-        self.field.carve(&*self.body, &self.words, p, stage)
+        self.field.eval(&*self.body, &self.words, p, stage, true)
     }
 
     /// Negative inside the rock, positive outside, growing by between `scale` and 1 per metre away from it.
     pub fn eval(&self, p: Vec3, stage: Stage) -> f32 {
-        self.field.eval(&*self.body, &self.words, p, stage)
+        self.field.eval(&*self.body, &self.words, p, stage, false)
     }
 
     pub fn scale(&self, stage: Stage) -> f32 {

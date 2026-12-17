@@ -55,12 +55,12 @@ fn run<B: Carve + Words>(id: UVec3, job: &Job, words: &[u32], input: &[u32], out
     let stage = Stage(job.stage);
     let body = B::read(words, words[0] as usize);
     let field = Field::read(words, words[1] as usize);
-    out[i] = if job.rock_only == 1 { field.carve(&body, words, p, stage) } else { field.eval(&body, words, p, stage) };
+    out[i] = field.eval(&body, words, p, stage, job.rock_only == 1);
 }
 
 macro_rules! entry {
-    ($name:ident, $body:ty) => {
-        #[cfg(target_arch = "spirv")]
+    ($name:ident, $body:ty, $feature:literal) => {
+        #[cfg(all(target_arch = "spirv", feature = $feature))]
         #[spirv(compute(threads(64)))]
         pub fn $name(
             #[spirv(global_invocation_id)] id: UVec3,
@@ -74,16 +74,16 @@ macro_rules! entry {
     };
 }
 
-entry!(jointed, Jointed);
-entry!(tor, Tor);
-entry!(hoodoos, Hoodoos);
-entry!(arch, Arch);
-entry!(karst, Karst);
-entry!(dome, Dome);
-entry!(columns, Columns);
+entry!(jointed, Jointed, "entry-jointed");
+entry!(tor, Tor, "entry-tor");
+entry!(hoodoos, Hoodoos, "entry-hoodoos");
+entry!(arch, Arch, "entry-arch");
+entry!(karst, Karst, "entry-karst");
+entry!(dome, Dome, "entry-dome");
+entry!(columns, Columns, "entry-columns");
 
 /// The face of each jointed block `input` names, by bed and by cell across either joint set.
-#[cfg(target_arch = "spirv")]
+#[cfg(all(target_arch = "spirv", feature = "entry-jointed_faces"))]
 #[spirv(compute(threads(64)))]
 pub fn jointed_faces(
     #[spirv(global_invocation_id)] id: UVec3,

@@ -9,6 +9,16 @@ description = "Procedural rock formations from a seed"
 default = ["viewer"]
 gpu = ["dep:wgpu", "dep:pollster", "dep:spirv-builder"]
 viewer = ["gpu"]
+# The shader is built once per entry point, each build with only its own, so the builds run side by side. `build.rs`
+# builds one for each feature named `entry-<entry point>`.
+entry-jointed = []
+entry-jointed_faces = []
+entry-tor = []
+entry-hoodoos = []
+entry-arch = []
+entry-karst = []
+entry-dome = []
+entry-columns = []
 
 [[bin]]
 name = "outcrop"
