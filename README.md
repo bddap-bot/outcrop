@@ -419,10 +419,10 @@ there, measures rock too thin for the grid to hold, and reads the normal and the
 step as one batch. Both paths give the same field to within the GPU's rounding: `tests/gpu.rs` compares them at points
 through and around every kind, where they agree to a fifth of a millimetre.
 
-Each formation, `--seed 3` at the default 6 cm cell (columns at 10 cm, the cell their pictures use), on 8 cores of an
-AMD Ryzen 9 3900X with nothing else on them and an NVIDIA GeForce RTX 2080; seconds, the median of three runs, before
-and after the mesher stopped walking its whole grid. `docs/speed.sh` takes the runs and keeps them, under the command and
-the commit, in `docs/speed-before.log` and `docs/speed.log`:
+Each formation, `--seed 3` at the default 6 cm cell (columns at 10 cm, the cell their pictures use), on 8 threads of an
+AMD Ryzen 9 3900X held for the runs and an NVIDIA GeForce RTX 2080, before and after the mesher stopped walking its whole
+grid; seconds, from the run whose total is the median of three. `docs/speed.sh` takes the runs and keeps them, under the
+command and the commit, in `docs/speed-before.log` and `docs/speed.log`:
 
 | kind | triangles | setup | field | meshing | shading | total |
 |---|---|---|---|---|---|---|
@@ -435,19 +435,23 @@ the commit, in `docs/speed-before.log` and `docs/speed.log`:
 | karst | 478k | 0.3 → 0.4 | 0.8 → 0.7 | 1.3 → 1.1 | 0.3 → 0.3 | 2.8 → 2.4 |
 | dome | 734k | 0.3 → 0.3 | 1.4 → 0.8 | 2.3 → 1.0 | 1.3 → 1.2 | 5.3 → 3.4 |
 
-Setup includes opening the GPU. The mesher now starts from the nodes beside the surface: the edges the surface crosses,
+Setup includes opening the GPU, and varies by a few tenths of a second from run to run; the total also counts the
+work between the steps. The first butte run in each log spent 44 and 94 s in
+setup, which the medians leave out. The mesher now starts from the nodes beside the surface: the edges the surface crosses,
 the cells that hold a vertex, and the checks for rock too thin for the grid; rock that rests on nothing is found over runs
-of rock along the grid's rows instead of node by node. The mesh is unchanged: the same to the bit for seven kinds with
-the field on the CPU, and with the same triangles in both logs.
+of rock along the grid's rows instead of node by node; the field step fills the grid and lists the nodes to sample row by
+row. The mesh is unchanged: the same to the bit with the field on the CPU for every kind but columns, which was not
+checked that way, and every kind has the same triangles in both logs.
 
-So a formation takes 2.4 to 7.6 s at the default cell, not under a second. What bounds it now:
+A formation takes 2.4 to 7.6 s at the default cell, and columns 19.7 s at 10 cm: none under a second. What bounds it
+now:
 
 - The field step samples exactly every node within a block of four cells of where the coarse grid says the surface may
   be, and fills the rest of a grid as large as the formation's bounds by interpolating: 30.6 million samples for a butte
   whose mesh has 501 thousand vertices.
 - Setup of butte and cuesta: the face of every joint block is found once, on the CPU, before the field can be sampled.
 - Meshing: breaking wedges, refining crossings and their normals read the field on the GPU in seventeen rounds, each
-  waiting for the one before.
+  waiting for the one before (`field_faces` and `crossings_along` in `src/mesh.rs`).
 
 The next steps for speed are a band of exact samples as thin as the mesh needs, and the joint faces on the GPU.
 
