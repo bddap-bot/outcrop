@@ -184,12 +184,12 @@ arch stand in their own bedrock, so they rise from a low swell of weathered grou
 height, at 12° to 18°, with what broke off them strewn past it. The slope falls away from the rock by how far each point of the ground lies from the rock's
 outline, the outline being where the rock stands at any height the slope reaches. Its height rises and falls by up to
 30% around the foot and gathers into cones of rubble about one of the rock's heights apart along the
-foot, so its toe rises and falls instead of meeting the plain on a level line; where it meets the plain its fall
-flattens to a third as steep.
+foot. In the standing-height pictures of columns the cones lift the toe off a level line; under the other kinds the toe
+still mostly meets the plain on a level line. Where it meets the plain its fall flattens to a third as steep.
 
 The slope is fine debris of the cliff's colours that grades into the plain's sand over the lowest third of its own
-height there (under columns, whose grit is dark basalt, over the lowest tenth), further out in spills of grit, so it
-gives out higher on the cones and lower between them rather than at one height,
+height there (under columns, whose grit is dark basalt, over the lowest tenth), further out in spills of grit. In the
+standing-height pictures of columns the grit gives out higher on the cones and lower between them. The slope is
 studded with fallen pieces in three or four sizes, each half the one before. The biggest are about as big as the
 rock's own joint blocks where it has joints (a butte's or cuesta's spacing, a tor's blocks, a dome's slabs) and lie
 against the foot; further out there are fewer pieces and only the smaller ones. Their numbers are seeded to gather in
@@ -217,7 +217,7 @@ Every render stands the formation in a landscape (`src/setting.rs`, `outcrop::se
 the rock's foot it is drifted, deepest at the rock and thinning outward, furthest downwind, so the rock and its talus
 go into the ground on a line that wanders up and down the debris rather than stopping on a level one. Past the drifts
 the sand is cut by the wind into low ridges a few metres apart, over low swells; between the rock and where the
-viewer stands, hummocks a few tenths of a metre high hide stretches of the foot. Past where the viewer stands it rises
+viewer stands lie hummocks a tenth to a quarter of a metre high. Past where the viewer stands it rises
 into hills of the formation's own country rock: soil holds on gentle ground, and slopes and high ground take the
 rock's colour, banded where the rock is bedded. Kilometres out, ridges close the view. Loose stones of the same rock,
 of many sizes, lie about the floor, thickest near the foot and on the same side as the talus's pieces, shifted along
@@ -425,39 +425,40 @@ step as one batch. Both paths give the same field to within the GPU's rounding: 
 through and around every kind, where they agree to a fifth of a millimetre.
 
 Each formation, `--seed 3` at the default 6 cm cell (columns at 10 cm, the cell their pictures use), on 8 threads of an
-AMD Ryzen 9 3900X held for the runs and an NVIDIA GeForce RTX 2080, before and after the mesher stopped walking its whole
-grid; seconds, from the run whose total is the median of three. `docs/speed.sh` takes the runs and keeps them, under the
-command and the commit, in `docs/speed-before.log` and `docs/speed.log`:
+AMD Ryzen 9 3900X held for the runs and an NVIDIA GeForce RTX 2080, before and after butte and cuesta found the faces of
+their joint blocks on the GPU; seconds, from the run whose total is the median of three. `docs/speed.sh` takes the runs
+and keeps them, under the command and the commit, in `docs/speed-before.log` and `docs/speed.log`. It fails if a run
+sampled the field on the CPU, which happens without a word when the Vulkan loader is not on the library path, or if a
+kind's three runs made different meshes:
 
 | kind | triangles | setup | field | meshing | shading | total |
 |---|---|---|---|---|---|---|
-| butte | 891k | 2.3 → 2.4 | 3.0 → 2.4 | 3.6 → 1.8 | 0.8 → 0.9 | 9.8 → 7.6 |
-| cuesta | 554k | 2.6 → 2.7 | 1.9 → 1.4 | 2.3 → 1.2 | 0.8 → 0.7 | 7.7 → 6.1 |
-| tor | 454k | 0.3 → 0.6 | 1.2 → 0.7 | 2.0 → 0.8 | 0.3 → 0.3 | 3.9 → 2.4 |
-| columns | 2864k | 0.7 → 0.7 | 10.7 → 7.4 | 16.8 → 7.8 | 3.4 → 3.2 | 32.5 → 19.7 |
-| arch | 615k | 0.3 → 0.3 | 1.7 → 1.0 | 2.7 → 0.9 | 0.4 → 0.4 | 5.3 → 2.6 |
-| hoodoos | 471k | 0.3 → 0.5 | 1.1 → 0.7 | 1.7 → 0.9 | 0.4 → 0.4 | 3.5 → 2.4 |
-| karst | 478k | 0.3 → 0.4 | 0.8 → 0.7 | 1.3 → 1.1 | 0.3 → 0.3 | 2.8 → 2.4 |
-| dome | 734k | 0.3 → 0.3 | 1.4 → 0.8 | 2.3 → 1.0 | 1.3 → 1.2 | 5.3 → 3.4 |
+| butte | 912k | 2.4 → 0.7 | 2.0 → 2.2 | 1.6 → 1.7 | 0.8 → 0.8 | 6.8 → 5.6 |
+| cuesta | 559k | 2.4 → 0.4 | 1.3 → 1.4 | 1.1 → 1.1 | 0.7 → 0.7 | 5.6 → 3.6 |
+| tor | 455k | 0.6 → 0.7 | 0.6 → 0.6 | 0.7 → 0.7 | 0.3 → 0.3 | 2.1 → 2.3 |
+| columns | 2867k | 0.7 → 0.7 | 6.2 → 7.0 | 8.2 → 8.9 | 3.3 → 3.4 | 18.8 → 20.4 |
+| arch | 620k | 0.3 → 0.3 | 1.0 → 1.0 | 0.9 → 0.9 | 0.4 → 0.4 | 2.6 → 2.7 |
+| hoodoos | 471k | 0.5 → 0.4 | 0.6 → 0.7 | 0.8 → 0.8 | 0.3 → 0.4 | 2.3 → 2.4 |
+| karst | 478k | 0.3 → 0.3 | 0.6 → 0.7 | 1.0 → 1.2 | 0.3 → 0.3 | 2.3 → 2.5 |
+| dome | 732k | 0.4 → 0.3 | 0.8 → 0.9 | 1.0 → 1.1 | 1.2 → 1.2 | 3.3 → 3.5 |
 
-Setup includes opening the GPU, and varies by a few tenths of a second from run to run; the total also counts the
-work between the steps. The first butte run in each log spent 44 and 94 s in
-setup, which the medians leave out. The mesher now starts from the nodes beside the surface: the edges the surface crosses,
-the cells that hold a vertex, and the checks for rock too thin for the grid; rock that rests on nothing is found over runs
-of rock along the grid's rows instead of node by node; the field step fills the grid and lists the nodes to sample row by
-row. Every kind has the same triangles in both logs.
+Setup includes opening the GPU, and varies by a few tenths of a second from run to run; the total also counts the work
+between the steps. The first butte run in each log spent 18 and 13 s in setup, which the medians leave out. The six
+kinds this change does not touch run the same code in both logs and are up to 8% slower in the second (columns 18.8 to
+20.4 s): the machine's drift between sessions, which only butte's and cuesta's setup exceeds. Each kind makes the same
+number of triangles in the second log as in the first. Butte and cuesta find the face of every joint block before the
+field can be sampled; that search is now one pass over each block's samples, which the GPU runs from the same source as
+the CPU (a test compares every face of six seeds of each). Only these two kinds wait for the GPU to open before their
+setup ends; the others build while it opens.
 
-A formation takes 2.4 to 7.6 s at the default cell, and columns 19.7 s at 10 cm: none under a second. What bounds it
-now:
-
-- The field step samples exactly every node within a block of four cells of where the coarse grid says the surface may
-  be, and fills the rest of a grid as large as the formation's bounds by interpolating: 30.6 million samples for a butte
-  whose mesh has 501 thousand vertices.
-- Setup of butte and cuesta: the face of every joint block is found once, on the CPU, before the field can be sampled.
-- Meshing: breaking wedges, refining crossings and their normals read the field on the GPU in seventeen rounds, each
-  waiting for the one before (`field_faces` and `crossings_along` in `src/mesh.rs`).
-
-The next steps for speed are a band of exact samples as thin as the mesh needs, and the joint faces on the GPU.
+A formation takes 2.3 to 5.6 s at the default cell, and columns 20.4 s at 10 cm. The field and meshing steps are most of
+every total. The field step samples exactly every node within a block of four cells of where a coarser grid says the
+surface may be, 31.2 million samples for a butte whose mesh has 512 thousand vertices, and fills the rest of a grid as
+large as the formation's bounds by interpolating. A thinner band, sampled exactly only within blocks of two cells the
+surface may cross, was tried and not kept (`docs/band.log`, two runs of each of four kinds). It cut butte's samples to
+9.8 million and its field and meshing steps by 0.8 to 1.2 s, but the extra passes it made over the grid cost columns 0.4
+to 0.6 s and tor and hoodoos 0.1 to 0.16 s in the same two steps. A net gain of about 1% over those four kinds did not
+pay for a second lattice in the mesher's hottest code.
 
 The first run after a build waits while the driver compiles the field. What it compiled is kept in `~/.cache/outcrop/`,
 and later runs start at once.
@@ -482,10 +483,10 @@ in `docs/lod.log`):
 
 | level | stands in for a cell of | triangles | bytes in the file | maps |
 |---|---|---|---|---|
-| 0 | 6 cm | 891,204 | 46.8 MB | none |
-| 1 | 12 cm | 222,800 | 21.8 MB | 2048² |
-| 2 | 24 cm | 55,700 | 6.2 MB | 1024² |
-| 3 | 48 cm | 13,924 | 1.7 MB | 512² |
+| 0 | 6 cm | 912,288 | 47.8 MB | none |
+| 1 | 12 cm | 228,072 | 22.2 MB | 2048² |
+| 2 | 24 cm | 57,018 | 6.3 MB | 1024² |
+| 3 | 48 cm | 14,254 | 1.8 MB | 512² |
 
 The full mesh and the lightest level from 190 m off the formation's axis, the distance the lightest level is meant for in a frame 1000 pixels
 tall, each pixel drawn four times as wide:

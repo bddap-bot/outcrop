@@ -1,0 +1,19 @@
+# Main at 2969069 (main) and the same tree with a two-level band of exact samples (band), which was not kept:
+# each kind twice, alternately, with 8 threads of the AMD Ryzen 9 3900X held for the runs and an NVIDIA GeForce RTX 2080.
+# The band runs also found the joint faces on the GPU, so their setup is not the band's; compare the field and mesh steps.
+main tor 455048 tris 248230 verts, 5430879 2 setup 908.5 ms field 580.7 ms mesh 705.1 ms shade 287.0 ms levels 9.4 ms total 2509.9 ms (threads 8)
+band tor 455048 tris 248230 verts, 4149751 2 setup 735.9 ms field 891.1 ms mesh 552.3 ms shade 283.9 ms levels 9.6 ms total 2487.4 ms (threads 8)
+main tor 455048 tris 248230 verts, 5430879 2 setup 563.4 ms field 593.5 ms mesh 708.4 ms shade 299.2 ms levels 9.9 ms total 2192.0 ms (threads 8)
+band tor 455048 tris 248230 verts, 4149751 2 setup 737.6 ms field 890.4 ms mesh 519.3 ms shade 285.3 ms levels 18.3 ms total 2470.1 ms (threads 8)
+main hoodoos 470628 tris 286544 verts, 11595655 0 setup 603.5 ms field 655.1 ms mesh 825.4 ms shade 344.8 ms levels 10.6 ms total 2459.3 ms (threads 8)
+band hoodoos 470628 tris 286544 verts, 8874588 0 setup 482.9 ms field 848.8 ms mesh 766.5 ms shade 364.4 ms levels 10.5 ms total 2497.0 ms (threads 8)
+main hoodoos 470628 tris 286544 verts, 11595655 0 setup 321.0 ms field 700.3 ms mesh 867.5 ms shade 409.2 ms levels 10.3 ms total 2332.8 ms (threads 8)
+band hoodoos 470628 tris 286544 verts, 8874588 0 setup 339.8 ms field 872.8 ms mesh 835.3 ms shade 425.0 ms levels 11.2 ms total 2504.9 ms (threads 8)
+main columns 2867408 tris 2247197 verts, 163692077 416 setup 677.3 ms field 6585.2 ms mesh 8174.3 ms shade 3350.7 ms levels 159.2 ms total 19256.5 ms (threads 8)
+band columns 2867408 tris 2247193 verts, 149559178 416 setup 677.6 ms field 7577.0 ms mesh 7616.6 ms shade 3333.4 ms levels 169.5 ms total 19767.0 ms (threads 8)
+main columns 2867408 tris 2247197 verts, 163692077 416 setup 670.9 ms field 6567.2 ms mesh 7949.5 ms shade 3282.1 ms levels 159.2 ms total 18950.0 ms (threads 8)
+band columns 2867408 tris 2247193 verts, 149559178 416 setup 812.3 ms field 7364.8 ms mesh 7733.1 ms shade 3451.5 ms levels 150.8 ms total 19914.4 ms (threads 8)
+main butte 912288 tris 512153 verts, 31221426 3 setup 2272.5 ms field 2259.0 ms mesh 1724.1 ms shade 833.1 ms levels 20.9 ms total 7181.5 ms (threads 8)
+band butte 912288 tris 512153 verts, 9798427 3 setup 856.9 ms field 1661.0 ms mesh 1497.4 ms shade 860.8 ms levels 20.3 ms total 4932.9 ms (threads 8)
+main butte 912288 tris 512153 verts, 31221426 3 setup 2391.4 ms field 2401.4 ms mesh 1772.7 ms shade 873.7 ms levels 21.4 ms total 7516.4 ms (threads 8)
+band butte 912288 tris 512153 verts, 9798427 3 setup 571.3 ms field 1526.6 ms mesh 1441.7 ms shade 883.7 ms levels 21.1 ms total 4483.5 ms (threads 8)

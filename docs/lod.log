@@ -1,12 +1,12 @@
 $ docs/lod.sh
-commit e17e44f
-seed 3 kind butte stage Weathering voxel 0.06 m: 912288 tris 512153 verts, 31221426 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 1707.2 ms field 2454.8 ms mesh 2225.4 ms shade 1121.3 ms levels 13116.4 ms total 20698.9 ms (threads 16)
+commit 4cc7e4d
+seed 3 kind butte stage Weathering voxel 0.06 m: 912288 tris 512153 verts, 31221426 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 467.8 ms field 2157.8 ms mesh 1987.9 ms shade 879.8 ms levels 14016.8 ms total 19566.9 ms (threads 16)
 level 0: 0.06 m cell, 912288 tris, 47822472 bytes
-level 1: 0.12 m cell, 228072 tris, 22161264 bytes, 2048×2048 maps
-level 2: 0.24 m cell, 57018 tris, 6308900 bytes, 1024×1024 maps
-level 3: 0.48 m cell, 14254 tris, 1748248 bytes, 512×512 maps
+level 1: 0.12 m cell, 228072 tris, 22194212 bytes, 2048×2048 maps
+level 2: 0.24 m cell, 57018 tris, 6310016 bytes, 1024×1024 maps
+level 3: 0.48 m cell, 14254 tris, 1761364 bytes, 512×512 maps
 the lightest level, a 0.48 m cell, is meant from 190 m off the formation's axis, in a frame 1000 pixels tall over 35°
-seed 3 kind butte stage Weathering voxel 0.06 m: 912288 tris 512153 verts, 31221426 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 1556.6 ms field 2358.7 ms mesh 1646.7 ms shade 742.8 ms levels 18.9 ms total 6401.6 ms (threads 16)
+seed 3 kind butte stage Weathering voxel 0.06 m: 912288 tris 512153 verts, 31221426 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 783.0 ms field 2037.8 ms mesh 1733.1 ms shade 868.7 ms levels 29.3 ms total 5502.8 ms (threads 16)
 adapter NVIDIA GeForce RTX 2080 wrote 0.png; eye at 155.64,1.70,108.98
-seed 3 kind butte stage Weathering voxel 0.06 m: 912288 tris 512153 verts, 31221426 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 1842.1 ms field 2504.7 ms mesh 2113.8 ms shade 1107.3 ms levels 12926.7 ms total 20570.9 ms (threads 16)
+seed 3 kind butte stage Weathering voxel 0.06 m: 912288 tris 512153 verts, 31221426 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 711.3 ms field 1995.2 ms mesh 1719.6 ms shade 823.5 ms levels 12632.7 ms total 17936.2 ms (threads 16)
 adapter NVIDIA GeForce RTX 2080 wrote 3.png; eye at 155.64,1.70,108.98
