@@ -1,5 +1,5 @@
 use glam::Vec3;
-use outcrop::{generate, write_obj, Formation, Kind, Layer, Layers, Mesh, Sampler, Stage, Vertex, NO_VEIN};
+use outcrop::{generate, levels, write_glb, write_obj, Formation, Kind, Layer, Layers, Mesh, Sampler, Stage, Vertex, NO_VEIN};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
@@ -186,6 +186,29 @@ fn each_stage_changes_the_shape_and_weathering_keeps_the_height() {
         let (mass, weathered) = (height(&rocks[0].1), height(&rocks[3].1));
         assert!(weathered > 0.8 * mass, "{kind:?}: {mass} m of rock weathered down to {weathered} m");
     }
+}
+
+#[test]
+fn each_lighter_level_keeps_about_a_quarter_of_the_triangles_on_maps_that_face_out() {
+    let f = Formation::of_kind(Kind::Hoodoos, 1);
+    let (levels, ..) = levels(&f, VOXEL, 3, 512, Stage::Weathering, Sampler::Cpu);
+    for pair in levels.windows(2) {
+        let (full, light) = (pair[0].mesh.triangles(), pair[1].mesh.triangles());
+        assert!(light * 3 < full && light * 8 > full, "{full} triangles became {light}");
+    }
+    for l in &levels[1..] {
+        let maps = l.maps.as_ref().unwrap();
+        assert!(l.uv.iter().flatten().all(|c| (0.0..=1.0).contains(c)));
+        let out = maps.normal.iter().filter(|n| n[2] > 180).count();
+        assert!(out * 4 > maps.normal.len() * 3, "{out} of {} texels face out of the surface", maps.normal.len());
+    }
+    let path = std::env::temp_dir().join(format!("outcrop-{}.glb", std::process::id()));
+    let bytes = write_glb(&levels, "hoodoos", &path).unwrap();
+    let file = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(&file[..4], b"glTF");
+    assert_eq!(u32::from_le_bytes(file[8..12].try_into().unwrap()) as usize, file.len());
+    assert!(bytes.iter().sum::<usize>() < file.len());
 }
 
 #[test]

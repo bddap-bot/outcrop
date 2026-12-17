@@ -1,6 +1,7 @@
 use glam::{Mat4, Vec2, Vec3};
 use outcrop::{
-    generate, setting, write_obj, Formation, Gpu, Kind, Layer, Layers, Mesh, Sampled, Sampler, Stage, Vertex, EXTENT, FRONT, GROUND_COLOR,
+    levels, setting, write_glb, write_obj, Formation, Gpu, Kind, Layer, Layers, Level, Maps, Mesh, Sampled, Sampler, Stage, Vertex, EXTENT, FRONT,
+    GROUND_COLOR,
 };
 use std::time::Instant;
 use wgpu::util::DeviceExt;
@@ -33,8 +34,18 @@ struct Cascade {
 
 struct GpuMesh {
     vb: wgpu::Buffer,
+    /// Each vertex's place on the normal map and its tangent, zero where there is no map.
+    mapped: wgpu::Buffer,
+    map: wgpu::BindGroup,
     ib: wgpu::Buffer,
     count: u32,
+}
+
+/// What a mesh with a normal map adds to its vertices.
+struct Mapping<'a> {
+    uv: &'a [[f32; 2]],
+    tangent: &'a [[f32; 4]],
+    maps: &'a Maps,
 }
 
 struct Renderer {
@@ -49,6 +60,8 @@ struct Renderer {
     ubuf: wgpu::Buffer,
     bind: wgpu::BindGroup,
     shadow_bind: wgpu::BindGroup,
+    map_bgl: wgpu::BindGroupLayout,
+    map_samp: wgpu::Sampler,
     shadow_layers: [wgpu::TextureView; CASCADES],
     msaa_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
@@ -111,8 +124,42 @@ impl Renderer {
                 },
             ],
         });
-        let layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&bgl], push_constant_ranges: &[] });
+        let map_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[&bgl, &map_bgl],
+            push_constant_ranges: &[],
+        });
         // The shadow pass writes the map the main group samples, so it binds the uniforms alone.
         let shadow_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
@@ -134,6 +181,14 @@ impl Renderer {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &attrs,
         };
+        let mapped_attrs = wgpu::vertex_attr_array![5 => Float32x2, 6 => Float32x4];
+        let mapped_vbl = wgpu::VertexBufferLayout { array_stride: 24, step_mode: wgpu::VertexStepMode::Vertex, attributes: &mapped_attrs };
+        let position = wgpu::vertex_attr_array![0 => Float32x3];
+        let shadow_vbl = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &position,
+        };
         let depth_state = |bias: wgpu::DepthBiasState| wgpu::DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
             depth_write_enabled: true,
@@ -148,7 +203,7 @@ impl Renderer {
                 module: &module,
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
-                buffers: std::slice::from_ref(&vbl),
+                buffers: &[vbl, mapped_vbl],
             },
             fragment: Some(wgpu::FragmentState {
                 module: &module,
@@ -187,7 +242,12 @@ impl Renderer {
         let shadow_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: None,
             layout: Some(&shadow_layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_shadow"), compilation_options: Default::default(), buffers: &[vbl] },
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs_shadow"),
+                compilation_options: Default::default(),
+                buffers: &[shadow_vbl],
+            },
             fragment: None,
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: Some(depth_state(wgpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 })),
@@ -256,6 +316,13 @@ impl Renderer {
             layout: &shadow_bgl,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }],
         });
+        let map_samp = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Linear,
+            anisotropy_clamp: 8,
+            ..Default::default()
+        });
         Renderer {
             device,
             queue,
@@ -268,6 +335,8 @@ impl Renderer {
             ubuf,
             bind,
             shadow_bind,
+            map_bgl,
+            map_samp,
             shadow_layers,
             msaa_view,
             depth_view,
@@ -276,18 +345,60 @@ impl Renderer {
         }
     }
 
-    fn upload(&self, v: &[Vertex], i: &[u32]) -> GpuMesh {
+    fn upload(&self, v: &[Vertex], i: &[u32], mapping: Option<Mapping>) -> GpuMesh {
         let vb = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(v),
             usage: wgpu::BufferUsages::VERTEX,
+        });
+        let flat = Maps { size: 1, normal: vec![[128, 128, 255]], colour: vec![[0; 4]] };
+        let (per_vertex, maps): (Vec<[f32; 6]>, &Maps) = match &mapping {
+            Some(m) => (m.uv.iter().zip(m.tangent).map(|(u, t)| [u[0], u[1], t[0], t[1], t[2], t[3]]).collect(), m.maps),
+            None => (vec![[0.0; 6]; v.len()], &flat),
+        };
+        let mapped = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: bytemuck::cast_slice(&per_vertex),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let normal: Vec<[f32; 4]> = maps.normal.iter().map(|t| [t[0], t[1], t[2], 255].map(|c| c as f32 / 255.0)).collect();
+        let colour: Vec<[f32; 4]> = maps.colour.iter().map(|t| t.map(|c| c as f32 / 255.0)).collect();
+        let texture = |texels: &[[f32; 4]], unit: bool| {
+            let levels = mips(maps.size, texels, unit);
+            self.device
+                .create_texture_with_data(
+                    &self.queue,
+                    &wgpu::TextureDescriptor {
+                        label: None,
+                        size: wgpu::Extent3d { width: maps.size, height: maps.size, depth_or_array_layers: 1 },
+                        mip_level_count: levels.len() as u32,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    },
+                    wgpu::util::TextureDataOrder::MipMajor,
+                    &levels.concat(),
+                )
+                .create_view(&Default::default())
+        };
+        let (normal, colour) = (texture(&normal, true), texture(&colour, false));
+        let map = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.map_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&normal) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.map_samp) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&colour) },
+            ],
         });
         let ib = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(i),
             usage: wgpu::BufferUsages::INDEX,
         });
-        GpuMesh { vb, ib, count: i.len() as u32 }
+        GpuMesh { vb, mapped, map, ib, count: i.len() as u32 }
     }
 
     fn frame(&self, meshes: &[&GpuMesh], u: &Uniforms) {
@@ -333,7 +444,9 @@ impl Renderer {
             rp.set_pipeline(&self.pipe);
             rp.set_bind_group(0, &self.bind, &[]);
             for m in meshes {
+                rp.set_bind_group(1, &m.map, &[]);
                 rp.set_vertex_buffer(0, m.vb.slice(..));
+                rp.set_vertex_buffer(1, m.mapped.slice(..));
                 rp.set_index_buffer(m.ib.slice(..), wgpu::IndexFormat::Uint32);
                 rp.draw_indexed(0..m.count, 0, 0..1);
             }
@@ -391,8 +504,37 @@ impl Renderer {
     }
 }
 
+/// A map and its mipmaps as RGBA, each level the mean of four texels of the one before; with `unit` the texels are
+/// normals, stored as half of one plus a half, and each mean is normalised.
+fn mips(size: u32, texels: &[[f32; 4]], unit: bool) -> Vec<Vec<u8>> {
+    let mut size = size as usize;
+    let mut level: Vec<glam::Vec4> = texels.iter().map(|&t| glam::Vec4::from(t)).collect();
+    let mut out = Vec::new();
+    loop {
+        out.push(level.iter().flat_map(|t| t.to_array().map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8)).collect());
+        if size == 1 {
+            return out;
+        }
+        let half = size / 2;
+        level = (0..half * half)
+            .map(|i| {
+                let (x, y) = (i % half * 2, i / half * 2);
+                let mean = (level[y * size + x] + level[y * size + x + 1] + level[(y + 1) * size + x] + level[(y + 1) * size + x + 1]) * 0.25;
+                if unit {
+                    ((mean.truncate() * 2.0 - 1.0).normalize_or(Vec3::Z) * 0.5 + 0.5).extend(1.0)
+                } else {
+                    mean
+                }
+            })
+            .collect();
+        size = half;
+    }
+}
+
 struct Shot {
     zoom: f32,
+    /// Metres off the formation's axis, in place of the standing distance.
+    from: Option<f32>,
     sun_az: f32,
     sun_el: f32,
     eye: Option<Vec3>,
@@ -430,6 +572,9 @@ fn view_proj(eye: Vec3, look: Vec3, fov: f32, aspect: f32) -> Mat4 {
 /// formation heights past the near side of the rock a picture frames (`Formation::shown`), or further back where that
 /// rock would leave the frame. One distance for them all, so a turntable keeps its radius.
 fn standoff(f: &Formation, mesh: &Mesh, shot: &Shot, azimuths: impl Iterator<Item = f32>, aspect: f32) -> f32 {
+    if let Some(from) = shot.from {
+        return from;
+    }
     let look = shot.look.unwrap_or_else(|| center(f));
     let points: Vec<Vec3> =
         mesh.vertices.iter().step_by((mesh.vertices.len() / 4000).max(1)).map(|v| Vec3::from(v.pos)).filter(|p| p.y > 0.0 && f.shown(*p)).collect();
@@ -517,9 +662,10 @@ fn layers(args: &[String]) -> Layers {
     }
 }
 
-fn build(args: &[String]) -> (Formation, Mesh, Sampled) {
+fn build(args: &[String], count: u32) -> (Formation, Vec<Level>, Sampled) {
     let seed: u64 = arg(args, "--seed", 1);
     let voxel: f32 = arg(args, "--voxel", 0.06);
+    let map: u32 = arg(args, "--map", 2048);
     let stage = Stage::numbered(arg(args, "--stage", 4)).expect("--stage is 1 to 4");
     let kind: String = arg(args, "--kind", String::new());
     let t = Instant::now();
@@ -535,10 +681,11 @@ fn build(args: &[String]) -> (Formation, Mesh, Sampled) {
     });
     let setup = t.elapsed().as_secs_f64() * 1e3;
     let sampler = gpu.as_ref().map_or(Sampler::Cpu, Sampler::Gpu);
-    let (mesh, sampled, tm) = generate(&f, voxel, stage, sampler);
+    let (levels, sampled, tm) = levels(&f, voxel, count, map, stage, sampler);
     let total = t.elapsed().as_secs_f64() * 1e3;
+    let mesh = &levels[0].mesh;
     println!(
-        "seed {} kind {} stage {:?} voxel {voxel} m: {} tris {} verts, {} field samples on {}, {} floating pieces dropped; setup {setup:.1} ms field {:.1} ms mesh {:.1} ms shade {:.1} ms total {total:.1} ms (threads {})",
+        "seed {} kind {} stage {:?} voxel {voxel} m: {} tris {} verts, {} field samples on {}, {} floating pieces dropped; setup {setup:.1} ms field {:.1} ms mesh {:.1} ms shade {:.1} ms levels {:.1} ms total {total:.1} ms (threads {})",
         f.seed,
         f.kind.name(),
         stage,
@@ -550,9 +697,10 @@ fn build(args: &[String]) -> (Formation, Mesh, Sampled) {
         tm.field_ms,
         tm.mesh_ms,
         tm.shade_ms,
+        tm.bake_ms,
         rayon::current_num_threads()
     );
-    (f, mesh, sampled)
+    (f, levels, sampled)
 }
 
 /// Opens one GPU device at a time: the Vulkan loader crashes when two threads create devices at once.
@@ -574,8 +722,8 @@ fn with_renderer<T>(w: u32, h: u32, work: impl FnOnce() -> T) -> (Renderer, T) {
 fn usage() -> String {
     format!(
         "usage: outcrop <gen|render|turntable> [--seed N] [--kind {}]
-  [--voxel metres] [--stage 1-4] [--obj path]
-  [--w px --h px --ss n] [--az deg --zoom x] [--eye x,y,z --look x,y,z] [--sun-az deg --sun-el deg]
+  [--voxel metres] [--stage 1-4] [--obj path] [--lods n --glb path] [--lod k --map px]
+  [--w px --h px --ss n] [--az deg --zoom x --from metres] [--eye x,y,z --look x,y,z] [--sun-az deg --sun-el deg]
   [--fov deg --haze per-metre --cloud 0-1]
   [--cpu] [--detail 0|1] [--layers all|none|dust,lichen,moss,streaks,veins] [--out png] [--dir d --frames n]",
         Kind::ALL.map(Kind::name).join("|")
@@ -592,6 +740,7 @@ fn main() {
     let aspect = w as f32 / h as f32;
     let shot = Shot {
         zoom: arg(&args, "--zoom", 1.0),
+        from: Some(arg(&args, "--from", 0.0f32)).filter(|&d| d > 0.0),
         sun_az: arg(&args, "--sun-az", 55.0),
         sun_el: arg(&args, "--sun-el", 16.0f32).clamp(1.0, 89.0),
         eye: point(&args, "--eye"),
@@ -601,23 +750,35 @@ fn main() {
         haze: arg(&args, "--haze", 0.0008f32).max(0.0),
         cloud: arg(&args, "--cloud", 0.7f32).clamp(0.0, 1.0),
     };
-    let scene = |r: &Renderer, f: &Formation, mesh: &Mesh, rock: &Sampled, out: f32| {
+    let lod: u32 = arg(&args, "--lod", 0);
+    let scene = |r: &Renderer, f: &Formation, l: &Level, rock: &Sampled, out: f32| {
         let land = setting(f, rock, shot.eye.map_or(out, |e| Vec2::new(e.x, e.z).length()) * 1.25);
-        [r.upload(&mesh.vertices, &mesh.indices), r.upload(&land.vertices, &land.indices)]
+        let mapping = l.maps.as_ref().map(|maps| Mapping { uv: &l.uv, tangent: &l.tangent, maps });
+        [r.upload(&l.mesh.vertices, &l.mesh.indices, mapping), r.upload(&land.vertices, &land.indices, None)]
     };
     match cmd {
         "gen" => {
-            let (_, mesh, _) = build(&args);
+            let glb: String = arg(&args, "--glb", String::new());
+            let (f, levels, _) = build(&args, arg(&args, "--lods", 1u32).max(1));
             let obj: String = arg(&args, "--obj", String::new());
             if !obj.is_empty() {
-                write_obj(&mesh, std::path::Path::new(&obj)).unwrap();
+                write_obj(&levels[0].mesh, std::path::Path::new(&obj)).unwrap();
+            }
+            if !glb.is_empty() {
+                let bytes = write_glb(&levels, &format!("{}-{}", f.kind.name(), f.seed), std::path::Path::new(&glb)).unwrap();
+                for (k, (l, b)) in levels.iter().zip(bytes).enumerate() {
+                    let map = l.maps.as_ref().map_or(String::new(), |m| format!(", {0}×{0} maps", m.size));
+                    println!("level {k}: {} m cell, {} tris, {b} bytes{map}", l.voxel, l.mesh.triangles());
+                }
             }
         }
         "render" => {
-            let (r, (f, mesh, rock)) = with_renderer(w, h, || build(&args));
+            let (r, (f, levels, sampled)) = with_renderer(w, h, || build(&args, lod + 1));
+            let l = &levels[lod as usize];
+            let mesh = &l.mesh;
             let out: String = arg(&args, "--out", format!("{}-{}.png", f.kind.name(), f.seed));
-            let standing = standoff(&f, &mesh, &shot, [az.to_radians()].into_iter(), aspect);
-            let [rock, g] = scene(&r, &f, &mesh, &rock, standing);
+            let standing = standoff(&f, mesh, &shot, [az.to_radians()].into_iter(), aspect);
+            let [rock, g] = scene(&r, &f, l, &sampled, standing);
             let u = uniforms(&f, &shot, standing, az, w, h);
             r.frame(&[&rock, &g], &u);
             r.save_png(&out, ss);
@@ -627,10 +788,11 @@ fn main() {
             let dir: String = arg(&args, "--dir", "turntable".to_string());
             let frames: u32 = arg(&args, "--frames", 120);
             std::fs::create_dir_all(&dir).unwrap();
-            let (r, (f, mesh, rock)) = with_renderer(w, h, || build(&args));
+            let (r, (f, levels, sampled)) = with_renderer(w, h, || build(&args, lod + 1));
+            let l = &levels[lod as usize];
             let at = |i: u32| az + 360.0 * i as f32 / frames as f32;
-            let out = standoff(&f, &mesh, &shot, (0..frames).map(|i| at(i).to_radians()), aspect);
-            let [rock, g] = scene(&r, &f, &mesh, &rock, out);
+            let out = standoff(&f, &l.mesh, &shot, (0..frames).map(|i| at(i).to_radians()), aspect);
+            let [rock, g] = scene(&r, &f, l, &sampled, out);
             for i in 0..frames {
                 r.frame(&[&rock, &g], &uniforms(&f, &shot, out, at(i), w, h));
                 r.save_png(&format!("{dir}/{i:04}.png"), ss);

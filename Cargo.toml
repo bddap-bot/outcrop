@@ -8,7 +8,7 @@ description = "Procedural rock formations from a seed"
 [features]
 default = ["viewer"]
 gpu = ["dep:wgpu", "dep:pollster", "dep:spirv-builder"]
-viewer = ["gpu", "dep:png"]
+viewer = ["gpu"]
 
 [[bin]]
 name = "outcrop"
@@ -21,7 +21,7 @@ rayon = "1.10"
 wgpu = { version = "25", optional = true, features = ["spirv"] }
 pollster = { version = "0.4", optional = true }
 bytemuck = { version = "1", features = ["derive"] }
-png = { version = "0.17", optional = true }
+png = "0.17"
 
 [target.'cfg(target_arch = "spirv")'.dependencies]
 glam = { version = "0.30", default-features = false, features = ["libm"] }

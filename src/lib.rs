@@ -8,6 +8,8 @@ mod cover;
 mod gpu;
 mod kinds;
 #[cfg(not(target_arch = "spirv"))]
+mod lod;
+#[cfg(not(target_arch = "spirv"))]
 mod mesh;
 mod noise;
 #[cfg(not(target_arch = "spirv"))]
@@ -29,6 +31,8 @@ pub use cover::{Layer, Layers, NO_VEIN};
 use glam::{Vec2, Vec3};
 #[cfg(feature = "gpu")]
 pub use gpu::{Gpu, Points};
+#[cfg(not(target_arch = "spirv"))]
+pub use lod::{levels, write_glb, Level, Maps};
 #[cfg(not(target_arch = "spirv"))]
 pub use mesh::{generate, write_obj, Mesh, Sampled, Sampler, Timings, Vertex};
 #[cfg(not(target_arch = "spirv"))]

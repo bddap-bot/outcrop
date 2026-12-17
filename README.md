@@ -378,6 +378,7 @@ on it; `--cpu` samples it on the CPU instead.
 cargo run --release -- render --kind hoodoos --seed 4 --out rock.png
 cargo run --release -- render --kind dome --seed 7 --eye 4.3,4,1.8 --look 0,3.6,0
 cargo run --release -- gen --kind dome --seed 7 --voxel 0.15 --obj rock.obj
+cargo run --release -- gen --kind butte --seed 3 --lods 4 --glb butte.glb
 ```
 
 `--voxel` is the cell size in metres: 0.06 for close-up detail, 0.15 for a light mesh.
@@ -450,15 +451,44 @@ there and 10 s on one CPU thread. What is slow now is on the CPU:
   length of their valley side, spend 10 s there.
 - Setup of butte and cuesta: the face of every joint block is found once, on the CPU, before the field can be sampled.
 
-So a formation takes 3 to 10 s, not the half second a GPU field alone would allow; the next step for speed is meshing on
+So a formation takes 2.7 to 31.7 s, not the half second a GPU field alone would allow; the next step for speed is meshing on
 the GPU too, or meshing only the blocks near the surface instead of the whole grid.
 
 The first run after a build waits while the driver compiles the field: a second or two for most kinds, and up to a
 minute for butte and cuesta, whose field is the largest. What it compiled is kept in `~/.cache/outcrop/`, and later
 runs start at once.
 
-The per-pixel detail evaluates the relief four times at every pixel, which a mobile headset cannot spare; there it
-belongs in a baked normal map.
+The per-pixel detail evaluates the relief four times at every pixel, which a mobile headset cannot spare; the lighter
+levels of detail below carry the mesh's own detail in a normal map, but not this relief.
+
+## Levels of detail
+
+`gen --lods 4 --glb rock.glb` writes one glTF binary holding the full mesh and three lighter levels, each with a quarter
+of the triangles of the one before, linked by `MSFT_lod`. Each lighter level is the full mesh cut down by collapsing the
+edges whose loss moves the surface least (Garland and Heckbert's quadric error), rather than meshed again on a coarser
+grid, because a coarser grid drops every spire and lip thinner than two of its cells; and its colour, occlusion and normal
+maps are baked from the field itself, each texel moved onto the surface the field defines and shaded there as a vertex
+of the full mesh would be, so nothing is baked from a second copy of the rock. The maps are 2048 texels square for the
+first lighter level, halved for each after it; the floor that closes the mesh under the ground is left out of them.
+
+Level k stands in for a grid 2^k times as coarse as the full mesh's, and is meant for where a cell of that grid is four
+pixels or fewer across. Butte seed 3 on the full mesh's 6 cm cell, from `docs/lod.sh` (its output
+in `docs/lod.log`):
+
+| level | stands in for a cell of | triangles | bytes in the file | maps |
+|---|---|---|---|---|
+| 0 | 6 cm | 891,204 | 46.8 MB | none |
+| 1 | 12 cm | 222,800 | 21.8 MB | 2048² |
+| 2 | 24 cm | 55,700 | 6.2 MB | 1024² |
+| 3 | 48 cm | 13,924 | 1.7 MB | 512² |
+
+The full mesh and the lightest level from 190 m, the distance the lightest level is meant for in a frame 1000 pixels
+tall, each pixel drawn four times as wide:
+
+![the full mesh and the lightest level from 190 m](docs/lod.jpg)
+
+`render --lod k` draws level k with its maps, and `--from` stands the camera that many metres off the formation's axis.
+`--map` sets the first lighter level's map size.
 
 ## Licence
 

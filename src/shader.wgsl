@@ -14,8 +14,11 @@ struct U {
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var shadow_tex: texture_depth_2d_array;
 @group(0) @binding(2) var shadow_samp: sampler_comparison;
+@group(1) @binding(0) var normal_map: texture_2d<f32>;
+@group(1) @binding(1) var map_samp: sampler;
+@group(1) @binding(2) var colour_map: texture_2d<f32>;
 
-struct VIn { @location(0) pos: vec3<f32>, @location(1) nrm: vec3<f32>, @location(2) col: vec4<f32>, @location(3) detail: vec4<f32>, @location(4) cover: vec4<f32> };
+struct VIn { @location(0) pos: vec3<f32>, @location(1) nrm: vec3<f32>, @location(2) col: vec4<f32>, @location(3) detail: vec4<f32>, @location(4) cover: vec4<f32>, @location(5) uv: vec2<f32>, @location(6) tangent: vec4<f32> };
 struct VOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) wpos: vec3<f32>,
@@ -23,17 +26,19 @@ struct VOut {
     @location(2) col: vec4<f32>,
     @location(3) detail: vec4<f32>,
     @location(4) cover: vec4<f32>,
+    @location(5) uv: vec2<f32>,
+    @location(6) tangent: vec4<f32>,
 };
 
 @vertex fn vs(v: VIn) -> VOut {
     var o: VOut;
     o.clip = u.view_proj * vec4<f32>(v.pos, 1.0);
-    o.wpos = v.pos; o.nrm = v.nrm; o.col = v.col; o.detail = v.detail; o.cover = v.cover;
+    o.wpos = v.pos; o.nrm = v.nrm; o.col = v.col; o.detail = v.detail; o.cover = v.cover; o.uv = v.uv; o.tangent = v.tangent;
     return o;
 }
 
-@vertex fn vs_shadow(v: VIn, @builtin(instance_index) cascade: u32) -> @builtin(position) vec4<f32> {
-    return u.light_vp[cascade] * vec4<f32>(v.pos, 1.0);
+@vertex fn vs_shadow(@location(0) pos: vec3<f32>, @builtin(instance_index) cascade: u32) -> @builtin(position) vec4<f32> {
+    return u.light_vp[cascade] * vec4<f32>(pos, 1.0);
 }
 
 const SUN: f32 = 3.4;
@@ -150,9 +155,13 @@ fn dither(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
 }
 
 @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {
-    let geo = normalize(i.nrm);
+    let face = normalize(i.nrm);
+    let t = normalize(i.tangent.xyz - face * dot(i.tangent.xyz, face) + vec3<f32>(1e-6));
+    let m = textureSample(normal_map, map_samp, i.uv).xyz * 2.0 - 1.0;
+    let geo = select(face, normalize(t * m.x + cross(face, t) * i.tangent.w * m.y + face * m.z), i.tangent.w != 0.0);
     var n = geo;
-    var albedo = pow(i.col.rgb, vec3<f32>(2.2));
+    let col = select(i.col, textureSample(colour_map, map_samp, i.uv), i.tangent.w != 0.0);
+    var albedo = pow(col.rgb, vec3<f32>(2.2));
     let dist = length(i.wpos - u.cam.xyz);
     // A pixel's footprint stretches along the surface as the view grazes it.
     let footprint = dist * u.opt.x / sqrt(max(abs(dot(geo, (u.cam.xyz - i.wpos) / dist)), 0.02));
@@ -167,8 +176,8 @@ fn dither(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
     let l = normalize(u.sun.xyz);
     let lit = max(dot(n, l), 0.0) * smoothstep(-0.05, 0.12, dot(geo, l));
     let turn = 6.2832 * hash2(i.clip.xy);
-    let sun = lit * shadow(i.wpos, geo, turn) * u.light.rgb * SUN;
-    let sky = ambient(n) * mix(0.25, 1.0, i.col.a);
+    let sun = lit * shadow(i.wpos, face, turn) * u.light.rgb * SUN;
+    let sky = ambient(n) * mix(0.25, 1.0, col.a);
     return vec4<f32>(dither(aces(exposure() * haze(albedo * (sun + sky), i.wpos)), i.clip.xy), 1.0);
 }
 

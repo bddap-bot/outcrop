@@ -33,6 +33,8 @@ pub struct Timings {
     pub field_ms: f64,
     pub mesh_ms: f64,
     pub shade_ms: f64,
+    /// Unwrapping a lighter level and baking its normal map.
+    pub bake_ms: f64,
     pub samples: usize,
     pub floating_dropped: usize,
 }
@@ -93,7 +95,20 @@ pub(crate) enum Bulk<'a> {
     Gpu(&'a crate::Gpu, &'a Formation, Stage),
 }
 
-impl Bulk<'_> {
+impl<'a> Bulk<'a> {
+    #[cfg(feature = "gpu")]
+    pub(crate) fn of(sampler: Sampler<'a>, f: &'a Formation, stage: Stage) -> Self {
+        match sampler {
+            Sampler::Gpu(g) => Bulk::Gpu(g, f, stage),
+            Sampler::Cpu => Bulk::Cpu(core::marker::PhantomData),
+        }
+    }
+
+    #[cfg(not(feature = "gpu"))]
+    pub(crate) fn of(_: Sampler, _: &'a Formation, _: Stage) -> Self {
+        Bulk::Cpu(core::marker::PhantomData)
+    }
+
     /// The body's own field of `f` at `points`, without its talus or the ground.
     fn carve(self, f: &Formation, stage: Stage, points: &[Vec3]) -> Vec<f32> {
         match self {
@@ -104,7 +119,7 @@ impl Bulk<'_> {
     }
 
     /// The field at `points`, which `eval` gives one at a time.
-    fn at(self, eval: &(impl Fn(Vec3) -> f32 + Sync), points: &[Vec3]) -> Vec<f32> {
+    pub(crate) fn at(self, eval: &(impl Fn(Vec3) -> f32 + Sync), points: &[Vec3]) -> Vec<f32> {
         match self {
             Bulk::Cpu(_) => points.par_iter().map(|&p| eval(p)).collect(),
             #[cfg(feature = "gpu")]
@@ -116,24 +131,38 @@ impl Bulk<'_> {
 pub fn generate(f: &Formation, voxel: f32, stage: Stage, sampler: Sampler) -> (Mesh, Sampled, Timings) {
     let mut t = Timings::default();
     let (lo, hi) = f.bounds();
-    let bulk = match sampler {
-        #[cfg(feature = "gpu")]
-        Sampler::Gpu(g) => Bulk::Gpu(g, f, stage),
-        Sampler::Cpu => Bulk::Cpu(core::marker::PhantomData),
-    };
+    let bulk = Bulk::of(sampler, f, stage);
     let (positions, indices, sampled) = contour(&|p| f.eval(p, stage), bulk, lo, hi, voxel, &mut t);
 
     let t2 = std::time::Instant::now();
-    let h = voxel * 0.5;
+    let shaded = shade(f, stage, bulk, &sampled, &positions, voxel * 0.5);
+    let (split, indices) = split_creases(&positions, &indices);
+    let vertices = split
+        .into_iter()
+        .map(|(v, normal)| {
+            let mut out = shaded[v as usize];
+            if let Some(n) = normal {
+                out.normal = n.to_array();
+            }
+            out
+        })
+        .collect();
+    t.shade_ms = t2.elapsed().as_secs_f64() * 1e3;
+    (Mesh { vertices, indices }, sampled, t)
+}
+
+/// The vertex at each of `positions` on the surface of `f`: its normal from the field's gradient over `h`, its occlusion
+/// and exposure read from `sampled`, and what the rock is made of and carries there.
+pub(crate) fn shade(f: &Formation, stage: Stage, bulk: Bulk, sampled: &Sampled, positions: &[Vec3], h: f32) -> Vec<Vertex> {
     let scale = f.scale(stage);
-    let grads = gradients(&|points: &[Vec3]| bulk.at(&|p| f.eval(p, stage), points), &positions, h);
+    let grads = gradients(&|points: &[Vec3]| bulk.at(&|p| f.eval(p, stage), points), positions, h);
     let rock =
-        if stage >= Stage::Weathering && f.field.talus.some { bulk.carve(f, Stage::Weathering, &positions) } else { vec![0.0; positions.len()] };
-    let shaded: Vec<Vertex> = positions
+        if stage >= Stage::Weathering && f.field.talus.some { bulk.carve(f, Stage::Weathering, positions) } else { vec![0.0; positions.len()] };
+    positions
         .par_iter()
         .zip(&grads)
         .zip(&rock)
-        .map(|((&p, &g), &rock)| {
+        .map(|((&p, &(g, _)), &rock)| {
             let nrm = g.try_normalize().unwrap_or(Vec3::Y);
             // Occlusion reads the field as distance. A scaled-down field is rescaled by its slope here, never below the
             // kind's own factor: in a sharp crease the probes straddle two faces and report a slope that is too small.
@@ -173,20 +202,7 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage, sampler: Sampler) -> (M
                 cover,
             }
         })
-        .collect();
-    let (split, indices) = split_creases(&positions, &indices);
-    let vertices = split
-        .into_iter()
-        .map(|(v, normal)| {
-            let mut out = shaded[v as usize];
-            if let Some(n) = normal {
-                out.normal = n.to_array();
-            }
-            out
-        })
-        .collect();
-    t.shade_ms = t2.elapsed().as_secs_f64() * 1e3;
-    (Mesh { vertices, indices }, sampled, t)
+        .collect()
 }
 
 // The node and the 26 around it, inside the grid.
@@ -371,7 +387,7 @@ pub(crate) fn contour(
     let probes: Vec<_> = ends.iter().filter_map(|e| e.err()).collect();
     let found = crossings_along(&many, &probes.iter().map(|&(_, from, dir, a, b, steps)| (from, dir, voxel, a, b, steps)).collect::<Vec<_>>());
     let normals = gradients(&many, &found, voxel * GRADIENT_STEP);
-    let mut probed = probes.iter().zip(found.iter().zip(&normals)).map(|(p, (&at, &g))| (p.0, at, g.normalize_or_zero()));
+    let mut probed = probes.iter().zip(found.iter().zip(&normals)).map(|(p, (&at, &(g, _)))| (p.0, at, g.normalize_or_zero()));
     let crossings: Vec<Crossing> = ends.iter().map(|e| e.unwrap_or_else(|_| probed.next().expect("a crossing per probe"))).collect();
     let crossing = |key: usize| crossings.binary_search_by_key(&key, |c| c.0).ok().map(|i| &crossings[i]);
     let slabs: Vec<Vec<(usize, Vec3, f32)>> = (0..c[2])
@@ -822,14 +838,15 @@ fn field_faces(many: &impl Fn(&[Vec3]) -> Vec<f32>, rays: &[(Vec3, Vec3)]) -> Ve
     let along: Vec<f32> = crossings_along(many, &edges).iter().zip(&hit).map(|(&p, &r)| (p - rays[r].0).dot(rays[r].1)).collect();
     let normals = gradients(many, &hit.iter().zip(&along).map(|(&r, &t)| rays[r].0 + rays[r].1 * t).collect::<Vec<_>>(), GRADIENT_STEP);
     let mut faces = vec![None; rays.len()];
-    for ((&r, &t), g) in hit.iter().zip(&along).zip(normals) {
+    for ((&r, &t), (g, _)) in hit.iter().zip(&along).zip(normals) {
         faces[r] = g.try_normalize().map(|n| (t, n));
     }
     faces
 }
 
 /// `gradient` at many points, their samples taken together.
-fn gradients(many: &impl Fn(&[Vec3]) -> Vec<f32>, points: &[Vec3], h: f32) -> Vec<Vec3> {
+/// At each point, four times `h` times the field's gradient, and the field there, from four samples `h` away.
+pub(crate) fn gradients(many: &impl Fn(&[Vec3]) -> Vec<f32>, points: &[Vec3], h: f32) -> Vec<(Vec3, f32)> {
     let probes: Vec<Vec3> = points.iter().flat_map(|&p| TETRAHEDRON.map(|o| p + o * h)).collect();
     many(&probes)
         .chunks(4)
@@ -838,7 +855,7 @@ fn gradients(many: &impl Fn(&[Vec3]) -> Vec<f32>, points: &[Vec3], h: f32) -> Ve
             for k in 0..4 {
                 g += TETRAHEDRON[k] * v[k];
             }
-            g
+            (g, v.iter().sum::<f32>() * 0.25)
         })
         .collect()
 }
