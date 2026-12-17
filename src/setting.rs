@@ -58,7 +58,7 @@ pub fn setting(f: &Formation, rock: &Sampled, standing: f32) -> Mesh {
         }
     }
     let mut mesh = Mesh { vertices, indices };
-    stones(f, &land, f.talus.as_ref().map_or(f.clear, |t| t.outer()), &mut mesh);
+    stones(f, &land, f.field.talus.get().map_or(f.field.clear, |t| t.outer()), &mut mesh);
     mesh
 }
 
@@ -266,7 +266,7 @@ fn stones(f: &Formation, land: &Land, debris_end: f32, mesh: &mut Mesh) {
         let dist = debris_end + if far { r.f().powi(2) * land.standing * 3.0 } else { -0.7 * t * (1.0 - r.f()).ln() };
         let at = Vec2::from_angle(r.angle()) * dist;
         // The pieces that rolled furthest lie on in the runs and on the side the talus's pieces do.
-        f.talus.as_ref().is_none_or(|talus| r.f() * 1.5 < talus.drift(at, dist)).then_some(at)
+        f.field.talus.get().is_none_or(|talus| r.f() * 1.5 < talus.drift(at, dist)).then_some(at)
     });
     if f.country_top(0.0, 0.0).is_none() {
         return;
@@ -317,7 +317,7 @@ fn lay(f: &Formation, land: &Land, r: &mut Rng, stones: &Stones, mesh: &mut Mesh
         let y = land.height(x, z);
         let at = Vec3::new(x, y, z);
         // Past `clear` only debris can be, so without debris there is nothing to ask.
-        let open = f.talus.is_none() && Vec2::new(x, z).length() > f.clear + 2.0 * size;
+        let open = !f.field.talus.some && Vec2::new(x, z).length() > f.field.clear + 2.0 * size;
         if !open && f.eval(at + Vec3::Y * 0.2, Stage::Weathering) < size * 1.9 {
             continue;
         }
@@ -468,7 +468,7 @@ mod tests {
             let mut mesh = Mesh { vertices: Vec::new(), indices: Vec::new() };
             let mut r = Rng(1);
             lay(&f, &land, &mut r, &LOOSE, &mut mesh, |r| {
-                Some(Vec2::from_angle(r.angle()) * f.talus.as_ref().map_or(f.clear, |t| t.outer()) * r.range(1.0, 2.0))
+                Some(Vec2::from_angle(r.angle()) * f.field.talus.get().map_or(f.field.clear, |t| t.outer()) * r.range(1.0, 2.0))
             });
             let laid = mesh.vertices.len() / icosphere(LOOSE.levels).0.len();
             assert!(laid == LOOSE.count, "{kind:?}: {laid} of {} stones found room", LOOSE.count);

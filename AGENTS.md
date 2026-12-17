@@ -18,18 +18,34 @@ deployment details.
 
 `test-map.json` maps touched paths to the suites they owe. Everything Rust owes `cargo fmt --check`,
 `cargo clippy -- --deny warnings` with all targets and again for the library without the viewer, and
-`cargo test`, run inside `nix-shell`. The tests need no GPU.
+`cargo test`, run inside `nix-shell`. `tests/gpu.rs` compares the field on the GPU with the CPU's and needs a GPU; the
+other tests need none.
 
 ## Layout
 
-- `src/lib.rs`: `Formation`, `Kind`, `Stage`, and the `Body` trait every kind implements. A formation owns what every kind shares: its talus, its bounds, its proportion (how far its height is scaled), burial in the ground.
+- `build.rs`: compiles the library again with rust-gpu, for the GPU, where only the field is built (everything else is
+  `#[cfg(not(target_arch = "spirv"))]`). Code the field reaches compiles for both, so it keeps to what rust-gpu takes:
+  index loops (`for i in a..b`, `while`), no iterators or array `map`; no `Option` or enum carrying a large struct (use
+  `Maybe`); no `Ordering` (`cmp`, `total_cmp`, derived `PartialOrd`); no dynamic index into a glam vector (go through
+  `to_array`); no `dyn`, recursion, allocation or `std`; float methods through `spirv_std::num_traits::Float` on the GPU.
+  Keep floating-point operations in their order, so a seed's mesh on the CPU does not change. The GPU build reads past
+  no bounds check (a panic there would inline every function into the entry point), so an index that would panic on the
+  CPU is undefined on the GPU: `tests/gpu.rs` is what catches it. A new kind needs its arm in `Formation::of_kind` and,
+  naming the same type, its `entry!` line and `entry` arm in `src/shader.rs`.
+- `src/words.rs`: `Words`, a value as 32-bit words read the same way on both sides, the `words!` macro that declares a
+  struct with its layout, `List` (a run of values in a formation's words), `Maybe`, and the CPU's `Heap` that
+  constructors lay lists out in. A kind's data the field reads is `words!` structs and `List`s, never `Vec`.
+- `src/shader.rs`: one GPU entry point per kind (`entry!`), and the `Job` a pass runs. `src/gpu.rs`: `Gpu`, which runs
+  them through wgpu, passing the SPIR-V to the driver as it is, and keeps what the driver compiled between runs.
+- `src/lib.rs`: `Formation`, `Kind`, `Stage`, the `Carve` trait (a kind's field, on both sides) and the `Body` trait (the
+  rest of a kind, on the CPU) every kind implements. A formation owns what every kind shares: its talus, its bounds, its proportion (how far its height is scaled), burial in the ground.
 - `src/kinds/`: one file per way of forming rock. A new kind is a new file with its `mod` line, a `Kind` variant (in `Kind::ALL` too, which the compiler does not check) and a section in the README; a bedded kind answers `Body::strata`, which is `None` unless it does.
 - `src/shape.rs`: what kinds share: the random stream, choosing by seed (`by_seed`, for forms, palettes and proportions), distance-field operators, strata.
 - `src/talus.rs`: the debris banked against a formation's foot: the footprint's distance from the rock, the slope at the angle of repose (or the low swell of bedrock kinds), and the half-buried pieces. A kind says what it sheds (`Body::debris`).
 - `src/setting.rs`: the land a formation stands in: the valley floor, the hills of its country rock past where the viewer stands, and loose stones of its rock.
 - `src/noise.rs`: hashing, gradient noise, Voronoi cells.
 - `src/cover.rs`: the layers on bare rock (dust, lichen, moss, streaks, veins), each placed per vertex from its slope, its occlusion, the rock overhead, the lip above it, its height and how fresh the face is (`Surface::fresh`, a scar where the rind flaked off, rock out of the rain), and each switched by `Layers`. A kind says how much of each it carries (`Body::coats`).
-- `src/mesh.rs`: sampling near the surface, closing what is thinner than a cell, dual contouring, dropping pieces that float, per-vertex shading, splitting vertices on arêtes. No GPU dependency.
+- `src/mesh.rs`: sampling near the surface, closing what is thinner than a cell, dual contouring, dropping pieces that float, per-vertex shading, splitting vertices on arêtes. Its `Sampler` asks the field in batches, on the GPU or the CPU.
 - `src/detail.wgsl`: the per-pixel relief and the layers drawn per pixel, exported as `DETAIL_WGSL` so any renderer can use it. It reads `Vertex::detail` and `Vertex::cover`.
 - `src/main.rs`, `src/shader.wgsl`: the viewer (`render`, `turntable`, `gen`), behind the `viewer` feature: soft shadows from a map over the formation and one over the land, sky and bounce light, haze, clouds.
 - `docs/`: the pictures the README shows. `docs/render.sh` regenerates all of them but `camera.jpg` (left to right, `render --kind tor --seed 0 --ss 2` built at commit `7939401` and at today's default camera, then `tor-photo.jpg` (a hand crop of the photograph the README credits), joined and scaled to 2400 wide) and `edges.jpg`, which compares commit `637d536` with the one that added it (the README caption names its rocks; the cameras are `--eye -2.5,4.4,2.5 --look 0,3.4,0.5`, `2.2,4.4,2.6`/`0,3.4,0`, `-5,4,5`/`0,2.5,0`, `3.5,5.5,4`/`0,4.5,0`, `4,6,4`/`0,4.5,0`, and `--zoom 0.4` from that commit's default camera, at 1200×800). `talus.jpg` sets two renders beside `butte-photo.jpg` and `tor-ground-photo.jpg`, `lips.jpg` two beside `lip-photo.jpg`, `sheets.jpg` one beside `dome-photo.jpg` and `spires.jpg` one beside `hoodoos-photo.jpg`; `CREDITS.md` lists every photograph's source, author and licence. Run it when the look changes and look at every picture before landing.
@@ -37,4 +53,5 @@ deployment details.
 
 A field must not change faster than distance does: the mesher skips blocks whose corners are far from the surface, so a steeper field loses rock. A kind built on a height map scales its field down to stay inside that bound. Slower than distance is safe; the mesher's occlusion pass rescales by the local slope.
 
-Same seed, same mesh: a change that alters what a seed produces says so in its commit message.
+Same seed, same mesh: a change that alters what a seed produces on the CPU says so in its commit message. The GPU's
+rounding moves the field by under a fifth of a millimetre, which can move a vertex or flip a triangle's split.

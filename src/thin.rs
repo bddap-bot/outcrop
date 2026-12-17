@@ -114,13 +114,20 @@ pub fn hit([a, b, c]: [Vec3; 3], from: Vec3, dir: Vec3) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{mesh::contour, Timings, Vertex};
+    use crate::{mesh::contour, mesh::Bulk, Timings, Vertex};
 
     const CELL: f32 = 0.06;
 
     // Standing on the ground, or the mesher drops it as floating.
     fn meshed(field: impl Fn(Vec3) -> f32 + Sync) -> Mesh {
-        let (positions, indices, _) = contour(&field, Vec3::new(-1.2, -0.1, -1.2), Vec3::new(1.2, 2.3, 1.2), CELL, &mut Timings::default());
+        let (positions, indices, _) = contour(
+            &field,
+            Bulk::Cpu(core::marker::PhantomData),
+            Vec3::new(-1.2, -0.1, -1.2),
+            Vec3::new(1.2, 2.3, 1.2),
+            CELL,
+            &mut Timings::default(),
+        );
         Mesh { vertices: positions.iter().map(|p| Vertex { pos: p.to_array(), ..bytemuck::Zeroable::zeroed() }).collect(), indices }
     }
 

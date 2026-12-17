@@ -1,13 +1,27 @@
+#[cfg(not(target_arch = "spirv"))]
 use crate::cover::{Coats, WATER};
 use crate::noise::{hash, perlin, unit, voronoi3, worley};
-use crate::shape::{by_seed, ellipsoid, gradient, grain, rounded_box, smoothstep, warp, Rng};
+#[cfg(not(target_arch = "spirv"))]
+use crate::shape::{by_seed, Rng};
+use crate::shape::{ellipsoid, gradient, grain, rounded_box, smoothstep, warp};
+#[cfg(not(target_arch = "spirv"))]
 use crate::talus::{Debris, SWELL};
-use crate::{Body, Stage, Surface};
+#[cfg(not(target_arch = "spirv"))]
+use crate::words::Heap;
+use crate::words::{words, List};
+#[cfg(not(target_arch = "spirv"))]
+use crate::{Body, Surface};
+use crate::{Carve, Stage};
 use glam::{Mat3, Vec3};
+#[cfg(target_arch = "spirv")]
+#[allow(unused_imports)]
+use spirv_std::num_traits::Float;
 
+#[cfg(not(target_arch = "spirv"))]
 const PALETTES: [[f32; 3]; 5] = [[0.66, 0.65, 0.62], [0.76, 0.58, 0.52], [0.80, 0.72, 0.50], [0.42, 0.42, 0.44], [0.60, 0.44, 0.32]];
 // More than the flanks are ever stripped (`FLANK`'s top, 6 of noise and `STRAY`), so the deepest sheet is never bared.
 const SHEETS: usize = 16;
+#[cfg(not(target_arch = "spirv"))]
 const FLANK: (f32, f32) = (3.5, 6.0);
 const WARP: f32 = 0.7;
 // Grooves and pits make the field steeper than distance; this brings it back under.
@@ -20,6 +34,7 @@ const EDGE: f32 = 0.6;
 // The steepest the stripping is taken to change, in sheets per metre, so a sheet's edge lies at least
 // `EDGE / STEEPEST` metres off per sheet of stripping beyond it.
 const STEEPEST: f32 = 4.0;
+#[cfg(not(target_arch = "spirv"))]
 // How deep sheets come off, as a share of the dome's tightest radius of curvature: deeper, the surface's normals cross
 // and a point inside no longer has one nearest point on it.
 const DEEPEST: f32 = 0.7;
@@ -34,6 +49,7 @@ const LEAN: f32 = 0.2;
 const THINNEST: f32 = 0.6;
 const THICKEST: f32 = 1.4;
 
+#[cfg(not(target_arch = "spirv"))]
 #[derive(Clone, Copy)]
 enum Form {
     Whaleback,
@@ -41,33 +57,45 @@ enum Form {
     Knob,
 }
 
-/// A slab broken off the crown, lying on the face below.
-struct Loose {
-    center: Vec3,
-    rot: Mat3,
-    half: Vec3,
+words! {
+    /// A slab broken off the crown, lying on the face below.
+    struct Loose {
+        center: Vec3,
+        rot: Mat3,
+        half: Vec3,
+    }
 }
 
-pub struct Dome {
-    nseed: u32,
-    rot: Mat3,
-    center: Vec3,
-    radii: Vec3,
-    thickness: f32,
-    crown: f32,
-    flank: f32,
-    deepest: f32,
-    joints: Vec<(Vec3, f32)>,
-    base: Vec3,
-    stain: Vec3,
-    slab_thickness: f32,
-    /// The height, as a share of the dome's, around which the crown's slab sheet gives out.
-    slab_line: f32,
-    loose: Vec<Loose>,
+words! {
+    struct Joint {
+        normal: Vec3,
+        offset: f32,
+    }
 }
 
+words! {
+    pub struct Dome {
+        nseed: u32,
+        rot: Mat3,
+        center: Vec3,
+        radii: Vec3,
+        thickness: f32,
+        crown: f32,
+        flank: f32,
+        deepest: f32,
+        joints: List<Joint>,
+        base: Vec3,
+        stain: Vec3,
+        slab_thickness: f32,
+        /// The height, as a share of the dome's, around which the crown's slab sheet gives out.
+        slab_line: f32,
+        loose: List<Loose>,
+    }
+}
+
+#[cfg(not(target_arch = "spirv"))]
 impl Dome {
-    pub fn new(seed: u64, nseed: u32, r: &mut Rng) -> Self {
+    pub fn new(seed: u64, nseed: u32, r: &mut Rng, heap: &mut Heap) -> Self {
         let form = by_seed(seed, &[Form::Whaleback, Form::Bornhardt, Form::Knob]);
         let radii = match form {
             Form::Whaleback => Vec3::new(r.range(9.5, 10.5), r.range(3.9, 4.3), r.range(5.0, 6.0)),
@@ -78,7 +106,7 @@ impl Dome {
         let mut joints = Vec::new();
         for _ in 0..1 + r.below(3) {
             let a = r.angle();
-            joints.push((Vec3::new(a.cos(), 0.0, a.sin()), r.range(-0.6, 0.6) * radii.x.min(radii.z)));
+            joints.push(Joint { normal: Vec3::new(a.cos(), 0.0, a.sin()), offset: r.range(-0.6, 0.6) * radii.x.min(radii.z) });
         }
         let base = Vec3::from(by_seed(seed, &PALETTES)) * r.range(0.92, 1.06);
         let thickness = r.range(0.1, 0.15);
@@ -92,14 +120,15 @@ impl Dome {
             crown: r.range(0.0, 1.5),
             flank: r.range(FLANK.0, FLANK.1).min(deepest - 1.5),
             deepest,
-            joints,
+            joints: heap.list(&joints),
             base,
             stain: Vec3::new(0.62, 0.42, 0.26).lerp(Vec3::new(0.36, 0.33, 0.30), r.f()),
             slab_thickness: r.range(0.22, 0.38),
             slab_line: r.range(0.62, 0.78),
-            loose: Vec::new(),
+            loose: heap.list(&[]),
         };
-        dome.loose = (0..4 + r.below(6)).map(|_| dome.fallen(r)).collect();
+        let loose: Vec<Loose> = (0..4 + r.below(6)).map(|_| dome.fallen(r)).collect();
+        dome.loose = heap.list(&loose);
         dome
     }
 
@@ -120,7 +149,9 @@ impl Dome {
         let frame = Mat3::from_cols(x, n, x.cross(n)) * Mat3::from_rotation_y(r.angle());
         Loose { center: on - n * self.thickness * bared as f32 + n * half.y * 0.2, rot: tilt * frame, half }
     }
+}
 
+impl Dome {
     fn local(&self, p: Vec3) -> Vec3 {
         self.rot.transpose() * p + warp(p, 0.12, self.nseed) * WARP - self.center
     }
@@ -205,7 +236,7 @@ impl Dome {
         })
     }
 
-    fn field(&self, p: Vec3, stage: Stage) -> (f32, f32) {
+    fn field(&self, w: &[u32], p: Vec3, stage: Stage) -> (f32, f32) {
         let (mut d, mut lag) = (self.mass(p), 0.0);
         if stage >= Stage::Strata {
             let (sheeted, bared, stripping, s) = self.sheeted(p);
@@ -215,11 +246,13 @@ impl Dome {
             }
         }
         if stage >= Stage::Structure {
-            for l in &self.loose {
+            for i in 0..self.loose.len() {
+                let l = self.loose.get(w, i);
                 d = d.min(rounded_box(l.rot.transpose() * (p - l.center), l.half, 0.06));
             }
-            for (i, (n, off)) in self.joints.iter().enumerate() {
-                let across = (p.dot(*n) - off + 0.4 * perlin(p * 0.2, self.nseed ^ (60 + i as u32))).abs();
+            for i in 0..self.joints.len() {
+                let j = self.joints.get(w, i);
+                let across = (p.dot(j.normal) - j.offset + 0.4 * perlin(p * 0.2, self.nseed ^ (60 + i as u32))).abs();
                 d += 0.22 * smoothstep(0.9, 0.0, across);
             }
         }
@@ -232,13 +265,16 @@ impl Dome {
     }
 }
 
-impl Body for Dome {
-    fn carve(&self, p: Vec3, stage: Stage) -> f32 {
-        self.field(p, stage).0
+impl Carve for Dome {
+    fn carve(&self, w: &[u32], p: Vec3, stage: Stage) -> f32 {
+        self.field(w, p, stage).0
     }
+}
 
-    fn surface(&self, p: Vec3) -> Surface {
-        let (_, lag) = self.field(p, Stage::Weathering);
+#[cfg(not(target_arch = "spirv"))]
+impl Body for Dome {
+    fn surface(&self, w: &[u32], p: Vec3) -> Surface {
+        let (_, lag) = self.field(w, p, Stage::Weathering);
         let c = self.base * (0.88 + 0.2 * perlin(p * 0.5, self.nseed ^ 17));
         // A sheet bared deeper than the stripping around it fell lately; one still standing proud has weathered longest.
         let fresh = 0.5 * smoothstep(-1.0, STRAY, lag);
@@ -258,7 +294,7 @@ impl Body for Dome {
         }
     }
 
-    fn extent(&self) -> (f32, f32) {
+    fn extent(&self, _: &[u32]) -> (f32, f32) {
         (self.radii.x.max(self.radii.z) + WARP + 2.2, self.center.y + self.radii.y + WARP + 0.7)
     }
 
@@ -266,7 +302,7 @@ impl Body for Dome {
         SLOPE * self.radii.min_element() / self.radii.max_element()
     }
 
-    fn debris(&self) -> Option<Debris> {
+    fn debris(&self, _: &[u32]) -> Option<Debris> {
         Some(Debris { block: Some(JOINTS), ..SWELL })
     }
 }
@@ -287,7 +323,7 @@ mod tests {
     /// covers it.
     fn survey(seed: u64) -> (Dome, Vec<Vec<Hit>>) {
         let (mut r, nseed) = crate::stream(seed);
-        let dome = Dome::new(seed, nseed, &mut r);
+        let dome = Dome::new(seed, nseed, &mut r, &mut Heap::default());
         let f = Formation::of_kind(Kind::Dome, seed);
         let hits = (0..180)
             .map(|a| {
@@ -317,7 +353,7 @@ mod tests {
                             true => (-1, s + n * (dome.slab_thickness * 1.4 + 0.08)),
                             false => (sheet as i32, bared),
                         };
-                        let open = out.y > 0.0 && f.eval(Vec3::new(out.x, out.y * f.proportion, out.z), Stage::Weathering) > 0.0;
+                        let open = out.y > 0.0 && f.eval(Vec3::new(out.x, out.y * f.field.proportion, out.z), Stage::Weathering) > 0.0;
                         Hit { y: s.y, sheet: open.then_some(sheet) }
                     })
                     .collect()

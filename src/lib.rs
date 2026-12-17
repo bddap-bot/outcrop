@@ -1,20 +1,48 @@
+#![cfg_attr(target_arch = "spirv", no_std)]
+// The GPU build compiles only what the field needs out of a crate written for the CPU.
+#![cfg_attr(target_arch = "spirv", allow(dead_code, unused_imports))]
+
+#[cfg(not(target_arch = "spirv"))]
 mod cover;
+#[cfg(feature = "gpu")]
+mod gpu;
 mod kinds;
+#[cfg(not(target_arch = "spirv"))]
 mod mesh;
 mod noise;
+#[cfg(not(target_arch = "spirv"))]
 mod setting;
+#[cfg(target_arch = "spirv")]
+pub mod shader;
+#[cfg(feature = "gpu")]
+mod shader;
 mod shape;
 mod talus;
 #[cfg(test)]
 mod thin;
+mod words;
 
+#[cfg(not(target_arch = "spirv"))]
 use cover::{Coats, Cover, Exposure};
+#[cfg(not(target_arch = "spirv"))]
 pub use cover::{Layer, Layers, NO_VEIN};
 use glam::{Vec2, Vec3};
-pub use mesh::{generate, write_obj, Mesh, Sampled, Timings, Vertex};
+#[cfg(feature = "gpu")]
+pub use gpu::{Gpu, Points};
+#[cfg(not(target_arch = "spirv"))]
+pub use mesh::{generate, write_obj, Mesh, Sampled, Sampler, Timings, Vertex};
+#[cfg(not(target_arch = "spirv"))]
 pub use setting::{setting, EXTENT};
-use shape::{bury, Rng, Strata};
-use talus::{Debris, Fallen, Talus};
+use shape::bury;
+#[cfg(not(target_arch = "spirv"))]
+use shape::{Rng, Strata};
+#[cfg(target_arch = "spirv")]
+#[allow(unused_imports)]
+use spirv_std::num_traits::Float;
+use talus::Talus;
+#[cfg(not(target_arch = "spirv"))]
+use talus::{Debris, Fallen};
+use words::{words, Maybe, Words};
 
 /// WGSL for what lies below the mesh cell. `detail(position, normal, vertex_detail, bed_normal, footprint)` takes a
 /// fragment's world position, geometric normal and interpolated `Vertex::detail`, `Formation::bed_normal`, and the
@@ -62,7 +90,8 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Stage {
     Mass = 1,
     Strata = 2,
@@ -73,11 +102,57 @@ pub enum Stage {
 impl Stage {
     pub const ALL: [Stage; 4] = [Stage::Mass, Stage::Strata, Stage::Structure, Stage::Weathering];
 
+    fn of(n: u32) -> Stage {
+        match n {
+            1 => Stage::Mass,
+            2 => Stage::Strata,
+            3 => Stage::Structure,
+            _ => Stage::Weathering,
+        }
+    }
+
     pub fn numbered(n: u32) -> Option<Stage> {
         Stage::ALL.into_iter().find(|s| *s as u32 == n)
     }
 }
 
+// Compared as numbers: the GPU has no `Ordering`, a byte.
+impl PartialOrd for Stage {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+    fn lt(&self, other: &Self) -> bool {
+        (*self as u32) < (*other as u32)
+    }
+    fn le(&self, other: &Self) -> bool {
+        (*self as u32) <= (*other as u32)
+    }
+    fn gt(&self, other: &Self) -> bool {
+        (*self as u32) > (*other as u32)
+    }
+    fn ge(&self, other: &Self) -> bool {
+        (*self as u32) >= (*other as u32)
+    }
+}
+
+impl Ord for Stage {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        (*self as u32).cmp(&(*other as u32))
+    }
+}
+
+impl Words for Stage {
+    const N: usize = 1;
+    fn read(w: &[u32], at: usize) -> Self {
+        Stage::of(w[at])
+    }
+    #[cfg(not(target_arch = "spirv"))]
+    fn write(&self, out: &mut Vec<u32>) {
+        out.push(*self as u32);
+    }
+}
+
+#[cfg(not(target_arch = "spirv"))]
 struct Surface {
     color: Vec3,
     lamination: f32,
@@ -87,18 +162,24 @@ struct Surface {
     fresh: f32,
 }
 
-trait Body: Send + Sync {
-    fn carve(&self, p: Vec3, stage: Stage) -> f32;
+/// A kind's distance field: the one definition both the CPU and the GPU evaluate. `w` holds the formation's words, which
+/// its lists point into.
+trait Carve {
+    fn carve(&self, w: &[u32], p: Vec3, stage: Stage) -> f32;
+}
+
+#[cfg(not(target_arch = "spirv"))]
+trait Body: Carve + Put + Send + Sync {
     /// Only asked of the finished rock: colour is the last thing weathering does.
-    fn surface(&self, p: Vec3) -> Surface;
+    fn surface(&self, w: &[u32], p: Vec3) -> Surface;
     fn coats(&self) -> Coats;
     fn strata(&self) -> Option<&Strata> {
         None
     }
     /// How far the rock reaches from the vertical axis, and how high.
-    fn extent(&self) -> (f32, f32);
+    fn extent(&self, w: &[u32]) -> (f32, f32);
     /// What it sheds at its foot; nothing for rock that stands in its own bedrock with no cliff to fall from.
-    fn debris(&self) -> Option<Debris>;
+    fn debris(&self, w: &[u32]) -> Option<Debris>;
     /// The least the field grows per metre away from the rock. Under 1 for kinds that scale a steep field down: there
     /// it is the growth above level rock, while steep walls still grow at about 1.
     fn scale(&self, _: Stage) -> f32 {
@@ -118,22 +199,82 @@ trait Body: Send + Sync {
     fn shown(&self, _: Vec2) -> bool {
         true
     }
+    /// Works out once, for every point between `lo` and `hi` (as the body sees them, unstretched), what the field would
+    /// otherwise work out sample by sample, into `heap`.
+    fn prepare(&mut self, _: &mut words::Heap, _: Vec3, _: Vec3) {}
 }
 
+/// Lays a value out in a heap, returning where it starts: how a body reaches the GPU.
+#[cfg(not(target_arch = "spirv"))]
+trait Put {
+    fn put(&self, heap: &mut words::Heap) -> u32;
+}
+
+#[cfg(not(target_arch = "spirv"))]
+impl<T: Words> Put for T {
+    fn put(&self, heap: &mut words::Heap) -> u32 {
+        heap.put(self)
+    }
+}
+
+words! {
+    /// What a formation's field adds to its body's: the stretch of its height, its talus, and burial in the ground.
+    struct Field {
+        /// How much taller than its kind's own proportions the rock stands. Only the height scales, so what is vertical
+        /// (joints, columns, cliff faces) stays vertical.
+        proportion: f32,
+        /// Past this distance from the vertical axis there is no rock.
+        clear: f32,
+        /// The least the body's field grows per metre at each stage, as stretched.
+        rock_scale: [f32; 4],
+        /// The least the finished body's field reaches past its reach, as stretched.
+        floor: f32,
+        talus: Maybe<Talus>,
+    }
+}
+
+impl Field {
+    fn unstretched(&self, p: Vec3) -> Vec3 {
+        Vec3::new(p.x, p.y / self.proportion, p.z)
+    }
+
+    // Squashing makes the body's field change faster with height than distance does, so it is scaled back.
+    fn carve<B: Carve + ?Sized>(&self, body: &B, w: &[u32], p: Vec3, stage: Stage) -> f32 {
+        body.carve(w, self.unstretched(p), stage) * self.proportion.min(1.0)
+    }
+
+    fn rock_scale(&self, stage: Stage) -> f32 {
+        self.rock_scale[stage as usize - 1]
+    }
+
+    /// Negative inside the rock, positive outside, growing by between `scale` and 1 per metre away from it.
+    fn eval<B: Carve + ?Sized>(&self, body: &B, w: &[u32], p: Vec3, stage: Stage) -> f32 {
+        if !self.talus.some || stage < Stage::Weathering {
+            return bury(self.carve(body, w, p, stage), p);
+        }
+        let talus = &self.talus.value;
+        let fallen = talus.field(w, p);
+        // Out on the talus the rock's field is at least its least growth times the distance to where rock can be, and where
+        // that is already above the talus's the rock is not asked.
+        let out = Vec2::new(p.x, p.z).length() - self.clear;
+        let least = (self.rock_scale(stage) * out).min(self.floor);
+        bury(if out > 0.0 && fallen < least { fallen } else { self.carve(body, w, p, stage).min(fallen) }, p)
+    }
+}
+
+#[cfg(not(target_arch = "spirv"))]
 pub struct Formation {
     pub seed: u64,
     pub kind: Kind,
     body: Box<dyn Body>,
-    /// How much taller than its kind's own proportions the rock stands. Only the height scales, so what is vertical
-    /// (joints, columns, cliff faces) stays vertical.
-    proportion: f32,
-    talus: Option<Talus>,
-    /// Past this distance from the vertical axis there is no rock.
-    clear: f32,
+    field: Field,
+    /// The words the body's and the talus's lists lie in; the first two hold where the body and `field` start.
+    words: Vec<u32>,
     bounds: (Vec3, Vec3),
     cover: Cover,
 }
 
+#[cfg(not(target_arch = "spirv"))]
 fn stream(seed: u64) -> (Rng, u32) {
     let mut r = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ 0x5eed);
     let nseed = r.next() as u32;
@@ -141,18 +282,24 @@ fn stream(seed: u64) -> (Rng, u32) {
 }
 
 // Seeds of a kind step through this one entry at a time, so neighbouring entries are far apart.
+#[cfg(not(target_arch = "spirv"))]
 const PROPORTIONS: [f32; 7] = [1.0, 1.3, 0.8, 1.22, 0.72, 1.12, 0.86];
 // How fresh a fallen block's faces are: it has lain long enough to weather as dark as the cliff it came from.
+#[cfg(not(target_arch = "spirv"))]
 const FALLEN: f32 = 0.05;
 // The fine debris between fallen pieces is turned over by every fall and every storm.
+#[cfg(not(target_arch = "spirv"))]
 const FINES: f32 = 0.1;
 // Room below the ground and above the rock.
+#[cfg(not(target_arch = "spirv"))]
 const PAD: f32 = 0.6;
 // The talus widens the bounds by whole steps of this, which the default cell and the tests' cell divide, so the rock is
 // sampled at the same points however far its talus reaches: rock the grid only just holds is kept or lost by where the
 // nodes fall.
+#[cfg(not(target_arch = "spirv"))]
 const LATTICE: f32 = 0.3;
 
+#[cfg(not(target_arch = "spirv"))]
 impl Formation {
     /// Seeds take each kind in turn: seed `n` is seed `n / Kind::ALL.len()` of its kind.
     pub fn new(seed: u64) -> Self {
@@ -162,27 +309,40 @@ impl Formation {
 
     pub fn of_kind(kind: Kind, seed: u64) -> Self {
         let (mut r, nseed) = stream(seed);
-        let body: Box<dyn Body> = match kind {
-            Kind::Butte | Kind::Cuesta => Box::new(kinds::jointed::Jointed::new(kind, seed, nseed, &mut r)),
-            Kind::Tor => Box::new(kinds::tor::Tor::new(seed, nseed, &mut r)),
+        let mut heap = words::Heap(vec![0; 2]);
+        let mut body: Box<dyn Body> = match kind {
+            Kind::Butte | Kind::Cuesta => Box::new(kinds::jointed::Jointed::new(kind, seed, nseed, &mut r, &mut heap)),
+            Kind::Tor => Box::new(kinds::tor::Tor::new(seed, nseed, &mut r, &mut heap)),
             Kind::Columns => Box::new(kinds::columns::Columns::new(seed, nseed, &mut r)),
-            Kind::Arch => Box::new(kinds::arch::Arch::new(seed, nseed, &mut r)),
-            Kind::Hoodoos => Box::new(kinds::hoodoos::Hoodoos::new(seed, nseed, &mut r)),
-            Kind::Karst => Box::new(kinds::karst::Karst::new(seed, nseed, &mut r)),
-            Kind::Dome => Box::new(kinds::dome::Dome::new(seed, nseed, &mut r)),
+            Kind::Arch => Box::new(kinds::arch::Arch::new(seed, nseed, &mut r, &mut heap)),
+            Kind::Hoodoos => Box::new(kinds::hoodoos::Hoodoos::new(seed, nseed, &mut r, &mut heap)),
+            Kind::Karst => Box::new(kinds::karst::Karst::new(seed, nseed, &mut r, &mut heap)),
+            Kind::Dome => Box::new(kinds::dome::Dome::new(seed, nseed, &mut r, &mut heap)),
         };
         let proportion = shape::by_seed(seed, &PROPORTIONS);
-        let (reach, top) = body.extent();
+        let (reach, top) = body.extent(&heap.0);
         let unstretched = |p: Vec3| Vec3::new(p.x, p.y / proportion, p.z);
-        let talus = body.debris().map(|debris| {
-            let rock = |p: Vec3| body.carve(unstretched(p), Stage::Mass);
-            Talus::new(debris, &mut r, nseed, reach, top * proportion, rock, |p| body.surface(unstretched(p)).color)
+        let talus = body.debris(&heap.0).map(|debris| {
+            let words = heap.0.clone();
+            let rock = |p: Vec3| body.carve(&words, unstretched(p), Stage::Mass);
+            let color = |p: Vec3| body.surface(&words, unstretched(p)).color;
+            Talus::new(debris, &mut r, nseed, reach, top * proportion, rock, color, &mut heap)
         });
         let beyond = talus.as_ref().map_or(0.0, |t| (t.outer() - reach).max(0.0));
         let side = reach + PAD + (beyond / LATTICE).ceil() * LATTICE;
         let bounds = (Vec3::new(-side, -PAD, -side), Vec3::new(side, top * proportion + PAD, side));
+        body.prepare(&mut heap, unstretched(bounds.0), unstretched(bounds.1));
         let cover = Cover::new(body.coats(), seed, bounds.0, Vec3::new(side, top * proportion, side));
-        Formation { seed, kind, body, proportion, talus, clear: reach + PAD, bounds, cover }
+        let field = Field {
+            proportion,
+            clear: reach + PAD,
+            rock_scale: Stage::ALL.map(|s| body.scale(s) * proportion.min(1.0 / proportion)),
+            floor: body.floor() * proportion.min(1.0),
+            talus: Maybe::of(talus),
+        };
+        heap.0[0] = body.put(&mut heap);
+        heap.0[1] = heap.put(&field);
+        Formation { seed, kind, body, field, words: heap.0, bounds, cover }
     }
 
     /// The same rock carrying only `layers` (all of them unless set).
@@ -191,33 +351,27 @@ impl Formation {
         self
     }
 
-    fn unstretched(&self, p: Vec3) -> Vec3 {
-        Vec3::new(p.x, p.y / self.proportion, p.z)
+    /// The formation as words: where its body and its field start, then its lists. `Gpu` evaluates the field from them.
+    pub fn words(&self) -> &[u32] {
+        &self.words
     }
 
-    // Squashing makes the body's field change faster with height than distance does, so it is scaled back.
+    fn unstretched(&self, p: Vec3) -> Vec3 {
+        self.field.unstretched(p)
+    }
+
     fn carve(&self, p: Vec3, stage: Stage) -> f32 {
-        self.body.carve(self.unstretched(p), stage) * self.proportion.min(1.0)
+        self.field.carve(&*self.body, &self.words, p, stage)
     }
 
     /// Negative inside the rock, positive outside, growing by between `scale` and 1 per metre away from it.
     pub fn eval(&self, p: Vec3, stage: Stage) -> f32 {
-        let Some(talus) = self.talus.as_ref().filter(|_| stage >= Stage::Weathering) else { return bury(self.carve(p, stage), p) };
-        let fallen = talus.field(p);
-        // Out on the talus the rock's field is at least its least growth times the distance to where rock can be, and where
-        // that is already above the talus's the rock is not asked.
-        let out = Vec2::new(p.x, p.z).length() - self.clear;
-        let least = (self.rock_scale(stage) * out).min(self.body.floor() * self.proportion.min(1.0));
-        bury(if out > 0.0 && fallen < least { fallen } else { self.carve(p, stage).min(fallen) }, p)
-    }
-
-    fn rock_scale(&self, stage: Stage) -> f32 {
-        self.body.scale(stage) * self.proportion.min(1.0 / self.proportion)
+        self.field.eval(&*self.body, &self.words, p, stage)
     }
 
     pub fn scale(&self, stage: Stage) -> f32 {
-        let rock = self.rock_scale(stage);
-        self.talus.as_ref().filter(|_| stage >= Stage::Weathering).map_or(rock, |t| rock.min(t.scale()))
+        let rock = self.field.rock_scale(stage);
+        self.field.talus.get().filter(|_| stage >= Stage::Weathering).map_or(rock, |t| rock.min(t.scale()))
     }
 
     pub fn bounds(&self) -> (Vec3, Vec3) {
@@ -227,7 +381,7 @@ impl Formation {
     /// The top of the country rock the formation is cut from, at `x`, `z`, for a kind that is the edge of something
     /// larger.
     pub fn country_top(&self, x: f32, z: f32) -> Option<f32> {
-        self.body.country_top(Vec2::new(x, z)).map(|h| h * self.proportion)
+        self.body.country_top(Vec2::new(x, z)).map(|h| h * self.field.proportion)
     }
 
     /// Whether a picture of the formation frames the rock at `p`.
@@ -259,12 +413,14 @@ impl Formation {
 
     /// The colour of the rock `u` of the way up its axis, 0 to 1.
     fn rock_color_at(&self, u: f32) -> Vec3 {
-        self.body.surface(self.unstretched(Vec3::new(0.0, u * self.top(), 0.0))).color
+        self.body.surface(&self.words, self.unstretched(Vec3::new(0.0, u * self.top(), 0.0))).color
     }
 
-    fn surface(&self, p: Vec3, n: Vec3, e: &Exposure) -> (Surface, [f32; 4]) {
-        let mut s = self.body.surface(self.unstretched(p));
-        let fallen = self.talus.as_ref().and_then(|t| t.at(self.carve(p, Stage::Weathering), p));
+    /// The finished surface at `p`, where the body's own field (`carve` at the last stage) is `rock`.
+    fn surface(&self, p: Vec3, n: Vec3, e: &Exposure, rock: f32) -> (Surface, [f32; 4]) {
+        let mut s = self.body.surface(&self.words, self.unstretched(p));
+        let talus = self.field.talus.get();
+        let fallen = talus.and_then(|t| t.at(&self.words, rock, p));
         match fallen {
             Some(Fallen::Piece(c)) => (s.color, s.fresh) = (c, FALLEN),
             Some(Fallen::Fines(c)) => (s.color, s.fresh, s.lamination, s.grain, s.cracks) = (c, FINES, 0.0, 1.0, 0.0),
@@ -275,12 +431,12 @@ impl Formation {
         match fallen {
             Some(Fallen::Piece(_)) => {
                 cover[3] = NO_VEIN;
-                dusted = self.talus.as_ref().map_or(dusted, |t| t.dusted());
+                dusted = talus.map_or(dusted, |t| t.dusted());
             }
             // Loose debris is the dust, and is turned over too often to grow lichen or moss.
             Some(Fallen::Fines(_)) => {
                 cover = [-1.0, -1.0, -1.0, NO_VEIN];
-                dusted = self.talus.as_ref().map_or(dusted, |t| t.dusted());
+                dusted = talus.map_or(dusted, |t| t.dusted());
             }
             None => {}
         }

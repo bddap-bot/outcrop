@@ -1,4 +1,7 @@
 use glam::{Vec2, Vec3};
+#[cfg(target_arch = "spirv")]
+#[allow(unused_imports)]
+use spirv_std::num_traits::Float;
 
 #[inline]
 pub fn hash(x: i32, y: i32, z: i32, seed: u32) -> u32 {
@@ -109,7 +112,7 @@ pub fn voronoi(p: Vec2, jitter: f32, seed: u32) -> Cell {
     let mut neighbour = (id, a);
     for j in id[1] - 2..=id[1] + 2 {
         for i in id[0] - 2..=id[0] + 2 {
-            if [i, j] == id {
+            if i == id[0] && j == id[1] {
                 continue;
             }
             let b = site(i, j, jitter, seed);
@@ -136,27 +139,41 @@ fn site3(c: [i32; 3], seed: u32) -> Vec3 {
     Vec3::new(c[0] as f32 + unit(h), c[1] as f32 + unit(h.wrapping_mul(0x9e37_79b9)), c[2] as f32 + unit(h.wrapping_mul(0x85eb_ca6b)))
 }
 
-fn around(c: [i32; 3], r: i32) -> impl Iterator<Item = [i32; 3]> {
+// The cell `k` of the `2r + 1` cells to a side around `c`.
+fn around(c: [i32; 3], r: i32, k: i32) -> [i32; 3] {
     let w = 2 * r + 1;
-    (0..w * w * w).map(move |i| [c[0] + i % w - r, c[1] + i / w % w - r, c[2] + i / (w * w) - r])
+    [c[0] + k % w - r, c[1] + k / w % w - r, c[2] + k / (w * w) - r]
 }
 
 /// The Voronoi cell of unit spacing that `p` falls in, and how far `p` lies inside it from its nearest wall.
 pub fn voronoi3(p: Vec3, seed: u32) -> Cell3 {
     let f = p.floor();
     let here = [f.x as i32, f.y as i32, f.z as i32];
-    let near = |c: [i32; 3]| site3(c, seed).distance_squared(p);
-    let id = around(here, 2).min_by(|a, b| near(*a).total_cmp(&near(*b))).unwrap_or(here);
+    let (mut id, mut nearest) = (here, f32::INFINITY);
+    for k in 0..125 {
+        let c = around(here, 2, k);
+        let d = site3(c, seed).distance_squared(p);
+        if d < nearest {
+            (id, nearest) = (c, d);
+        }
+    }
     let a = site3(id, seed);
-    let wall = |c: [i32; 3]| {
-        let b = site3(c, seed);
-        ((a + b) * 0.5 - p).dot((b - a).normalize())
-    };
-    let edge = around(id, 2).filter(|c| *c != id).map(wall).fold(f32::MAX, f32::min);
+    let mut edge = f32::MAX;
+    for k in 0..125 {
+        let c = around(id, 2, k);
+        if c[0] != id[0] || c[1] != id[1] || c[2] != id[2] {
+            let b = site3(c, seed);
+            edge = edge.min(((a + b) * 0.5 - p).dot((b - a).normalize()));
+        }
+    }
     Cell3 { id, edge }
 }
 
 pub fn worley(p: Vec3, seed: u32) -> f32 {
     let f = p.floor();
-    around([f.x as i32, f.y as i32, f.z as i32], 1).map(|c| site3(c, seed).distance_squared(p)).fold(f32::MAX, f32::min).sqrt()
+    let mut d = f32::MAX;
+    for k in 0..27 {
+        d = d.min(site3(around([f.x as i32, f.y as i32, f.z as i32], 1, k), seed).distance_squared(p));
+    }
+    d.sqrt()
 }

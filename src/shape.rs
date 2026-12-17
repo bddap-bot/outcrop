@@ -1,8 +1,16 @@
 use crate::noise::{fbm, perlin};
+#[cfg(not(target_arch = "spirv"))]
+use crate::words::Heap;
+use crate::words::{words, List};
 use glam::{Vec2, Vec3};
+#[cfg(target_arch = "spirv")]
+#[allow(unused_imports)]
+use spirv_std::num_traits::Float;
 
+#[cfg(not(target_arch = "spirv"))]
 pub struct Rng(pub u64);
 
+#[cfg(not(target_arch = "spirv"))]
 impl Rng {
     pub fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -21,7 +29,7 @@ impl Rng {
         (self.next() % n as u64) as u32
     }
     pub fn angle(&mut self) -> f32 {
-        self.range(0.0, std::f32::consts::TAU)
+        self.range(0.0, core::f32::consts::TAU)
     }
     pub fn pick<T: Copy>(&mut self, items: &[T]) -> T {
         items[self.below(items.len() as u32) as usize]
@@ -90,24 +98,32 @@ const COORD_NOISE: f32 = 0.12;
 const COORD_NOISE_FREQ: f32 = 0.35;
 // The steepest `perlin` gets: twice the fade's slope at a cell's middle, 1.875.
 pub const PERLIN_SLOPE: f32 = 3.75;
+// The most `perlin` reaches either way, whatever its hashes: its corners' gradients all leaning toward one point.
+#[cfg(not(target_arch = "spirv"))]
+pub const PERLIN_MOST: f32 = 1.04;
 
-struct Layer {
-    bottom: f32,
-    hardness: f32,
-    color: Vec3,
+words! {
+    struct Layer {
+        bottom: f32,
+        hardness: f32,
+        color: Vec3,
+    }
 }
 
-pub struct Strata {
-    pub normal: Vec3,
-    fold_dir: Vec3,
-    fold_amp: f32,
-    fold_freq: f32,
-    nseed: u32,
-    layers: Vec<Layer>,
+words! {
+    pub struct Strata {
+        pub normal: Vec3,
+        fold_dir: Vec3,
+        fold_amp: f32,
+        fold_freq: f32,
+        nseed: u32,
+        layers: List<Layer>,
+    }
 }
 
 impl Strata {
-    pub fn new(r: &mut Rng, nseed: u32, tilt: f32, thickness: (f32, f32), palette: [[f32; 3]; 3]) -> Self {
+    #[cfg(not(target_arch = "spirv"))]
+    pub fn new(r: &mut Rng, nseed: u32, tilt: f32, thickness: (f32, f32), palette: [[f32; 3]; 3], heap: &mut Heap) -> Self {
         let az = r.angle();
         let normal = Vec3::new(tilt.sin() * az.cos(), tilt.cos(), tilt.sin() * az.sin()).normalize();
         let fold_az = r.angle();
@@ -130,7 +146,7 @@ impl Strata {
             fold_amp: r.range(0.0, 0.5),
             fold_freq: r.range(0.2, 0.5),
             nseed,
-            layers,
+            layers: heap.list(&layers),
         }
     }
 
@@ -146,60 +162,87 @@ impl Strata {
         (self.normal + self.fold_dir * fold).length() + COORD_NOISE * COORD_NOISE_FREQ * PERLIN_SLOPE
     }
 
-    pub fn layer_at(&self, b: f32) -> (usize, f32, f32) {
-        let i = self.layers.partition_point(|l| l.bottom <= b).saturating_sub(1);
-        let (bottom, top) = self.span(i);
+    /// How far `coord` strays either way from the plane through the origin square to `normal`, and the most it grows per
+    /// metre anywhere.
+    #[cfg(not(target_arch = "spirv"))]
+    pub fn wander(&self) -> (f32, f32) {
+        (
+            self.fold_amp + COORD_NOISE * PERLIN_MOST,
+            self.normal.length() + self.fold_amp * self.fold_freq + COORD_NOISE * COORD_NOISE_FREQ * PERLIN_SLOPE,
+        )
+    }
+
+    pub fn layer_at(&self, w: &[u32], b: f32) -> (usize, f32, f32) {
+        // The first bed starting above `b`, less one.
+        let (mut lo, mut hi) = (0, self.layers.len());
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if self.layers.get(w, mid).bottom <= b {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        let i = lo.max(1) - 1;
+        let (bottom, top) = self.span(w, i);
         (i, b - bottom, top - b)
     }
 
-    pub fn softness(&self, i: usize) -> f32 {
-        1.0 - self.layers.get(i).map_or(1.0, |l| l.hardness)
+    pub fn softness(&self, w: &[u32], i: usize) -> f32 {
+        if i < self.layers.len() {
+            1.0 - self.layers.get(w, i).hardness
+        } else {
+            0.0
+        }
     }
 
     /// Where bed `i` starts and ends; past the last, beds a metre thick go on.
-    pub fn span(&self, i: usize) -> (f32, f32) {
+    pub fn span(&self, w: &[u32], i: usize) -> (f32, f32) {
         let last = self.layers.len() - 1;
-        let bottom = |i: usize| self.layers.get(i).map_or_else(|| self.layers[last].bottom + (i - last) as f32, |l| l.bottom);
+        let bottom =
+            |i: usize| if i < self.layers.len() { self.layers.get(w, i).bottom } else { self.layers.get(w, last).bottom + (i - last) as f32 };
         (bottom(i), bottom(i + 1))
     }
 
     /// A per-layer value, eased across each parting over `width` metres either side so the profile has no step.
-    pub fn blended(&self, b: f32, width: impl Fn(f32) -> f32, value: impl Fn(usize) -> f32) -> f32 {
-        let (i, below, above) = self.layer_at(b);
+    pub fn blended(&self, w: &[u32], b: f32, width: impl Fn(f32) -> f32, value: impl Fn(usize) -> f32) -> f32 {
+        let (i, below, above) = self.layer_at(w, b);
         let v = value(i);
-        let w = width(below + above);
-        if below < w && i > 0 {
+        let width = width(below + above);
+        if below < width && i > 0 {
             let edge = (v + value(i - 1)) * 0.5;
-            edge + (v - edge) * smoothstep(0.0, w, below)
-        } else if above < w {
+            edge + (v - edge) * smoothstep(0.0, width, below)
+        } else if above < width {
             let edge = (v + value(i + 1)) * 0.5;
-            edge + (v - edge) * smoothstep(0.0, w, above)
+            edge + (v - edge) * smoothstep(0.0, width, above)
         } else {
             v
         }
     }
 
-    pub fn smooth_softness(&self, b: f32, blend: f32) -> f32 {
-        self.blended(b, |thickness| blend * thickness, |i| self.softness(i))
+    pub fn smooth_softness(&self, w: &[u32], b: f32, blend: f32) -> f32 {
+        self.blended(w, b, |thickness| blend * thickness, |i| self.softness(w, i))
     }
 
     /// Makes the beds above `b` one massive cap, hard and near one colour, over beds that lie flat.
-    pub fn harden_above(&mut self, b: f32) {
+    #[cfg(not(target_arch = "spirv"))]
+    pub fn harden_above(&mut self, heap: &mut Heap, b: f32) {
         self.fold_amp = 0.0;
-        let cap: Vec<&mut Layer> = self.layers.iter_mut().filter(|l| l.bottom > b).collect();
-        let mean = cap.iter().map(|l| l.color).sum::<Vec3>() / cap.len().max(1) as f32;
-        for l in cap {
-            l.hardness = 1.0;
-            l.color = l.color.lerp(mean, 0.7);
+        let cap: Vec<usize> = (0..self.layers.len()).filter(|&i| self.layers.get(&heap.0, i).bottom > b).collect();
+        let mean = cap.iter().map(|&i| self.layers.get(&heap.0, i).color).sum::<Vec3>() / cap.len().max(1) as f32;
+        for i in cap {
+            let l = self.layers.get(&heap.0, i);
+            heap.set(self.layers, i, Layer { hardness: 1.0, color: l.color.lerp(mean, 0.7), ..l });
         }
     }
 
     /// A bed's colour, grading into its neighbours' across a contact that wanders, and stained below by the bed above,
     /// whose colour washes down over it in streaks that fade with depth under the contact.
-    pub fn banded(&self, p: Vec3) -> Vec3 {
+    #[cfg(not(target_arch = "spirv"))]
+    pub fn banded(&self, w: &[u32], p: Vec3) -> Vec3 {
         let b = self.coord(p) + 0.12 * perlin(p * 0.9, self.nseed ^ 61);
-        let (i, below, above) = self.layer_at(b);
-        let color = |k: usize| self.layers.get(k).map_or(self.layers[self.layers.len() - 1].color, |l| l.color);
+        let (i, below, above) = self.layer_at(w, b);
+        let color = |k: usize| self.layers.get(w, k.min(self.layers.len() - 1)).color;
         let grade = 0.2 * (below + above);
         let mut c = color(i);
         if i > 0 && below < grade {
@@ -216,10 +259,12 @@ impl Strata {
     }
 
     /// The beds' colours mixed: rock with no beds to show.
-    pub fn plain(&self, p: Vec3) -> Vec3 {
-        self.layers.iter().map(|l| l.color).sum::<Vec3>() / self.layers.len() as f32 * self.mottle(p)
+    #[cfg(not(target_arch = "spirv"))]
+    pub fn plain(&self, w: &[u32], p: Vec3) -> Vec3 {
+        (0..self.layers.len()).map(|i| self.layers.get(w, i).color).sum::<Vec3>() / self.layers.len() as f32 * self.mottle(p)
     }
 
+    #[cfg(not(target_arch = "spirv"))]
     fn mottle(&self, p: Vec3) -> f32 {
         0.9 + 0.2 * perlin(p * 0.7, self.nseed ^ 17)
     }
@@ -231,11 +276,16 @@ fn unit_noise(n: f32) -> f32 {
 
 pub const GROUND: Vec3 = Vec3::new(0.55, 0.47, 0.37);
 
-const TETRAHEDRON: [Vec3; 4] = [Vec3::new(1.0, -1.0, -1.0), Vec3::new(-1.0, -1.0, 1.0), Vec3::new(-1.0, 1.0, -1.0), Vec3::new(1.0, 1.0, 1.0)];
+pub const TETRAHEDRON: [Vec3; 4] = [Vec3::new(1.0, -1.0, -1.0), Vec3::new(-1.0, -1.0, 1.0), Vec3::new(-1.0, 1.0, -1.0), Vec3::new(1.0, 1.0, 1.0)];
 
 /// Four times the step times the gradient, from four samples.
+#[allow(clippy::needless_range_loop, reason = "the GPU takes no iterators")]
 pub fn gradient(f: impl Fn(Vec3) -> f32, p: Vec3, h: f32) -> Vec3 {
-    TETRAHEDRON.iter().fold(Vec3::ZERO, |acc, &o| acc + o * f(p + o * h))
+    let mut g = Vec3::ZERO;
+    for k in 0..4 {
+        g += TETRAHEDRON[k] * f(p + TETRAHEDRON[k] * h);
+    }
+    g
 }
 
 pub fn warp(p: Vec3, freq: f32, seed: u32) -> Vec3 {

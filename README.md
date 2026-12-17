@@ -370,8 +370,9 @@ bottom:
 
 ## Run it
 
-Needs Rust; `nix-shell` provides the toolchain. `render` and `turntable` draw with
-Vulkan and need a driver for it. `gen` only generates and reports timings.
+Needs Rust nightly with rust-gpu's backend, which `nix-shell` provides. `render` and `turntable` draw with
+Vulkan and need a driver for it. `gen` only generates and reports timings. Where there is a GPU the field is sampled
+on it; `--cpu` samples it on the CPU instead.
 
 ```
 cargo run --release -- render --kind hoodoos --seed 4 --out rock.png
@@ -395,40 +396,66 @@ Middle, the default camera now.
 Right, [Bowerman's Nose, Dartmoor](https://commons.wikimedia.org/wiki/File:Bowerman%27s_Nose_-_panoramio.jpg)
 by Mark A Coleman, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), cropped; the crop alone is `docs/tor-photo.jpg`.
 
-As a library, without the viewer:
+As a library, without the viewer, on stable Rust and the CPU alone:
 
 ```
 outcrop = { git = "https://github.com/bddap-bot/outcrop", default-features = false }
 ```
+
+The `gpu` feature adds `Gpu`, which `generate` takes as its `Sampler`.
 
 `outcrop::DETAIL_WGSL` is the shader code for the fine detail and the layers drawn per pixel, for your own renderer
 to include.
 
 ## Speed
 
-Generating runs on the CPU. `--seed 3` of each kind at `--voxel 0.15` (15 cm cells; the default is 6 cm), the faster of
-two runs on 8 threads of a desktop CPU with nothing else on those cores. For every kind but karst, which stands in its own
-bedrock, most of the triangles are the talus:
+The field has one definition, in Rust: rust-gpu compiles the source the CPU runs into the SPIR-V the GPU runs, so a
+change to the rock is made once and both evaluate it. A shader written by hand, or generated from a description of the
+field, would be a second copy to keep in step or a second language to change the look in.
 
-| kind | triangles | field | meshing | shading | total |
-|---|---|---|---|---|---|
-| butte | unmeasured | | | | |
-| cuesta | unmeasured | | | | |
-| tor | 67k | 0.27 s | 0.24 s | 0.08 s | 0.62 s |
-| arch | 87k | 0.40 s | 0.32 s | 0.10 s | 0.85 s |
-| hoodoos | 68k | 0.45 s | 0.28 s | 0.09 s | 0.82 s |
-| karst | 49k | 0.26 s | 0.15 s | 0.04 s | 0.46 s |
-| dome | 106k | 4.00 s | 1.95 s | 1.04 s | 7.01 s |
-| columns | 1201k | 34.37 s | 12.44 s | 2.95 s | 50.71 s |
+On the GPU the mesher samples the field on its grid, finds where the surface crosses the grid's edges and the normal
+there, measures rock too thin for the grid to hold, and reads the normal and the rock's own field at every vertex, each
+step as one batch. Both paths give the same field to within the GPU's rounding: `tests/gpu.rs` compares them at points
+through and around every kind, where they agree to a fifth of a millimetre.
 
-Columns are the slowest: the face of one flow runs 60 to 80 m along its valley side, and nearly all of the flow's volume
-lies within the band near the surface that the mesher samples exactly.
+Regenerating every picture on this page and in `docs/math.md` (`docs/render.sh`, then `docs/math/render.sh`) took 35
+minutes with the field on the CPU and 14 with it on the GPU, one run each on the same machine.
 
-Evaluating the field is the slow part: sampling it near the surface, then again for the normal at every edge crossing and
-at every vertex, a few million evaluations of layered noise per formation. Each node is evaluated once; the occlusion,
-the rock overhead and the lip above a vertex, and the sky the land around the rock sees, are read from the field as the
-mesher sampled it. The field is a pure function of position, which is what a GPU compute pass is good at; moving it there
-is the next step for speed.
+Each formation, `--seed 3` at the default 6 cm cell (columns at 10 cm), on 8 cores of a desktop CPU with nothing else
+on them and an NVIDIA GeForce RTX 2080; seconds, the median of three runs, before (the field on the CPU) and after:
+
+| kind | triangles | setup | field | meshing | shading | total |
+|---|---|---|---|---|---|---|
+| butte | 891k | 0.4 → 2.2 | 46.2 → 3.0 | 10.3 → 3.5 | 4.8 → 0.8 | 61.8 → 9.8 |
+| cuesta | 554k | 0.2 → 2.5 | 20.6 → 1.9 | 7.7 → 2.2 | 4.1 → 0.7 | 32.7 → 7.4 |
+| tor | 454k | 0.0 → 0.3 | 1.6 → 1.2 | 2.0 → 1.8 | 0.5 → 0.3 | 4.2 → 3.8 |
+| columns | 2864k | 0.7 → 0.7 | 98.4 → 10.4 | 33.7 → 16.4 | 7.3 → 3.4 | 141.2 → 31.7 |
+| arch | 615k | 0.0 → 0.3 | 4.3 → 1.7 | 3.3 → 2.5 | 0.9 → 0.4 | 8.7 → 5.1 |
+| hoodoos | 471k | 0.0 → 0.3 | 3.9 → 1.2 | 2.3 → 1.6 | 0.7 → 0.3 | 7.0 → 3.5 |
+| karst | 478k | 0.0 → 0.3 | 3.4 → 0.8 | 1.4 → 1.3 | 0.4 → 0.3 | 5.2 → 2.7 |
+| dome | 735k | 0.0 → 0.3 | 20.8 → 1.3 | 9.7 → 2.0 | 5.5 → 1.1 | 36.1 → 4.8 |
+
+![seconds per formation before and after, per kind](docs/speed.png)
+
+The GPU is shared with other work, which can hold a run back for a while before it starts; the medians are of runs
+that had it to themselves. Setup after includes opening the GPU, about 0.3 s.
+
+Sampling the field was the slow part, and on the GPU it is fast: a million samples near a butte's surface take 0.15 s
+there and 10 s on one CPU thread. What is slow now is on the CPU:
+
+- Meshing: dual contouring, breaking wedges thinner than the grid holds and keeping rock that rests on nothing out of the
+  mesh walk a grid as large as the formation's bounds, node by node.
+- The rest of the field step: the mesher fills that whole grid by interpolating the coarse samples, then lists the nodes
+  near the surface to sample exactly. The GPU's share of a tor's 1.2 s is under 0.2 s; columns, whose grid runs the
+  length of their valley side, spend 10 s there.
+- Setup of butte and cuesta: the face of every joint block is found once, on the CPU, before the field can be sampled.
+
+So a formation takes 3 to 10 s, not the half second a GPU field alone would allow; the next step for speed is meshing on
+the GPU too, or meshing only the blocks near the surface instead of the whole grid.
+
+The first run after a build waits while the driver compiles the field: a second or two for most kinds, and up to a
+minute for butte and cuesta, whose field is the largest. What it compiled is kept in `~/.cache/outcrop/`, and later
+runs start at once.
 
 The per-pixel detail evaluates the relief four times at every pixel, which a mobile headset cannot spare; there it
 belongs in a baked normal map.

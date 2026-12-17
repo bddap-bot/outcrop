@@ -1,6 +1,6 @@
 use crate::cover::{Exposure, NO_VEIN};
 use crate::noise::trilinear;
-use crate::shape::{gradient, smoothstep};
+use crate::shape::{gradient, smoothstep, TETRAHEDRON};
 use crate::{Formation, Stage, Surface};
 use glam::Vec3;
 use rayon::prelude::*;
@@ -38,6 +38,13 @@ pub struct Timings {
 }
 
 const BLOCK: usize = 4;
+
+// A grid edge's crossing by key (its first node times three plus its axis), where it lies and the normal there.
+type Crossing = (usize, Vec3, Vec3);
+// An edge still to search for its crossing: its key, first end, direction, the field at both ends, and steps to take.
+type Probe = (usize, Vec3, Vec3, f32, f32, usize);
+// The chords through a node, by direction and length in cells.
+type Chords = Vec<(Vec3, f32)>;
 // Heights above a vertex probed for rock overhead, which keeps rain off it.
 const SHELTER: [f32; 3] = [0.4, 1.2, 2.5];
 // Distances up the face probed for the lip that sheds water down it, and what is taken when none is found.
@@ -70,18 +77,63 @@ impl Sampled {
     }
 }
 
-pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Sampled, Timings) {
+/// Where the mesher samples the field on its grid.
+#[derive(Clone, Copy)]
+pub enum Sampler<#[cfg(feature = "gpu")] 'a> {
+    Cpu,
+    #[cfg(feature = "gpu")]
+    Gpu(&'a crate::Gpu),
+}
+
+// The field in bulk at grid nodes, by index.
+#[derive(Clone, Copy)]
+pub(crate) enum Bulk<'a> {
+    Cpu(core::marker::PhantomData<&'a ()>),
+    #[cfg(feature = "gpu")]
+    Gpu(&'a crate::Gpu, &'a Formation, Stage),
+}
+
+impl Bulk<'_> {
+    /// The body's own field of `f` at `points`, without its talus or the ground.
+    fn carve(self, f: &Formation, stage: Stage, points: &[Vec3]) -> Vec<f32> {
+        match self {
+            Bulk::Cpu(_) => points.par_iter().map(|&p| f.carve(p, stage)).collect(),
+            #[cfg(feature = "gpu")]
+            Bulk::Gpu(g, ..) => g.carve(f, stage, crate::gpu::Points::At(points)),
+        }
+    }
+
+    /// The field at `points`, which `eval` gives one at a time.
+    fn at(self, eval: &(impl Fn(Vec3) -> f32 + Sync), points: &[Vec3]) -> Vec<f32> {
+        match self {
+            Bulk::Cpu(_) => points.par_iter().map(|&p| eval(p)).collect(),
+            #[cfg(feature = "gpu")]
+            Bulk::Gpu(g, f, stage) => g.eval(f, stage, crate::gpu::Points::At(points)),
+        }
+    }
+}
+
+pub fn generate(f: &Formation, voxel: f32, stage: Stage, sampler: Sampler) -> (Mesh, Sampled, Timings) {
     let mut t = Timings::default();
     let (lo, hi) = f.bounds();
-    let (positions, indices, sampled) = contour(&|p| f.eval(p, stage), lo, hi, voxel, &mut t);
+    let bulk = match sampler {
+        #[cfg(feature = "gpu")]
+        Sampler::Gpu(g) => Bulk::Gpu(g, f, stage),
+        Sampler::Cpu => Bulk::Cpu(core::marker::PhantomData),
+    };
+    let (positions, indices, sampled) = contour(&|p| f.eval(p, stage), bulk, lo, hi, voxel, &mut t);
 
     let t2 = std::time::Instant::now();
     let h = voxel * 0.5;
     let scale = f.scale(stage);
+    let grads = gradients(&|points: &[Vec3]| bulk.at(&|p| f.eval(p, stage), points), &positions, h);
+    let rock =
+        if stage >= Stage::Weathering && f.field.talus.some { bulk.carve(f, Stage::Weathering, &positions) } else { vec![0.0; positions.len()] };
     let shaded: Vec<Vertex> = positions
         .par_iter()
-        .map(|&p| {
-            let g = gradient(|q| f.eval(q, stage), p, h);
+        .zip(&grads)
+        .zip(&rock)
+        .map(|((&p, &g), &rock)| {
             let nrm = g.try_normalize().unwrap_or(Vec3::Y);
             // Occlusion reads the field as distance. A scaled-down field is rescaled by its slope here, never below the
             // kind's own factor: in a sharp crease the probes straddle two faces and report a slope that is too small.
@@ -109,7 +161,7 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage) -> (Mesh, Sampled, Timi
                     below = (up, d);
                 }
                 let broad = gradient(|q| sampled.at(q), p, BROAD).try_normalize().unwrap_or(nrm);
-                f.surface(p, nrm, &Exposure { sky: ao, shelter: shelter / SHELTER.len() as f32, lip, broad })
+                f.surface(p, nrm, &Exposure { sky: ao, shelter: shelter / SHELTER.len() as f32, lip, broad }, rock)
             } else {
                 (Surface { color: Vec3::splat(0.6), lamination: 0.0, grain: 0.0, cracks: 0.0, fresh: 0.0 }, [-1.0, -1.0, -1.0, NO_VEIN])
             };
@@ -154,7 +206,7 @@ struct Grid {
 }
 
 /// The field sampled on the grid: exactly near the surface, interpolated from a coarser grid elsewhere.
-fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32, t: &mut Timings) -> Grid {
+fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), bulk: Bulk, lo: Vec3, hi: Vec3, voxel: f32, t: &mut Timings) -> Grid {
     let t0 = std::time::Instant::now();
     let size = hi - lo;
     let cells = (size / voxel).ceil().as_uvec3();
@@ -163,27 +215,42 @@ fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32, 
     let node = |x: usize, y: usize, z: usize| lo + Vec3::new(x as f32, y as f32, z as f32) * voxel;
     let idx = |x: usize, y: usize, z: usize| (z * n[1] + y) * n[0] + x;
 
+    let at_nodes = |nodes: &[usize]| -> Vec<f32> {
+        match bulk {
+            Bulk::Cpu(_) => nodes.par_iter().map(|&i| eval(node(i % n[0], (i / n[0]) % n[1], i / (n[0] * n[1])))).collect(),
+            #[cfg(feature = "gpu")]
+            Bulk::Gpu(g, f, stage) => {
+                let nodes: Vec<u32> = nodes.iter().map(|&i| u32::try_from(i).expect("the grid fits 32-bit indices")).collect();
+                g.eval(f, stage, crate::gpu::Points::Nodes { lo, voxel, n, nodes: &nodes })
+            }
+        }
+    };
     let cn = [nb[0] + 1, nb[1] + 1, nb[2] + 1];
-    let coarse: Vec<f32> = (0..cn[0] * cn[1] * cn[2])
-        .into_par_iter()
+    let coarse_nodes: Vec<usize> = (0..cn[0] * cn[1] * cn[2])
         .map(|i| {
             let (x, y, z) = (i % cn[0], (i / cn[0]) % cn[1], i / (cn[0] * cn[1]));
-            eval(node(x * BLOCK, y * BLOCK, z * BLOCK))
+            idx(x * BLOCK, y * BLOCK, z * BLOCK)
         })
         .collect();
+    let coarse = at_nodes(&coarse_nodes);
     let cidx = |x: usize, y: usize, z: usize| (z * cn[1] + y) * cn[0] + x;
     let reach = 0.5 * BLOCK as f32 * voxel * 3f32.sqrt() * 1.6 + 0.08;
-    let near: Vec<[usize; 3]> = (0..nb[0] * nb[1] * nb[2])
-        .filter_map(|i| {
+    let near: Vec<bool> = (0..nb[0] * nb[1] * nb[2])
+        .into_par_iter()
+        .map(|i| {
             let (x, y, z) = (i % nb[0], (i / nb[0]) % nb[1], i / (nb[0] * nb[1]));
             let mut lo = f32::MAX;
             for c in 0..8 {
                 lo = lo.min(coarse[cidx(x + (c & 1), y + ((c >> 1) & 1), z + (c >> 2))].abs());
             }
-            (lo < reach).then_some([x, y, z])
+            lo < reach
         })
         .collect();
-
+    // The blocks a node lies in along one axis: its own, and the one before where it is on their shared face.
+    let blocks = |c: usize, count: usize| {
+        let own = (c / BLOCK).min(count - 1);
+        (if c.is_multiple_of(BLOCK) && c > 0 { own.min(c / BLOCK - 1) } else { own }, own)
+    };
     let mut field: Vec<f32> = (0..n[0] * n[1] * n[2])
         .into_par_iter()
         .map(|i| {
@@ -194,18 +261,14 @@ fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32, 
             trilinear(|dx, dy, dz| coarse[cidx(bx + dx, by + dy, bz + dz)], Vec3::new(fx, fy, fz))
         })
         .collect();
-    let mut surface_nodes: Vec<usize> = near
-        .iter()
-        .flat_map(|&[bx, by, bz]| {
-            (0..(BLOCK + 1).pow(3)).map(move |k| {
-                let (x, y, z) = (k % (BLOCK + 1), (k / (BLOCK + 1)) % (BLOCK + 1), k / (BLOCK + 1).pow(2));
-                idx(bx * BLOCK + x, by * BLOCK + y, bz * BLOCK + z)
-            })
+    let surface_nodes: Vec<usize> = (0..n[0] * n[1] * n[2])
+        .into_par_iter()
+        .filter(|&i| {
+            let (x, y, z) = (blocks(i % n[0], nb[0]), blocks((i / n[0]) % n[1], nb[1]), blocks(i / (n[0] * n[1]), nb[2]));
+            (z.0..=z.1).any(|bz| (y.0..=y.1).any(|by| (x.0..=x.1).any(|bx| near[(bz * nb[1] + by) * nb[0] + bx])))
         })
         .collect();
-    surface_nodes.par_sort_unstable();
-    surface_nodes.dedup();
-    let exact: Vec<f32> = surface_nodes.par_iter().map(|&i| eval(node(i % n[0], (i / n[0]) % n[1], i / (n[0] * n[1])))).collect();
+    let exact = at_nodes(&surface_nodes);
     for (&i, &v) in surface_nodes.iter().zip(&exact) {
         field[i] = v;
     }
@@ -217,11 +280,17 @@ fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32, 
 /// Breaks off rock thinner than the grid holds and cleans up what is thinner than a cell. Returns, sorted by node, each
 /// rock node the break examined with its value in cells (positive: broken) and the break's normal, and the nodes the
 /// cleanup changed.
-fn break_rock(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, voxel: f32, grid: &mut Grid) -> (Vec<(usize, f32, Vec3)>, Vec<usize>) {
+fn break_rock(
+    eval: &(impl Fn(Vec3) -> f32 + Sync),
+    many: &(impl Fn(&[Vec3]) -> Vec<f32> + Sync),
+    lo: Vec3,
+    voxel: f32,
+    grid: &mut Grid,
+) -> (Vec<(usize, f32, Vec3)>, Vec<usize>) {
     let Grid { n, field, surface } = grid;
     let n = *n;
     let above_ground = |i: usize| lo.y + ((i / n[0]) % n[1]) as f32 * voxel >= 0.0;
-    let mut breaks = break_wedges(field, n, surface, above_ground, |g| eval(lo + g * voxel));
+    let mut breaks = break_wedges(field, n, surface, above_ground, |gs: &[Vec3]| many(&gs.iter().map(|&g| lo + g * voxel).collect::<Vec<_>>()));
     let node = |i: usize| lo + Vec3::new((i % n[0]) as f32, ((i / n[0]) % n[1]) as f32, (i / (n[0] * n[1])) as f32) * voxel;
     for b in breaks.iter().filter(|b| b.1 > 0.0) {
         field[b.0] = b.1 * voxel;
@@ -236,10 +305,18 @@ fn break_rock(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, voxel: f32, grid: 
 }
 
 /// The surface where `eval` crosses zero inside `lo..hi`, as vertices and triangles.
-pub(crate) fn contour(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, voxel: f32, t: &mut Timings) -> (Vec<Vec3>, Vec<u32>, Sampled) {
-    let mut grid = sample(eval, lo, hi, voxel, t);
+pub(crate) fn contour(
+    eval: &(impl Fn(Vec3) -> f32 + Sync),
+    bulk: Bulk,
+    lo: Vec3,
+    hi: Vec3,
+    voxel: f32,
+    t: &mut Timings,
+) -> (Vec<Vec3>, Vec<u32>, Sampled) {
+    let many = |points: &[Vec3]| bulk.at(eval, points);
+    let mut grid = sample(eval, bulk, lo, hi, voxel, t);
     let t1 = std::time::Instant::now();
-    let (breaks, changed) = break_rock(eval, lo, voxel, &mut grid);
+    let (breaks, changed) = break_rock(eval, &many, lo, voxel, &mut grid);
     let Grid { n, field, .. } = grid;
     let node = |x: usize, y: usize, z: usize| lo + Vec3::new(x as f32, y as f32, z as f32) * voxel;
     let idx = |x: usize, y: usize, z: usize| (z * n[1] + y) * n[0] + x;
@@ -271,7 +348,7 @@ pub(crate) fn contour(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, 
         .collect();
     // Each edge the surface crosses is shared by four cells, so its crossing and the field's normal there are found
     // once. The list comes out sorted by key.
-    let crossings: Vec<(usize, Vec3, Vec3)> = crossed
+    let ends: Vec<Result<Crossing, Probe>> = crossed
         .par_iter()
         .map(|&(i, axis, [x, y, z], q)| {
             let j = idx(q[0], q[1], q[2]);
@@ -285,13 +362,17 @@ pub(crate) fn contour(eval: &(impl Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, 
             };
             if let Some((&(_, value, normal), kept, from, to)) = on_break {
                 let kept = kept.map_or(DEEPEST, |b| b.1.min(0.0));
-                return (i * 3 + axis, from.lerp(to, value / (value - kept)), normal);
+                return Ok((i * 3 + axis, from.lerp(to, value / (value - kept)), normal));
             }
             let steps = if refine(i, j) { CROSSING_STEPS } else { 0 };
-            let at = crossing_along(eval, pi, Vec3::AXES[axis], voxel, field[i], field[j], steps);
-            (i * 3 + axis, at, gradient(eval, at, voxel * GRADIENT_STEP).normalize_or_zero())
+            Err((i * 3 + axis, pi, Vec3::AXES[axis], field[i], field[j], steps))
         })
         .collect();
+    let probes: Vec<_> = ends.iter().filter_map(|e| e.err()).collect();
+    let found = crossings_along(&many, &probes.iter().map(|&(_, from, dir, a, b, steps)| (from, dir, voxel, a, b, steps)).collect::<Vec<_>>());
+    let normals = gradients(&many, &found, voxel * GRADIENT_STEP);
+    let mut probed = probes.iter().zip(found.iter().zip(&normals)).map(|(p, (&at, &g))| (p.0, at, g.normalize_or_zero()));
+    let crossings: Vec<Crossing> = ends.iter().map(|e| e.unwrap_or_else(|_| probed.next().expect("a crossing per probe"))).collect();
     let crossing = |key: usize| crossings.binary_search_by_key(&key, |c| c.0).ok().map(|i| &crossings[i]);
     let slabs: Vec<Vec<(usize, Vec3, f32)>> = (0..c[2])
         .into_par_iter()
@@ -460,7 +541,7 @@ fn break_wedges(
     n: [usize; 3],
     nodes: &[usize],
     above_ground: impl Fn(usize) -> bool + Sync,
-    field_at: impl Fn(Vec3) -> f32 + Sync,
+    many: impl Fn(&[Vec3]) -> Vec<f32> + Sync,
 ) -> Vec<(usize, f32, Vec3)> {
     let sample = |g: Vec3| -> Option<f32> {
         let base = g.floor();
@@ -473,72 +554,77 @@ fn break_wedges(
     };
     let directions: Vec<Vec3> =
         (14..27).map(|k| Vec3::new((k % 3) as f32 - 1.0, ((k / 3) % 3) as f32 - 1.0, (k / 9) as f32 - 1.0).normalize()).collect();
-    // Where along `dir` from `at` rock gives way to air, in cells, within the probe: on the samples to find what is thin,
-    // and on the field itself for the faces of what is, since the samples round a sharp edge and lose its faces' normals.
-    let exit = |at: Vec3, dir: Vec3, v: f32, field: &(dyn Fn(Vec3) -> Option<f32> + Sync), steps: usize| -> Option<f32> {
+    // Where along `dir` from `at` rock gives way to air, in cells, within the probe, on the samples.
+    let exit = |at: Vec3, dir: Vec3, v: f32| -> Option<f32> {
         let (mut t0, mut v0) = (0.0, v);
         for k in 1..=(PROBE_CELLS * 2.0) as usize {
             let t = k as f32 * 0.5;
-            let vt = field(at + dir * t)?;
+            let vt = sample(at + dir * t)?;
             if vt >= 0.0 {
-                let p = crossing_along(&|p| field(p).unwrap_or(0.0), at + dir * t0, dir, t - t0, v0, vt, steps);
+                let p = crossing_along(&|p| sample(p).unwrap_or(0.0), at + dir * t0, dir, t - t0, v0, vt, 0);
                 return Some((p - at).dot(dir));
             }
             (t0, v0) = (t, vt);
         }
         None
     };
-    let face = |at: Vec3, dir: Vec3, v: f32| -> Option<(f32, Vec3)> {
-        let t = exit(at, dir, v, &|p| Some(field_at(p)), CROSSING_STEPS)?;
-        Some((t, gradient(&field_at, at + dir * t, GRADIENT_STEP).try_normalize()?))
-    };
-    let mut out: Vec<(usize, f32, Vec3)> = nodes
+    // Each surface rock node that is not buried in rock, and the chords through it that the samples find.
+    let probed: Vec<(usize, Vec3, Chords)> = nodes
         .par_iter()
         .filter_map(|&i| {
             // A node at zero is air.
             let mine = |j: usize| field[j] < 0.0;
             let v = field[i];
-            if !mine(i) || !above_ground(i) {
-                return None;
-            }
-            if around(i, n).all(mine) {
+            if !mine(i) || !above_ground(i) || around(i, n).all(mine) {
                 return None;
             }
             let at = Vec3::new((i % n[0]) as f32, ((i / n[0]) % n[1]) as f32, (i / (n[0] * n[1])) as f32);
-            let chords: Vec<(Vec3, f32)> =
-                directions.iter().filter_map(|&d| Some((d, exit(at, d, v, &sample, 0)? + exit(at, -d, v, &sample, 0)?))).collect();
-            let thinnest = chords.iter().map(|c| c.1).fold(f32::MAX, f32::min);
-            if thinnest >= BREAK_CELLS * OBLIQUE {
-                return Some((i, (BREAK_CELLS - thinnest).max(DEEPEST), Vec3::ZERO));
-            }
-            // Each chord that may cross rock thin enough to matter as its direction, its length, the angle its faces close at,
-            // their bisector, and the rock's width at the node square to the bisector, which no grid direction measures.
-            let thin: Vec<(Vec3, f32, f32, Vec3, f32)> = chords
-                .iter()
-                .filter(|c| c.1 < BREAK_CELLS * OBLIQUE)
-                .filter_map(|&(d, _)| {
-                    let ((ta, n1), (tb, n2)) = (face(at, d, field_at(at))?, face(at, -d, field_at(at))?);
-                    let closing = (-n1.dot(n2)).clamp(-1.0, 1.0).acos();
-                    let (bisector, across) = ((n1 + n2).normalize_or_zero(), (n1 - n2).normalize_or_zero());
-                    let width = (ta + tb) * d.dot(across).abs() - (closing * 0.5).tan() * (tb - ta) * d.dot(bisector);
-                    Some((d, ta + tb, closing, bisector, width))
-                })
-                .collect();
-            let sharp: Vec<_> = thin.iter().filter(|c| c.2 < WEDGE.to_radians()).collect();
-            let sharp_thinnest = sharp.iter().map(|c| c.1).fold(f32::MAX, f32::min);
-            let narrow: Vec<Vec3> = sharp.iter().filter(|c| c.1 <= SPIRE_CHORD * sharp_thinnest).map(|c| c.0).collect();
-            let spire =
-                narrow.iter().any(|a| narrow.iter().any(|b| a.dot(*b).abs() < SPIRE_SQUARE && a.cross(*b).normalize().y.abs() > SPIRE_UPRIGHT));
-            let mut best = ((BREAK_CELLS - thinnest).min(0.0), Vec3::ZERO);
-            for &(_, _, closing, bisector, width) in &thin {
-                let value = if !spire && closing < WEDGE.to_radians() { BREAK_CELLS } else { 0.0 } - width;
-                if value > best.0 {
-                    best = (value, bisector);
-                }
-            }
-            Some((i, best.0, best.1))
+            Some((i, at, directions.iter().filter_map(|&d| Some((d, exit(at, d, v)? + exit(at, -d, v)?))).collect()))
         })
         .collect();
+    // A chord that may cross rock thin enough to matter is measured again on the field itself, for its faces: the samples
+    // round a sharp edge and lose its faces' normals. Its two ends are found together for every such chord at once.
+    let ends: Vec<(usize, Vec3, Vec3)> = probed
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, _, chords))| chords.iter().map(|c| c.1).fold(f32::MAX, f32::min) < BREAK_CELLS * OBLIQUE)
+        .flat_map(|(k, (_, at, chords))| chords.iter().filter(|c| c.1 < BREAK_CELLS * OBLIQUE).flat_map(move |&(d, _)| [(k, *at, d), (k, *at, -d)]))
+        .collect();
+    let faces = field_faces(&many, &ends.iter().map(|e| (e.1, e.2)).collect::<Vec<_>>());
+    let mut e = 0;
+    let mut out: Vec<(usize, f32, Vec3)> = Vec::with_capacity(probed.len());
+    for (k, (i, _, chords)) in probed.iter().enumerate() {
+        let thinnest = chords.iter().map(|c| c.1).fold(f32::MAX, f32::min);
+        if thinnest >= BREAK_CELLS * OBLIQUE {
+            out.push((*i, (BREAK_CELLS - thinnest).max(DEEPEST), Vec3::ZERO));
+            continue;
+        }
+        // Each chord that may cross rock thin enough to matter as its direction, its length, the angle its faces close at,
+        // their bisector, and the rock's width at the node square to the bisector, which no grid direction measures.
+        let mut thin: Vec<(Vec3, f32, f32, Vec3, f32)> = Vec::new();
+        while e < ends.len() && ends[e].0 == k {
+            let d = ends[e].2;
+            if let (Some((ta, n1)), Some((tb, n2))) = (faces[e], faces[e + 1]) {
+                let closing = (-n1.dot(n2)).clamp(-1.0, 1.0).acos();
+                let (bisector, across) = ((n1 + n2).normalize_or_zero(), (n1 - n2).normalize_or_zero());
+                let width = (ta + tb) * d.dot(across).abs() - (closing * 0.5).tan() * (tb - ta) * d.dot(bisector);
+                thin.push((d, ta + tb, closing, bisector, width));
+            }
+            e += 2;
+        }
+        let sharp: Vec<_> = thin.iter().filter(|c| c.2 < WEDGE.to_radians()).collect();
+        let sharp_thinnest = sharp.iter().map(|c| c.1).fold(f32::MAX, f32::min);
+        let narrow: Vec<Vec3> = sharp.iter().filter(|c| c.1 <= SPIRE_CHORD * sharp_thinnest).map(|c| c.0).collect();
+        let spire = narrow.iter().any(|a| narrow.iter().any(|b| a.dot(*b).abs() < SPIRE_SQUARE && a.cross(*b).normalize().y.abs() > SPIRE_UPRIGHT));
+        let mut best = ((BREAK_CELLS - thinnest).min(0.0), Vec3::ZERO);
+        for &(_, _, closing, bisector, width) in &thin {
+            let value = if !spire && closing < WEDGE.to_radians() { BREAK_CELLS } else { 0.0 } - width;
+            if value > best.0 {
+                best = (value, bisector);
+            }
+        }
+        out.push((*i, best.0, best.1));
+    }
     out.sort_unstable_by_key(|b| b.0);
     out
 }
@@ -647,27 +733,114 @@ const CREASE_COS: f32 = 0.8;
 /// Where the field crosses zero between `from` and `from + dir * span`, given its values at the two ends. The field is
 /// not linear along an edge that a crease crosses, and the vertex is only as sharp as the crossings, so a few steps of
 /// false position (Illinois) refine the linear guess.
-fn crossing_along(eval: &(impl Fn(Vec3) -> f32 + Sync), from: Vec3, dir: Vec3, span: f32, a: f32, b: f32, steps: usize) -> Vec3 {
-    let (mut t0, mut f0, mut t1, mut f1) = (0.0, a, span, b);
-    let mut side = 0;
-    for _ in 0..steps {
-        let t = t0 + (t1 - t0) * f0 / (f0 - f1);
-        let ft = eval(from + dir * t);
-        if (ft < 0.0) == (f0 < 0.0) {
-            (t0, f0) = (t, ft);
-            if side == -1 {
-                f1 *= 0.5;
+// Where a sign change lies between two samples `a` and `b` a span apart: regula falsi, halving the value at a stuck end
+// (the Illinois variant), so a curved field still closes in from both sides.
+#[derive(Clone, Copy)]
+struct Bracket {
+    t0: f32,
+    f0: f32,
+    t1: f32,
+    f1: f32,
+    side: i8,
+}
+
+impl Bracket {
+    fn new(span: f32, a: f32, b: f32) -> Self {
+        Bracket { t0: 0.0, f0: a, t1: span, f1: b, side: 0 }
+    }
+
+    fn guess(&self) -> f32 {
+        self.t0 + (self.t1 - self.t0) * self.f0 / (self.f0 - self.f1)
+    }
+
+    fn take(&mut self, t: f32, ft: f32) {
+        if (ft < 0.0) == (self.f0 < 0.0) {
+            (self.t0, self.f0) = (t, ft);
+            if self.side == -1 {
+                self.f1 *= 0.5;
             }
-            side = -1;
+            self.side = -1;
         } else {
-            (t1, f1) = (t, ft);
-            if side == 1 {
-                f0 *= 0.5;
+            (self.t1, self.f1) = (t, ft);
+            if self.side == 1 {
+                self.f0 *= 0.5;
             }
-            side = 1;
+            self.side = 1;
         }
     }
-    from + dir * (t0 + (t1 - t0) * f0 / (f0 - f1))
+}
+
+fn crossing_along(eval: &(impl Fn(Vec3) -> f32 + Sync), from: Vec3, dir: Vec3, span: f32, a: f32, b: f32, steps: usize) -> Vec3 {
+    let mut br = Bracket::new(span, a, b);
+    for _ in 0..steps {
+        let t = br.guess();
+        br.take(t, eval(from + dir * t));
+    }
+    from + dir * br.guess()
+}
+
+/// `crossing_along` for many edges (from, dir, span, a, b, steps), each step's samples taken together.
+fn crossings_along(many: &impl Fn(&[Vec3]) -> Vec<f32>, edges: &[(Vec3, Vec3, f32, f32, f32, usize)]) -> Vec<Vec3> {
+    let mut brackets: Vec<Bracket> = edges.iter().map(|&(_, _, span, a, b, _)| Bracket::new(span, a, b)).collect();
+    for step in 0..edges.iter().map(|e| e.5).max().unwrap_or(0) {
+        let live: Vec<usize> = (0..edges.len()).filter(|&k| edges[k].5 > step).collect();
+        let ts: Vec<f32> = live.iter().map(|&k| brackets[k].guess()).collect();
+        let points: Vec<Vec3> = live.iter().zip(&ts).map(|(&k, &t)| edges[k].0 + edges[k].1 * t).collect();
+        for ((&k, &t), ft) in live.iter().zip(&ts).zip(many(&points)) {
+            brackets[k].take(t, ft);
+        }
+    }
+    edges.iter().zip(&brackets).map(|(e, br)| e.0 + e.1 * br.guess()).collect()
+}
+
+/// Where rock gives way to air along each ray (from, direction) within the probe, on the field itself: how far, and the
+/// field's normal there; none where no face is found. The rays' samples are taken together, a step at a time.
+fn field_faces(many: &impl Fn(&[Vec3]) -> Vec<f32>, rays: &[(Vec3, Vec3)]) -> Vec<Option<(f32, Vec3)>> {
+    let start = many(&rays.iter().map(|r| r.0).collect::<Vec<_>>());
+    let mut last: Vec<(f32, f32)> = start.iter().map(|&v| (0.0, v)).collect();
+    let mut found: Vec<Option<(f32, f32)>> = vec![None; rays.len()];
+    for k in 1..=(PROBE_CELLS * 2.0) as usize {
+        let t = k as f32 * 0.5;
+        let live: Vec<usize> = (0..rays.len()).filter(|&r| found[r].is_none()).collect();
+        let values = many(&live.iter().map(|&r| rays[r].0 + rays[r].1 * t).collect::<Vec<_>>());
+        for (&r, vt) in live.iter().zip(values) {
+            if vt >= 0.0 {
+                found[r] = Some((t, vt));
+            } else {
+                last[r] = (t, vt);
+            }
+        }
+    }
+    let hit: Vec<usize> = (0..rays.len()).filter(|&r| found[r].is_some()).collect();
+    let edges: Vec<_> = hit
+        .iter()
+        .map(|&r| {
+            let ((from, dir), (t0, v0), (t, vt)) = (rays[r], last[r], found[r].expect("a hit"));
+            (from + dir * t0, dir, t - t0, v0, vt, CROSSING_STEPS)
+        })
+        .collect();
+    let along: Vec<f32> = crossings_along(many, &edges).iter().zip(&hit).map(|(&p, &r)| (p - rays[r].0).dot(rays[r].1)).collect();
+    let normals = gradients(many, &hit.iter().zip(&along).map(|(&r, &t)| rays[r].0 + rays[r].1 * t).collect::<Vec<_>>(), GRADIENT_STEP);
+    let mut faces = vec![None; rays.len()];
+    for ((&r, &t), g) in hit.iter().zip(&along).zip(normals) {
+        faces[r] = g.try_normalize().map(|n| (t, n));
+    }
+    faces
+}
+
+/// `gradient` at many points, their samples taken together.
+fn gradients(many: &impl Fn(&[Vec3]) -> Vec<f32>, points: &[Vec3], h: f32) -> Vec<Vec3> {
+    let probes: Vec<Vec3> = points.iter().flat_map(|&p| TETRAHEDRON.map(|o| p + o * h)).collect();
+    many(&probes)
+        .chunks(4)
+        .map(|v| {
+            let mut g = Vec3::ZERO;
+            for k in 0..4 {
+                g += TETRAHEDRON[k] * v[k];
+            }
+            g
+        })
+        .collect()
 }
 
 /// Dual contouring: the vertex goes to the point nearest every tangent plane through the edge crossings, so in a cell
@@ -959,7 +1132,14 @@ mod tests {
         let stem = |p: Vec3| slab(p, Vec3::new(-0.6, 0.0, 0.707), Vec3::new(0.2, 0.9, 0.707 + thick));
         let block = |p: Vec3| slab(p, Vec3::new(-0.6, 0.9, 0.5), Vec3::new(0.2, 1.4, 1.0));
         let field = |p: Vec3| base(p).min(plate(p)).min(post(p)).min(stem(p)).min(block(p));
-        let (positions, ..) = contour(&field, Vec3::new(-1.2, -0.1, -1.2), Vec3::new(1.2, 1.6, 1.2), cell, &mut Timings::default());
+        let (positions, ..) = contour(
+            &field,
+            Bulk::Cpu(core::marker::PhantomData),
+            Vec3::new(-1.2, -0.1, -1.2),
+            Vec3::new(1.2, 1.6, 1.2),
+            cell,
+            &mut Timings::default(),
+        );
         let top = |inside: &dyn Fn(Vec3) -> f32| positions.iter().filter(|&&p| inside(p) < 2.0 * cell).map(|p| p.y).fold(f32::MIN, f32::max);
         let plate_top = top(&|p| plate(p).max(-base(p) - 2.0 * cell));
         assert!(plate_top < 0.4 + 2.5 * cell, "a plate {thick} m thick still stands {plate_top} m high");
@@ -1052,7 +1232,8 @@ mod tests {
             let (along, up, across) = (frame * Vec3::Z, frame * Vec3::Y, frame * Vec3::X);
             let c = Vec3::new(0.013, 0.071, -0.029);
             let field = |p: Vec3| (p - c).dot(n1).max((p - c).dot(n2)).max((p - c).length() - 2.0);
-            let (positions, indices, _) = contour(&field, Vec3::splat(-2.5), Vec3::splat(2.5), voxel, &mut Timings::default());
+            let (positions, indices, _) =
+                contour(&field, Bulk::Cpu(core::marker::PhantomData), Vec3::splat(-2.5), Vec3::splat(2.5), voxel, &mut Timings::default());
             let (mut depth, mut width) = (0.0f32, 0.0f32);
             for k in -4..=4 {
                 let on = c + along * (k as f32 * 0.11);

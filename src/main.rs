@@ -1,5 +1,7 @@
 use glam::{Mat4, Vec2, Vec3};
-use outcrop::{generate, setting, write_obj, Formation, Kind, Layer, Layers, Mesh, Sampled, Stage, Vertex, EXTENT, FRONT, GROUND_COLOR};
+use outcrop::{
+    generate, setting, write_obj, Formation, Gpu, Kind, Layer, Layers, Mesh, Sampled, Sampler, Stage, Vertex, EXTENT, FRONT, GROUND_COLOR,
+};
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 
@@ -521,23 +523,29 @@ fn build(args: &[String]) -> (Formation, Mesh, Sampled) {
     let stage = Stage::numbered(arg(args, "--stage", 4)).expect("--stage is 1 to 4");
     let kind: String = arg(args, "--kind", String::new());
     let t = Instant::now();
-    let f = match Kind::named(&kind) {
-        Some(k) => Formation::of_kind(k, seed),
-        None if kind.is_empty() => Formation::new(seed),
-        None => panic!("unknown kind {kind}; one of {:?}", Kind::ALL.map(Kind::name)),
-    };
-    let f = f.with_layers(layers(args));
+    let on_cpu = args.iter().any(|a| a == "--cpu");
+    let (gpu, f) = std::thread::scope(|s| {
+        let gpu = s.spawn(|| if on_cpu { None } else { opening(Gpu::new) });
+        let f = match Kind::named(&kind) {
+            Some(k) => Formation::of_kind(k, seed),
+            None if kind.is_empty() => Formation::new(seed),
+            None => panic!("unknown kind {kind}; one of {:?}", Kind::ALL.map(Kind::name)),
+        };
+        (gpu.join().unwrap(), f.with_layers(layers(args)))
+    });
     let setup = t.elapsed().as_secs_f64() * 1e3;
-    let (mesh, sampled, tm) = generate(&f, voxel, stage);
+    let sampler = gpu.as_ref().map_or(Sampler::Cpu, Sampler::Gpu);
+    let (mesh, sampled, tm) = generate(&f, voxel, stage, sampler);
     let total = t.elapsed().as_secs_f64() * 1e3;
     println!(
-        "seed {} kind {} stage {:?} voxel {voxel} m: {} tris {} verts, {} field samples, {} floating pieces dropped; setup {setup:.1} ms field {:.1} ms mesh {:.1} ms shade {:.1} ms total {total:.1} ms (threads {})",
+        "seed {} kind {} stage {:?} voxel {voxel} m: {} tris {} verts, {} field samples on {}, {} floating pieces dropped; setup {setup:.1} ms field {:.1} ms mesh {:.1} ms shade {:.1} ms total {total:.1} ms (threads {})",
         f.seed,
         f.kind.name(),
         stage,
         mesh.triangles(),
         mesh.vertices.len(),
         tm.samples,
+        gpu.as_ref().map_or("the CPU", |g| g.adapter_name.as_str()),
         tm.floating_dropped,
         tm.field_ms,
         tm.mesh_ms,
@@ -547,10 +555,17 @@ fn build(args: &[String]) -> (Formation, Mesh, Sampled) {
     (f, mesh, sampled)
 }
 
+/// Opens one GPU device at a time: the Vulkan loader crashes when two threads create devices at once.
+fn opening<T>(open: impl FnOnce() -> T) -> T {
+    static OPENING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = OPENING.lock().unwrap();
+    open()
+}
+
 /// Opens the GPU while `work` runs.
 fn with_renderer<T>(w: u32, h: u32, work: impl FnOnce() -> T) -> (Renderer, T) {
     std::thread::scope(|s| {
-        let r = s.spawn(|| Renderer::new(w, h));
+        let r = s.spawn(|| opening(|| Renderer::new(w, h)));
         let t = work();
         (r.join().unwrap(), t)
     })
@@ -562,7 +577,7 @@ fn usage() -> String {
   [--voxel metres] [--stage 1-4] [--obj path]
   [--w px --h px --ss n] [--az deg --zoom x] [--eye x,y,z --look x,y,z] [--sun-az deg --sun-el deg]
   [--fov deg --haze per-metre --cloud 0-1]
-  [--detail 0|1] [--layers all|none|dust,lichen,moss,streaks,veins] [--out png] [--dir d --frames n]",
+  [--cpu] [--detail 0|1] [--layers all|none|dust,lichen,moss,streaks,veins] [--out png] [--dir d --frames n]",
         Kind::ALL.map(Kind::name).join("|")
     )
 }

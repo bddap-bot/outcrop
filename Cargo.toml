@@ -7,20 +7,32 @@ description = "Procedural rock formations from a seed"
 
 [features]
 default = ["viewer"]
-viewer = ["dep:wgpu", "dep:pollster", "dep:png"]
+gpu = ["dep:wgpu", "dep:pollster", "dep:spirv-builder"]
+viewer = ["gpu", "dep:png"]
 
 [[bin]]
 name = "outcrop"
 required-features = ["viewer"]
 
-[dependencies]
+# The library is also the shader: `build.rs` compiles it again for the GPU, where only the field is built.
+[target.'cfg(not(target_arch = "spirv"))'.dependencies]
 glam = "0.30"
 rayon = "1.10"
-wgpu = { version = "25", optional = true }
+wgpu = { version = "25", optional = true, features = ["spirv"] }
 pollster = { version = "0.4", optional = true }
 bytemuck = { version = "1", features = ["derive"] }
 png = { version = "0.17", optional = true }
 
+[target.'cfg(target_arch = "spirv")'.dependencies]
+glam = { version = "0.30", default-features = false, features = ["libm"] }
+spirv-std = { version = "0.11", default-features = false, features = ["glam_0_30"] }
+
+[build-dependencies]
+spirv-builder = { version = "0.11", optional = true }
+
 # The tests mesh every kind; unoptimised noise makes that minutes instead of seconds.
 [profile.dev]
 opt-level = 2
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_arch, values("spirv"))'] }

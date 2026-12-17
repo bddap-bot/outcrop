@@ -1,10 +1,23 @@
+#[cfg(not(target_arch = "spirv"))]
 use crate::cover::{Coats, VARNISH};
 use crate::noise::{perlin, worley};
-use crate::shape::{by_seed, grain, rounded_box, smax, smin, smoothstep, warp, Rng, Strata};
+#[cfg(not(target_arch = "spirv"))]
+use crate::shape::{by_seed, Rng};
+use crate::shape::{grain, rounded_box, smax, smin, smoothstep, warp, Strata};
+#[cfg(not(target_arch = "spirv"))]
 use crate::talus::{Debris, Lump, SWELL};
-use crate::{Body, Stage, Surface};
+#[cfg(not(target_arch = "spirv"))]
+use crate::words::Heap;
+use crate::words::{words, List};
+#[cfg(not(target_arch = "spirv"))]
+use crate::{Body, Surface};
+use crate::{Carve, Stage};
 use glam::{Mat3, Vec2, Vec3};
+#[cfg(target_arch = "spirv")]
+#[allow(unused_imports)]
+use spirv_std::num_traits::Float;
 
+#[cfg(not(target_arch = "spirv"))]
 const PALETTES: [[[f32; 3]; 3]; 5] = [
     [[0.68, 0.30, 0.16], [0.80, 0.46, 0.27], [0.86, 0.66, 0.48]],
     [[0.86, 0.80, 0.68], [0.93, 0.89, 0.80], [0.74, 0.62, 0.48]],
@@ -13,6 +26,7 @@ const PALETTES: [[[f32; 3]; 3]; 5] = [
     [[0.50, 0.30, 0.27], [0.64, 0.46, 0.40], [0.40, 0.24, 0.22]],
 ];
 
+#[cfg(not(target_arch = "spirv"))]
 #[derive(Clone, Copy)]
 enum Form {
     Span,
@@ -22,34 +36,44 @@ enum Form {
 const WARP: f32 = 0.9;
 // An arch seen end-on reads as a wall, so it faces the viewer's default camera (azimuth 35°) to show its opening; a
 // scene turns it where it places it.
+#[cfg(not(target_arch = "spirv"))]
 const FACING: f32 = 0.96;
 // Thinner than this and the cavities and scoops, which each take up to a third of a metre, can cut the span through.
+#[cfg(not(target_arch = "spirv"))]
 const MIN_SPAN: f32 = 1.3;
+#[cfg(not(target_arch = "spirv"))]
 const MIN_WALL: f32 = 0.7;
 
-struct Lobe {
-    center: Vec3,
-    half: Vec3,
-    rot: Mat3,
+words! {
+    struct Lobe {
+        center: Vec3,
+        half: Vec3,
+        rot: Mat3,
+    }
 }
 
-struct Opening {
-    center: Vec3,
-    radii: Vec2,
+words! {
+    struct Opening {
+        center: Vec3,
+        radii: Vec2,
+    }
 }
 
-pub struct Arch {
-    nseed: u32,
-    rot: Mat3,
-    half: Vec3,
-    lobes: Vec<Lobe>,
-    openings: Vec<Opening>,
-    strata: Strata,
-    cavities: f32,
+words! {
+    pub struct Arch {
+        nseed: u32,
+        rot: Mat3,
+        half: Vec3,
+        lobes: List<Lobe>,
+        openings: List<Opening>,
+        strata: Strata,
+        cavities: f32,
+    }
 }
 
+#[cfg(not(target_arch = "spirv"))]
 impl Arch {
-    pub fn new(seed: u64, nseed: u32, r: &mut Rng) -> Self {
+    pub fn new(seed: u64, nseed: u32, r: &mut Rng, heap: &mut Heap) -> Self {
         let form = by_seed(seed, &[Form::Span, Form::Tall, Form::Bridge]);
         let half = match form {
             Form::Span => Vec3::new(r.range(4.6, 6.6), r.range(2.8, 4.2), r.range(0.9, 1.5)),
@@ -82,19 +106,31 @@ impl Arch {
         openings.push(main);
         let palette = by_seed(seed, &PALETTES);
         let tilt = r.range(0.0, 0.14);
-        let strata = Strata::new(r, nseed, tilt, (0.25, 0.9), palette);
-        Arch { nseed, rot: Mat3::from_rotation_y(FACING + r.range(-0.3, 0.3)), half, lobes, openings, strata, cavities: r.range(0.5, 1.0) }
+        let strata = Strata::new(r, nseed, tilt, (0.25, 0.9), palette, heap);
+        Arch {
+            nseed,
+            rot: Mat3::from_rotation_y(FACING + r.range(-0.3, 0.3)),
+            half,
+            lobes: heap.list(&lobes),
+            openings: heap.list(&openings),
+            strata,
+            cavities: r.range(0.5, 1.0),
+        }
     }
+}
 
-    fn mass(&self, p: Vec3) -> f32 {
+impl Arch {
+    fn mass(&self, w: &[u32], p: Vec3) -> f32 {
         let pw = self.rot.transpose() * p + warp(p, 0.22, self.nseed) * WARP;
         let mut d = f32::MAX;
-        for l in &self.lobes {
+        for i in 0..self.lobes.len() {
+            let l = self.lobes.get(w, i);
             let local = l.rot.transpose() * (pw - l.center);
             let taper = 1.0 + 0.35 * smoothstep(-l.half.y, l.half.y, local.y);
             d = smin(d, rounded_box(local * Vec3::new(1.0, 1.0, taper), l.half, l.half.min_element() * 0.85) / taper, 1.1);
         }
-        for o in &self.openings {
+        for i in 0..self.openings.len() {
+            let o = self.openings.get(w, i);
             let rel = pw - o.center;
             let k = Vec2::new(rel.x / o.radii.x, rel.y / o.radii.y).length();
             d = smax(d, (1.0 - k) * o.radii.min_element(), 0.45);
@@ -103,13 +139,13 @@ impl Arch {
     }
 }
 
-impl Body for Arch {
-    fn carve(&self, p: Vec3, stage: Stage) -> f32 {
-        let mut d = self.mass(p);
+impl Carve for Arch {
+    fn carve(&self, w: &[u32], p: Vec3, stage: Stage) -> f32 {
+        let mut d = self.mass(w, p);
         if stage < Stage::Strata {
             return d;
         }
-        let soft = self.strata.smooth_softness(self.strata.coord(p), 0.45);
+        let soft = self.strata.smooth_softness(w, self.strata.coord(p), 0.45);
         d += 0.2 * soft.powf(1.5);
         if stage >= Stage::Structure {
             let patch = smoothstep(-0.05, 0.3, perlin(p * 0.35, self.nseed ^ 61));
@@ -123,9 +159,12 @@ impl Body for Arch {
         }
         d
     }
+}
 
-    fn surface(&self, p: Vec3) -> Surface {
-        Surface { color: self.strata.banded(p), lamination: 0.9, grain: 0.35, cracks: 0.12, fresh: 0.0 }
+#[cfg(not(target_arch = "spirv"))]
+impl Body for Arch {
+    fn surface(&self, w: &[u32], p: Vec3) -> Surface {
+        Surface { color: self.strata.banded(w, p), lamination: 0.9, grain: 0.35, cracks: 0.12, fresh: 0.0 }
     }
 
     fn coats(&self) -> Coats {
@@ -136,11 +175,11 @@ impl Body for Arch {
         Some(&self.strata)
     }
 
-    fn extent(&self) -> (f32, f32) {
+    fn extent(&self, _: &[u32]) -> (f32, f32) {
         (self.half.x + 2.7 + WARP + 1.5, self.half.y * 2.0 + WARP)
     }
 
-    fn debris(&self) -> Option<Debris> {
+    fn debris(&self, _: &[u32]) -> Option<Debris> {
         Some(Debris { lump: Lump::Block, ..SWELL })
     }
 }

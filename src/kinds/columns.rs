@@ -1,16 +1,29 @@
+#[cfg(not(target_arch = "spirv"))]
 use crate::cover::{Coats, WATER};
 use crate::noise::{fbm, hash, perlin, unit, voronoi, Cell};
-use crate::shape::{by_seed, grain, sink, smin, smoothstep, xz, Rng, PERLIN_SLOPE};
+#[cfg(not(target_arch = "spirv"))]
+use crate::shape::{by_seed, Rng};
+use crate::shape::{grain, sink, smin, smoothstep, xz, PERLIN_SLOPE};
+#[cfg(not(target_arch = "spirv"))]
 use crate::talus::{Debris, Lump};
-use crate::{Body, Stage, Surface, FRONT};
+use crate::words::words;
+#[cfg(not(target_arch = "spirv"))]
+use crate::{Body, Surface, FRONT};
+use crate::{Carve, Stage};
 use glam::{Vec2, Vec3};
+#[cfg(target_arch = "spirv")]
+#[allow(unused_imports)]
+use spirv_std::num_traits::Float;
 
+#[cfg(not(target_arch = "spirv"))]
 const PALETTES: [[f32; 3]; 5] = [[0.20, 0.20, 0.21], [0.36, 0.36, 0.35], [0.31, 0.29, 0.27], [0.42, 0.43, 0.44], [0.27, 0.29, 0.32]];
 // How far the face bows: out toward the viewer as a spur, straight, or back into a bay; per metre along it, squared.
+#[cfg(not(target_arch = "spirv"))]
 const BOWS: [f32; 3] = [0.018, 0.0, -0.012];
 const GAP: f32 = 0.04;
 // Sites this far off a hexagonal lattice give irregular polygons rather than a honeycomb, and columns of uneven width.
 const JITTER: f32 = 0.42;
+#[cfg(not(target_arch = "spirv"))]
 const CRACK: f32 = 0.06;
 const DRUM_JITTER: f32 = 0.45;
 // The most a cross joint tilts off level, so that no joint lines up with its neighbour's.
@@ -32,6 +45,7 @@ const CURL: f32 = 0.06;
 const CURL_KNEE: f32 = 6.0;
 // The face runs on along its valley side past the stretch a picture frames by this many metres either way, out of the
 // picture, before the valley side's own slope buries it.
+#[cfg(not(target_arch = "spirv"))]
 const RUN_ON: (f32, f32) = (18.0, 24.0);
 const BROW: f32 = 4.0;
 const BROW_WANDER: f32 = 1.6;
@@ -59,13 +73,20 @@ const SOIL_LUMP_FREQ: f32 = 0.5;
 // The valley side the face is cut in, which runs on past the face's ends: a band of rimrock at this gradient over a
 // slope of its debris, which leaves the rimrock at the angle of repose and flattens toward its toe. The slope is a
 // share of the flow's height drawn from this range, give or take this much along it, and the rimrock's edge is ragged by up to this many metres.
+#[cfg(not(target_arch = "spirv"))]
 const VALLEY_CLIFF: f32 = 3.5;
+#[cfg(not(target_arch = "spirv"))]
 const VALLEY_SLOPE: f32 = 0.72;
+#[cfg(not(target_arch = "spirv"))]
 const VALLEY_TALUS: (f32, f32) = (0.4, 0.8);
+#[cfg(not(target_arch = "spirv"))]
 const VALLEY_TALUS_WANDER: f32 = 0.12;
 // Along the rim, cones of rubble stand this share of the flow's height above and below the slope, about this often.
+#[cfg(not(target_arch = "spirv"))]
 const CONES: f32 = 0.16;
+#[cfg(not(target_arch = "spirv"))]
 const CONE_FREQ: f32 = 0.12;
+#[cfg(not(target_arch = "spirv"))]
 const RIM_RAGGED: f32 = 0.7;
 // Past the stretch a picture frames the rim rises and falls by up to this share of the flow's height, over this run,
 // starting over the next run, so the skyline is no ruled line.
@@ -73,24 +94,35 @@ const RIM_SWELL: f32 = 0.15;
 const RIM_SWELL_RUN: f32 = 25.0;
 const SWELL_IN: f32 = 10.0;
 // The rubble lies in lumps this high, about this often.
+#[cfg(not(target_arch = "spirv"))]
 const SLOPE_LUMPS: f32 = 0.35;
+#[cfg(not(target_arch = "spirv"))]
 const SLOPE_LUMP_FREQ: f32 = 0.6;
+#[cfg(not(target_arch = "spirv"))]
 const RIM_FREQ: f32 = 0.3;
 // Along the face the valley side takes over from this many formation heights in from the face's full length to this
 // many past it.
+#[cfg(not(target_arch = "spirv"))]
 const BURIED_IN: f32 = 0.15;
+#[cfg(not(target_arch = "spirv"))]
 const BURIED_OUT: f32 = 0.35;
 // Beside the face's ends the rubble stands this share of the flow's height, fading to the slope's own share over this
 // run, and its profile straightens from a parabola by this much.
+#[cfg(not(target_arch = "spirv"))]
 const FAN: f32 = 0.9;
+#[cfg(not(target_arch = "spirv"))]
 const FAN_RUN: f32 = 12.0;
+#[cfg(not(target_arch = "spirv"))]
 const FAN_BEND: f32 = 0.8;
 // Out past the face the valley side wanders back and forth by up to this many formation heights, over this run.
+#[cfg(not(target_arch = "spirv"))]
 const VALLEY_WANDER: f32 = 0.8;
+#[cfg(not(target_arch = "spirv"))]
 const VALLEY_RUN: f32 = 60.0;
 // Over the colonnade lies the flow's entablature, rock that cooled faster and broke into thin, crooked columns that fan
 // and curve. Its thickness is a share of the colonnade's height drawn from this range, its top undulates by up to this
 // much about this often, and its face, set back past every column that may have lost drums, wanders by up to this.
+#[cfg(not(target_arch = "spirv"))]
 const ENTABLATURE: (f32, f32) = (0.2, 0.45);
 const ENT_UNDULATION: f32 = 0.4;
 const ENT_UNDULATION_FREQ: f32 = 0.15;
@@ -107,6 +139,7 @@ const SOIL_EDGE: f32 = 0.1;
 const SOIL_PROUD: f32 = 0.1;
 // At the edge the soil reaches this share of its full depth into the rock.
 const SOIL_EDGE_ROOT: f32 = 0.3;
+#[cfg(not(target_arch = "spirv"))]
 const SOIL_COLOR: Vec3 = Vec3::new(0.30, 0.26, 0.19);
 const ROUGH: f32 = 0.02;
 const ROUGH_FREQ: f32 = 1.6;
@@ -117,40 +150,42 @@ struct Plan {
     roof: f32,
 }
 
-/// One lava flow that cooled into columns, seen where a valley has cut it: a face along its front, the flow running on
-/// under its soil behind it and dipping under the ground at its margins.
-pub struct Columns {
-    nseed: u32,
-    /// The face's outward normal and its run, in plan.
-    out: Vec2,
-    along: Vec2,
-    bow: f32,
-    /// Half the stretch of face a picture frames, half the face's whole run along its valley side, and how far back the
-    /// flow runs at full thickness.
-    shown: f32,
-    half_len: f32,
-    depth: f32,
-    /// The flow's top at the middle of the face.
-    top: f32,
-    /// How fast the top falls along the face, so it steps down toward one end.
-    fall: f32,
-    width: f32,
-    lean: Vec2,
-    /// The least and greatest spacing of a column's cross joints.
-    spacing: (f32, f32),
-    /// The most drums a column at the face has lost.
-    most_lost: f32,
-    /// Metres in from the face over which columns have lost drums.
-    step_band: f32,
-    base: Vec3,
-    /// How damp its climate is, 0 to 1.
-    wet: f32,
-    /// How far the face stands in front of the axis.
-    shift: f32,
-    /// The share of the flow's height its valley side's rubble slope stands.
-    valley_talus: f32,
-    /// How thick the entablature over the colonnade is.
-    ent: f32,
+words! {
+    /// One lava flow that cooled into columns, seen where a valley has cut it: a face along its front, the flow running on
+    /// under its soil behind it and dipping under the ground at its margins.
+    pub struct Columns {
+        nseed: u32,
+        /// The face's outward normal and its run, in plan.
+        out: Vec2,
+        along: Vec2,
+        bow: f32,
+        /// Half the stretch of face a picture frames, half the face's whole run along its valley side, and how far back the
+        /// flow runs at full thickness.
+        shown: f32,
+        half_len: f32,
+        depth: f32,
+        /// The flow's top at the middle of the face.
+        top: f32,
+        /// How fast the top falls along the face, so it steps down toward one end.
+        fall: f32,
+        width: f32,
+        lean: Vec2,
+        /// The least and greatest spacing of a column's cross joints.
+        spacing: Vec2,
+        /// The most drums a column at the face has lost.
+        most_lost: f32,
+        /// Metres in from the face over which columns have lost drums.
+        step_band: f32,
+        base: Vec3,
+        /// How damp its climate is, 0 to 1.
+        wet: f32,
+        /// How far the face stands in front of the axis.
+        shift: f32,
+        /// The share of the flow's height its valley side's rubble slope stands.
+        valley_talus: f32,
+        /// How thick the entablature over the colonnade is.
+        ent: f32,
+    }
 }
 
 struct Column {
@@ -166,6 +201,7 @@ struct Column {
 }
 
 impl Columns {
+    #[cfg(not(target_arch = "spirv"))]
     pub fn new(seed: u64, nseed: u32, r: &mut Rng) -> Self {
         // The face turns some way toward the default sun, so the light rakes across its columns rather than leaving
         // it in even shade.
@@ -190,7 +226,7 @@ impl Columns {
             // and back into it, since columns leaning out over the valley would have fallen. A column's axis tilts
             // against `lean`, which shifts the plan by height.
             lean: (out.perp() * if r.f() < 0.5 { -1.0 } else { 1.0 } + out * r.range(0.0, 0.4)).normalize() * r.range(0.05, 0.11),
-            spacing: (low, low * r.range(1.6, 2.2)),
+            spacing: Vec2::new(low, low * r.range(1.6, 2.2)),
             most_lost: r.range(1.5, 3.0),
             step_band: width * r.range(1.2, 1.8),
             base: Vec3::from(by_seed(seed, &PALETTES)),
@@ -244,6 +280,7 @@ impl Columns {
         RIM_SWELL * self.top * 2.0 * perlin(Vec3::new(u / RIM_SWELL_RUN, 8.5, 0.5), self.nseed ^ 47) * away
     }
 
+    #[cfg(not(target_arch = "spirv"))]
     /// How far the flow reaches along the face either way, and back from it.
     fn reach(&self) -> (f32, f32) {
         let fall = (self.roof_max() + SOIL + SOIL_LUMPS) / SHOULDER + 0.5 * BROW + BROW_WANDER;
@@ -254,7 +291,7 @@ impl Columns {
 
     fn drum(&self, id: [i32; 2]) -> (f32, f32) {
         let h = hash(id[0], id[1], 9, self.nseed);
-        let spacing = self.spacing.0 + (self.spacing.1 - self.spacing.0) * unit(h);
+        let spacing = self.spacing.x + (self.spacing.y - self.spacing.x) * unit(h);
         (spacing, unit(h.rotate_left(7)) * spacing)
     }
 
@@ -280,7 +317,7 @@ impl Columns {
     /// How a column's cross joints tilt, in metres of height per metre across.
     fn tilt(&self, id: [i32; 2]) -> Vec2 {
         let h = hash(id[0], id[1], 13, self.nseed);
-        Vec2::from_angle(unit(h) * std::f32::consts::TAU) * JOINT_TILT * unit(h.rotate_left(11))
+        Vec2::from_angle(unit(h) * core::f32::consts::TAU) * JOINT_TILT * unit(h.rotate_left(11))
     }
 
     /// Where the column on cell `id` ends, at its axis, or nothing where its site lies outside the flow.
@@ -352,7 +389,7 @@ impl Columns {
         }
         let (cell, joint) = self.hackle(p);
         let notch = (0.6 * NOTCH - NOTCH_SLOPE * joint).max(0.0);
-        let stretch = 1.0 + HACKLE_BEND * HACKLE_FREQ * PERLIN_SLOPE * std::f32::consts::SQRT_2;
+        let stretch = 1.0 + HACKLE_BEND * HACKLE_FREQ * PERLIN_SLOPE * core::f32::consts::SQRT_2;
         mass.max((0.75 * GAP + notch - cell.edge * self.width * HACKLE) / (stretch + NOTCH_SLOPE))
     }
 
@@ -369,7 +406,7 @@ impl Columns {
 
     /// The most the entablature face's `behind` changes per metre: the face's own bends and its wander.
     fn ent_front_steepest(&self) -> f32 {
-        self.face_steepest() + ENT_RAGGED * ENT_RAGGED_FREQ * PERLIN_SLOPE * std::f32::consts::SQRT_2
+        self.face_steepest() + ENT_RAGGED * ENT_RAGGED_FREQ * PERLIN_SLOPE * core::f32::consts::SQRT_2
     }
 
     /// The entablature's thin column at `p`, and how far `p` lies from its nearest cross fracture.
@@ -414,7 +451,7 @@ impl Columns {
     /// the flow's ends: every column's site has the face behind it and the flow's top above the ground, and its cell
     /// reaches past its site by the cell's radius and the warp.
     fn clearance(&self, p: Vec3, at: &Plan) -> f32 {
-        let reach = self.width * CELL_REACH + BEND * std::f32::consts::SQRT_2 + self.lean.length() * p.y.abs().min(self.top_max());
+        let reach = self.width * CELL_REACH + BEND * core::f32::consts::SQRT_2 + self.lean.length() * p.y.abs().min(self.top_max());
         let front = -at.behind / self.face_steepest();
         let ends = -at.flow / self.flow_steepest();
         front.max(ends) - reach
@@ -453,16 +490,18 @@ impl Columns {
         let roof = self.flow_steepest() + ENT_UNDULATION * ENT_UNDULATION_FREQ * PERLIN_SLOPE;
         let rise = roof
             + SOIL_LUMPS * SOIL_LUMP_FREQ * PERLIN_SLOPE
-            + SOIL_RISE * (self.face_steepest() + ENT_RAGGED * ENT_RAGGED_FREQ * PERLIN_SLOPE * std::f32::consts::SQRT_2 * (1.0 + roof));
+            + SOIL_RISE * (self.face_steepest() + ENT_RAGGED * ENT_RAGGED_FREQ * PERLIN_SLOPE * core::f32::consts::SQRT_2 * (1.0 + roof));
         (1.0 + rise * rise).sqrt()
     }
 
+    #[cfg(not(target_arch = "spirv"))]
     /// How far back from the straight line the face's most forward point lies, out to `along` either way and with half a
     /// metre to spare: negative, in front of it.
     fn front(&self, along: f32) -> f32 {
         self.bow.min(0.0) * 2.0 * self.shown * settle(along, self.shown) - RAGGED - 0.5
     }
 
+    #[cfg(not(target_arch = "spirv"))]
     /// The highest the entablature can reach.
     fn roof_max(&self) -> f32 {
         self.top + self.fall.abs() * self.shown + 2.0 * RIM_SWELL * self.top + UNDULATION + self.ent + ENT_UNDULATION
@@ -476,21 +515,31 @@ impl Columns {
     /// The most the columns' field grows per metre: the warp's stretch, which the voronoi edge does not know of, and the
     /// slopes of the tilted joints, their notches and the crowned tops.
     fn warp(&self) -> f32 {
-        let stretch = 1.0 + self.lean.length() + BEND * BEND_FREQ * PERLIN_SLOPE * std::f32::consts::SQRT_2;
+        let stretch = 1.0 + self.lean.length() + BEND * BEND_FREQ * PERLIN_SLOPE * core::f32::consts::SQRT_2;
         // The side and the top of a column meet in a max, so its field grows as fast as the steeper of the two.
         let side = stretch + NOTCH_SLOPE * (1.0 + JOINT_TILT * stretch);
         side.max(stretch * (1.0 + JOINT_TILT) + CROWN * 2.0 / self.width)
     }
 
+    fn scale(&self, stage: Stage) -> f32 {
+        let columns = if stage < Stage::Strata {
+            1.0 / self.face_steepest().max(1.0 + self.flow_steepest())
+        } else {
+            let rough = 1.0 + ROUGH * ROUGH_FREQ * PERLIN_SLOPE * 1.5;
+            1.0 / (self.warp() * rough)
+        };
+        columns.min(1.0 / self.soil_steepest())
+    }
+
     /// Metres behind the face where the soil starts: past every cell whose column may have lost drums, which reaches
     /// past its site by its own radius and the warp.
     fn soil_edge(&self) -> f32 {
-        self.step_band + self.width * CELL_REACH + BEND * std::f32::consts::SQRT_2 + self.lean.length() * self.top_max()
+        self.step_band + self.width * CELL_REACH + BEND * core::f32::consts::SQRT_2 + self.lean.length() * self.top_max()
     }
 }
 
-impl Body for Columns {
-    fn carve(&self, p: Vec3, stage: Stage) -> f32 {
+impl Carve for Columns {
+    fn carve(&self, _: &[u32], p: Vec3, stage: Stage) -> f32 {
         let at = self.plan(xz(p));
         let soil = self.soil(p, &at);
         if stage < Stage::Strata {
@@ -503,8 +552,11 @@ impl Body for Columns {
         }
         soil.min(d / self.warp())
     }
+}
 
-    fn surface(&self, p: Vec3) -> Surface {
+#[cfg(not(target_arch = "spirv"))]
+impl Body for Columns {
+    fn surface(&self, _: &[u32], p: Vec3) -> Surface {
         let c = self.column(p, Stage::Weathering);
         let at = self.plan(xz(p));
         if self.soil(p, &at) < self.solid(p, Stage::Weathering, &at) / self.warp() {
@@ -541,22 +593,16 @@ impl Body for Columns {
         }
     }
 
-    fn extent(&self) -> (f32, f32) {
+    fn extent(&self, _: &[u32]) -> (f32, f32) {
         let (along, back) = self.reach();
         let corner = |v: f32| (self.along * along + self.out * (self.shift - v)).length();
         let front = self.front(along);
-        let reach = corner(back).max(corner(front)) + self.width * 1.5 + BEND * std::f32::consts::SQRT_2 + self.lean.length() * self.top_max();
+        let reach = corner(back).max(corner(front)) + self.width * 1.5 + BEND * core::f32::consts::SQRT_2 + self.lean.length() * self.top_max();
         (reach, self.roof_max() + SOIL + SOIL_LUMPS + 0.2)
     }
 
     fn scale(&self, stage: Stage) -> f32 {
-        let columns = if stage < Stage::Strata {
-            1.0 / self.face_steepest().max(1.0 + self.flow_steepest())
-        } else {
-            let rough = 1.0 + ROUGH * ROUGH_FREQ * PERLIN_SLOPE * 1.5;
-            1.0 / (self.warp() * rough)
-        };
-        columns.min(1.0 / self.soil_steepest())
+        Columns::scale(self, stage)
     }
 
     // Past the flow the soil's field and the columns' rough grain can both come near zero, so no floor is promised.
@@ -603,7 +649,7 @@ impl Body for Columns {
         Some((ends * side).min(roof).max((covered * side).min(lid)))
     }
 
-    fn debris(&self) -> Option<Debris> {
+    fn debris(&self, _: &[u32]) -> Option<Debris> {
         Some(Debris {
             lump: Lump::Prism(self.width),
             height: (0.3, 0.42),
@@ -747,7 +793,7 @@ mod tests {
                     let rim = c.plan(q).flow;
                     assert!(rim > 0.6 * c.top, "seed {seed}: the rim stands {rim} m {u} along");
                     let face = Vec3::new(q.x, 0.6 * rim, q.y);
-                    assert!(c.carve(face, Stage::Mass) < 0.0, "seed {seed}: no rock at {face}");
+                    assert!(c.carve(&[], face, Stage::Mass) < 0.0, "seed {seed}: no rock at {face}");
                 }
             }
         }
@@ -792,7 +838,7 @@ mod tests {
         for seed in 0..3 {
             let (mut r, nseed) = crate::stream(seed);
             let c = Columns::new(seed, nseed, &mut r);
-            let (reach, top) = c.extent();
+            let (reach, top) = c.extent(&[]);
             let cell = 0.35;
             let n = (reach / cell) as i32;
             let mut inside = Vec::new();

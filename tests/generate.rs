@@ -1,5 +1,5 @@
 use glam::Vec3;
-use outcrop::{generate, write_obj, Formation, Kind, Layer, Layers, Mesh, Stage, Vertex, NO_VEIN};
+use outcrop::{generate, write_obj, Formation, Kind, Layer, Layers, Mesh, Sampler, Stage, Vertex, NO_VEIN};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
@@ -20,7 +20,7 @@ fn staged(kind: Kind, seed: u64, stage: Stage) -> Rock {
     let rock = *ROCKS.get_or_init(Default::default).lock().unwrap().entry((kind, seed, stage)).or_insert_with(|| Box::leak(Box::default()));
     rock.get_or_init(|| {
         let f = Formation::of_kind(kind, seed);
-        let mesh = generate(&f, VOXEL, stage).0;
+        let mesh = generate(&f, VOXEL, stage, Sampler::Cpu).0;
         (f, mesh)
     })
 }
@@ -36,7 +36,7 @@ fn bytes(mesh: &Mesh) -> (&[u8], &[u8]) {
 #[test]
 fn same_seed_same_mesh() {
     for kind in Kind::ALL {
-        let make = || generate(&Formation::of_kind(kind, 3), SAME, Stage::Weathering).0;
+        let make = || generate(&Formation::of_kind(kind, 3), SAME, Stage::Weathering, Sampler::Cpu).0;
         let first = make();
         assert!(!first.indices.is_empty() && bytes(&first) == bytes(&make()), "{kind:?}");
     }
@@ -305,7 +305,7 @@ fn jointed_fields_have_no_steps() {
 }
 
 fn layered(kind: Kind, layers: Layers) -> Mesh {
-    generate(&Formation::of_kind(kind, 1).with_layers(layers), VOXEL, Stage::Weathering).0
+    generate(&Formation::of_kind(kind, 1).with_layers(layers), VOXEL, Stage::Weathering, Sampler::Cpu).0
 }
 
 fn covered(v: &Vertex, layer: Layer) -> bool {

@@ -2,7 +2,7 @@
   "about": "Touched-path to test-suite map. First matching rule wins. `tests: []` means consciously untested and carries its why. Commands run from the repo root.",
   "rules": [
     {
-      "paths": ["**/*.md", "docs/*.jpg", "docs/stills/*.jpg", ".gitignore", "LICENSE", "test-map.json", "rustfmt.toml", "docs/math/*.jpg"],
+      "paths": ["**/*.md", "docs/*.jpg", "docs/*.png", "docs/stills/*.jpg", ".gitignore", "LICENSE", "test-map.json", "rustfmt.toml", "docs/math/*.jpg"],
       "tests": [],
       "why": "prose, pictures and the licence: nothing executes them"
     },
