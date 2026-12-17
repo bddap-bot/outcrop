@@ -1,0 +1,38 @@
+$ docs/speed.sh
+commit c5586ae
+cpu AMD Ryzen 9 3900X 12-Core Processor, 8 threads
+seed 3 kind butte stage Weathering voxel 0.06 m: 891204 tris 501180 verts, 30584964 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 44280.8 ms field 3550.3 ms mesh 3770.9 ms shade 835.7 ms levels 23.0 ms total 52654.0 ms (threads 8)
+seed 3 kind butte stage Weathering voxel 0.06 m: 891204 tris 501180 verts, 30584964 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 1702.6 ms field 3018.3 ms mesh 3587.1 ms shade 797.9 ms levels 24.0 ms total 9285.0 ms (threads 8)
+seed 3 kind butte stage Weathering voxel 0.06 m: 891204 tris 501180 verts, 30584964 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 2273.9 ms field 2958.0 ms mesh 3602.9 ms shade 817.2 ms levels 22.5 ms total 9836.6 ms (threads 8)
+seed 3 kind cuesta stage Weathering voxel 0.06 m: 553856 tris 312404 verts, 14795688 field samples on NVIDIA GeForce RTX 2080, 5 floating pieces dropped; setup 2884.3 ms field 1844.5 ms mesh 2271.9 ms shade 713.7 ms levels 14.3 ms total 7815.8 ms (threads 8)
+seed 3 kind cuesta stage Weathering voxel 0.06 m: 553856 tris 312404 verts, 14795688 field samples on NVIDIA GeForce RTX 2080, 5 floating pieces dropped; setup 2367.5 ms field 1897.3 ms mesh 2252.7 ms shade 729.2 ms levels 13.9 ms total 7338.3 ms (threads 8)
+seed 3 kind cuesta stage Weathering voxel 0.06 m: 553856 tris 312404 verts, 14795688 field samples on NVIDIA GeForce RTX 2080, 5 floating pieces dropped; setup 2573.8 ms field 1934.1 ms mesh 2346.3 ms shade 772.1 ms levels 14.4 ms total 7731.7 ms (threads 8)
+seed 3 kind tor stage Weathering voxel 0.06 m: 453584 tris 247314 verts, 5207073 field samples on NVIDIA GeForce RTX 2080, 2 floating pieces dropped; setup 263.7 ms field 1228.5 ms mesh 1987.8 ms shade 298.8 ms levels 12.7 ms total 3874.2 ms (threads 8)
+seed 3 kind tor stage Weathering voxel 0.06 m: 453584 tris 247314 verts, 5207073 field samples on NVIDIA GeForce RTX 2080, 2 floating pieces dropped; setup 763.7 ms field 1133.1 ms mesh 1891.8 ms shade 284.1 ms levels 10.5 ms total 4164.1 ms (threads 8)
+seed 3 kind tor stage Weathering voxel 0.06 m: 453584 tris 247314 verts, 5207073 field samples on NVIDIA GeForce RTX 2080, 2 floating pieces dropped; setup 265.5 ms field 1127.3 ms mesh 1861.4 ms shade 292.4 ms levels 10.0 ms total 3639.8 ms (threads 8)
+seed 3 kind columns stage Weathering voxel 0.1 m: 2864004 tris 2243649 verts, 166855161 field samples on NVIDIA GeForce RTX 2080, 409 floating pieces dropped; setup 682.6 ms field 11215.0 ms mesh 18010.8 ms shade 3273.8 ms levels 155.3 ms total 34225.1 ms (threads 8)
+seed 3 kind columns stage Weathering voxel 0.1 m: 2864004 tris 2243649 verts, 166855161 field samples on NVIDIA GeForce RTX 2080, 409 floating pieces dropped; setup 718.0 ms field 10670.9 ms mesh 16766.6 ms shade 3354.0 ms levels 168.0 ms total 32477.6 ms (threads 8)
+seed 3 kind columns stage Weathering voxel 0.1 m: 2864004 tris 2243649 verts, 166855161 field samples on NVIDIA GeForce RTX 2080, 409 floating pieces dropped; setup 687.9 ms field 10757.4 ms mesh 16417.4 ms shade 3382.8 ms levels 177.0 ms total 32278.1 ms (threads 8)
+seed 3 kind arch stage Weathering voxel 0.06 m: 615180 tris 360592 verts, 14088036 field samples on NVIDIA GeForce RTX 2080, 0 floating pieces dropped; setup 267.1 ms field 2061.7 ms mesh 2753.7 ms shade 445.5 ms levels 16.0 ms total 5709.7 ms (threads 8)
+seed 3 kind arch stage Weathering voxel 0.06 m: 615180 tris 360592 verts, 14088036 field samples on NVIDIA GeForce RTX 2080, 0 floating pieces dropped; setup 272.7 ms field 1749.8 ms mesh 2687.1 ms shade 449.8 ms levels 15.2 ms total 5348.0 ms (threads 8)
+seed 3 kind arch stage Weathering voxel 0.06 m: 615180 tris 360592 verts, 14088036 field samples on NVIDIA GeForce RTX 2080, 0 floating pieces dropped; setup 266.2 ms field 1763.5 ms mesh 2611.2 ms shade 430.3 ms levels 15.1 ms total 5261.1 ms (threads 8)
+seed 3 kind hoodoos stage Weathering voxel 0.06 m: 470652 tris 286780 verts, 10887967 field samples on NVIDIA GeForce RTX 2080, 0 floating pieces dropped; setup 264.0 ms field 1092.4 ms mesh 1722.6 ms shade 358.8 ms levels 11.8 ms total 3545.2 ms (threads 8)
+seed 3 kind hoodoos stage Weathering voxel 0.06 m: 470652 tris 286780 verts, 10887967 field samples on NVIDIA GeForce RTX 2080, 0 floating pieces dropped; setup 268.4 ms field 1088.5 ms mesh 1800.0 ms shade 376.4 ms levels 10.4 ms total 3640.8 ms (threads 8)
+seed 3 kind hoodoos stage Weathering voxel 0.06 m: 470652 tris 286780 verts, 10887967 field samples on NVIDIA GeForce RTX 2080, 0 floating pieces dropped; setup 268.1 ms field 1032.1 ms mesh 1695.5 ms shade 352.4 ms levels 11.3 ms total 3451.6 ms (threads 8)
+seed 3 kind karst stage Weathering voxel 0.06 m: 477894 tris 427218 verts, 21450817 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 262.1 ms field 797.5 ms mesh 1326.6 ms shade 286.7 ms levels 20.2 ms total 2764.2 ms (threads 8)
+seed 3 kind karst stage Weathering voxel 0.06 m: 477894 tris 427218 verts, 21450817 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 264.5 ms field 727.0 ms mesh 1328.5 ms shade 304.8 ms levels 13.9 ms total 2712.5 ms (threads 8)
+seed 3 kind karst stage Weathering voxel 0.06 m: 477894 tris 427218 verts, 21450817 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 266.9 ms field 799.3 ms mesh 1445.9 ms shade 320.6 ms levels 12.8 ms total 2920.1 ms (threads 8)
+seed 3 kind dome stage Weathering voxel 0.06 m: 734500 tris 405472 verts, 8692967 field samples on NVIDIA GeForce RTX 2080, 2 floating pieces dropped; setup 266.3 ms field 1397.4 ms mesh 2287.6 ms shade 1411.4 ms levels 17.9 ms total 5472.5 ms (threads 8)
+seed 3 kind dome stage Weathering voxel 0.06 m: 734500 tris 405472 verts, 8692967 field samples on NVIDIA GeForce RTX 2080, 2 floating pieces dropped; setup 265.4 ms field 1399.8 ms mesh 2290.2 ms shade 1274.3 ms levels 17.2 ms total 5339.6 ms (threads 8)
+seed 3 kind dome stage Weathering voxel 0.06 m: 734500 tris 405472 verts, 8692967 field samples on NVIDIA GeForce RTX 2080, 2 floating pieces dropped; setup 273.6 ms field 1299.5 ms mesh 2125.3 ms shade 1214.6 ms levels 17.6 ms total 5035.9 ms (threads 8)
+
+| kind | cell (m) | triangles | setup | field | meshing | shading | total |
+|---|---|---|---|---|---|---|---|
+| butte | 0.06 | 891k | 2.3 | 3.0 | 3.6 | 0.8 | 9.8 |
+| cuesta | 0.06 | 554k | 2.6 | 1.9 | 2.3 | 0.8 | 7.7 |
+| tor | 0.06 | 454k | 0.3 | 1.2 | 2.0 | 0.3 | 3.9 |
+| columns | 0.1 | 2864k | 0.7 | 10.7 | 16.8 | 3.4 | 32.5 |
+| arch | 0.06 | 615k | 0.3 | 1.7 | 2.7 | 0.4 | 5.3 |
+| hoodoos | 0.06 | 471k | 0.3 | 1.1 | 1.7 | 0.4 | 3.5 |
+| karst | 0.06 | 478k | 0.3 | 0.8 | 1.3 | 0.3 | 2.8 |
+| dome | 0.06 | 734k | 0.3 | 1.4 | 2.3 | 1.3 | 5.3 |

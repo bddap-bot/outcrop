@@ -7,7 +7,7 @@ bin=$(realpath "${OUTCROP:-$(dirname "$0")/../target/release/outcrop}")
 cd "$(dirname "$0")"
 log=${LOG:-speed.log}
 {
-  echo "\$ ${OUTCROP:+OUTCROP=$OUTCROP }docs/speed.sh"
+  echo "\$ docs/speed.sh"
   echo "commit $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- ../src ../Cargo.toml ../Cargo.lock || echo ' with uncommitted changes to the source')"
   echo "cpu $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //'), $(nproc) threads"
 } >"$log"

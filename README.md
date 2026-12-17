@@ -419,44 +419,40 @@ there, measures rock too thin for the grid to hold, and reads the normal and the
 step as one batch. Both paths give the same field to within the GPU's rounding: `tests/gpu.rs` compares them at points
 through and around every kind, where they agree to a fifth of a millimetre.
 
-Regenerating every picture on this page and in `docs/math.md` (`docs/render.sh`, then `docs/math/render.sh`) took 35
-minutes with the field on the CPU and 14 with it on the GPU, one run each on the same machine.
-
-Each formation, `--seed 3` at the default 6 cm cell (columns at 10 cm), on 8 cores of a desktop CPU with nothing else
-on them and an NVIDIA GeForce RTX 2080; seconds, the median of three runs, before (the field on the CPU) and after:
+Each formation, `--seed 3` at the default 6 cm cell (columns at 10 cm, the cell their pictures use), on 8 cores of an
+AMD Ryzen 9 3900X with nothing else on them and an NVIDIA GeForce RTX 2080; seconds, the median of three runs, before
+and after the mesher stopped walking its whole grid. `docs/speed.sh` takes the runs and keeps them, under the command and
+the commit, in `docs/speed-before.log` and `docs/speed.log`:
 
 | kind | triangles | setup | field | meshing | shading | total |
 |---|---|---|---|---|---|---|
-| butte | 891k | 0.4 → 2.2 | 46.2 → 3.0 | 10.3 → 3.5 | 4.8 → 0.8 | 61.8 → 9.8 |
-| cuesta | 554k | 0.2 → 2.5 | 20.6 → 1.9 | 7.7 → 2.2 | 4.1 → 0.7 | 32.7 → 7.4 |
-| tor | 454k | 0.0 → 0.3 | 1.6 → 1.2 | 2.0 → 1.8 | 0.5 → 0.3 | 4.2 → 3.8 |
-| columns | 2864k | 0.7 → 0.7 | 98.4 → 10.4 | 33.7 → 16.4 | 7.3 → 3.4 | 141.2 → 31.7 |
-| arch | 615k | 0.0 → 0.3 | 4.3 → 1.7 | 3.3 → 2.5 | 0.9 → 0.4 | 8.7 → 5.1 |
-| hoodoos | 471k | 0.0 → 0.3 | 3.9 → 1.2 | 2.3 → 1.6 | 0.7 → 0.3 | 7.0 → 3.5 |
-| karst | 478k | 0.0 → 0.3 | 3.4 → 0.8 | 1.4 → 1.3 | 0.4 → 0.3 | 5.2 → 2.7 |
-| dome | 735k | 0.0 → 0.3 | 20.8 → 1.3 | 9.7 → 2.0 | 5.5 → 1.1 | 36.1 → 4.8 |
+| butte | 891k | 2.3 → 2.4 | 3.0 → 2.4 | 3.6 → 1.8 | 0.8 → 0.9 | 9.8 → 7.6 |
+| cuesta | 554k | 2.6 → 2.7 | 1.9 → 1.4 | 2.3 → 1.2 | 0.8 → 0.7 | 7.7 → 6.1 |
+| tor | 454k | 0.3 → 0.6 | 1.2 → 0.7 | 2.0 → 0.8 | 0.3 → 0.3 | 3.9 → 2.4 |
+| columns | 2864k | 0.7 → 0.7 | 10.7 → 7.4 | 16.8 → 7.8 | 3.4 → 3.2 | 32.5 → 19.7 |
+| arch | 615k | 0.3 → 0.3 | 1.7 → 1.0 | 2.7 → 0.9 | 0.4 → 0.4 | 5.3 → 2.6 |
+| hoodoos | 471k | 0.3 → 0.5 | 1.1 → 0.7 | 1.7 → 0.9 | 0.4 → 0.4 | 3.5 → 2.4 |
+| karst | 478k | 0.3 → 0.4 | 0.8 → 0.7 | 1.3 → 1.1 | 0.3 → 0.3 | 2.8 → 2.4 |
+| dome | 734k | 0.3 → 0.3 | 1.4 → 0.8 | 2.3 → 1.0 | 1.3 → 1.2 | 5.3 → 3.4 |
 
-![seconds per formation before and after, per kind](docs/speed.png)
+Setup includes opening the GPU. The mesher now starts from the nodes beside the surface: the edges the surface crosses,
+the cells that hold a vertex, and the checks for rock too thin for the grid; rock that rests on nothing is found over runs
+of rock along the grid's rows instead of node by node. The mesh is unchanged: the same to the bit for seven kinds with
+the field on the CPU, and with the same triangles in both logs.
 
-The GPU is shared with other work, which can hold a run back for a while before it starts; the medians are of runs
-that had it to themselves. Setup after includes opening the GPU, about 0.3 s.
+So a formation takes 2.4 to 7.6 s at the default cell, not under a second. What bounds it now:
 
-Sampling the field was the slow part, and on the GPU it is fast: a million samples near a butte's surface take 0.15 s
-there and 10 s on one CPU thread. What is slow now is on the CPU:
-
-- Meshing: dual contouring, breaking wedges thinner than the grid holds and keeping rock that rests on nothing out of the
-  mesh walk a grid as large as the formation's bounds, node by node.
-- The rest of the field step: the mesher fills that whole grid by interpolating the coarse samples, then lists the nodes
-  near the surface to sample exactly. The GPU's share of a tor's 1.2 s is under 0.2 s; columns, whose grid runs the
-  length of their valley side, spend 10 s there.
+- The field step samples exactly every node within a block of four cells of where the coarse grid says the surface may
+  be, and fills the rest of a grid as large as the formation's bounds by interpolating: 30.6 million samples for a butte
+  whose mesh has 501 thousand vertices.
 - Setup of butte and cuesta: the face of every joint block is found once, on the CPU, before the field can be sampled.
+- Meshing: breaking wedges, refining crossings and their normals read the field on the GPU in seventeen rounds, each
+  waiting for the one before.
 
-So a formation takes 2.7 to 31.7 s, not the half second a GPU field alone would allow; the next step for speed is meshing on
-the GPU too, or meshing only the blocks near the surface instead of the whole grid.
+The next steps for speed are a band of exact samples as thin as the mesh needs, and the joint faces on the GPU.
 
-The first run after a build waits while the driver compiles the field: a second or two for most kinds, and up to a
-minute for butte and cuesta, whose field is the largest. What it compiled is kept in `~/.cache/outcrop/`, and later
-runs start at once.
+The first run after a build waits while the driver compiles the field. What it compiled is kept in `~/.cache/outcrop/`,
+and later runs start at once.
 
 The per-pixel detail evaluates the relief four times at every pixel, which a mobile headset cannot spare; the lighter
 levels of detail below carry the mesh's own detail in a normal map, but not this relief.

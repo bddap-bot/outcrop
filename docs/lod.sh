@@ -14,7 +14,7 @@ w=1600
 h=1000
 fov=35
 {
-  echo "\$ ${OUTCROP:+OUTCROP=$OUTCROP }docs/lod.sh"
+  echo "\$ docs/lod.sh"
   echo "commit $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- ../src ../Cargo.toml ../Cargo.lock || echo ' with uncommitted changes to the source')"
 } >lod.log
 "$bin" gen "${rock[@]}" --lods "$levels" --glb "$tmp/rock.glb" | tee -a lod.log
