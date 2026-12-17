@@ -45,6 +45,8 @@ const BLOCK: usize = 4;
 type Crossing = (usize, Vec3, Vec3);
 // An edge still to search for its crossing: its key, first end, direction, the field at both ends, and steps to take.
 type Probe = (usize, Vec3, Vec3, f32, f32, usize);
+// A rock node the break examined: its value in cells (positive: broken) and the break's normal.
+type Break = (usize, f32, Vec3);
 // The chords through a node, by direction and length in cells.
 type Chords = Vec<(Vec3, f32)>;
 // Heights above a vertex probed for rock overhead, which keeps rain off it.
@@ -219,6 +221,9 @@ struct Grid {
     field: Vec<f32>,
     /// Nodes within a block of the surface, sorted.
     surface: Vec<usize>,
+    /// Nodes of blocks away from the surface whose corners still differ in sign, which only a field steeper than one per
+    /// metre makes; every other block away from it is interpolated from corners of one sign, so holds no crossing.
+    mixed: Vec<usize>,
 }
 
 /// The field sampled on the grid: exactly near the surface, interpolated from a coarser grid elsewhere.
@@ -267,57 +272,115 @@ fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), bulk: Bulk, lo: Vec3, hi: Vec3, 
         let own = (c / BLOCK).min(count - 1);
         (if c.is_multiple_of(BLOCK) && c > 0 { own.min(c / BLOCK - 1) } else { own }, own)
     };
-    let mut field: Vec<f32> = (0..n[0] * n[1] * n[2])
+    // Row by row along x: the block a node is interpolated in, and whether it lies in a block near the surface.
+    let row_blocks = |r: usize| {
+        let (y, z) = (r % n[1], r / n[1]);
+        let (by, bz) = ((y / BLOCK).min(nb[1] - 1), (z / BLOCK).min(nb[2] - 1));
+        let (fy, fz) = ((y - by * BLOCK) as f32 / BLOCK as f32, (z - bz * BLOCK) as f32 / BLOCK as f32);
+        (by, bz, fy, fz)
+    };
+    let mut field = vec![0.0f32; n[0] * n[1] * n[2]];
+    field.par_chunks_mut(n[0]).enumerate().for_each(|(r, row)| {
+        let (by, bz, fy, fz) = row_blocks(r);
+        for (x, v) in row.iter_mut().enumerate() {
+            let bx = (x / BLOCK).min(nb[0] - 1);
+            let fx = (x - bx * BLOCK) as f32 / BLOCK as f32;
+            *v = trilinear(|dx, dy, dz| coarse[cidx(bx + dx, by + dy, bz + dz)], Vec3::new(fx, fy, fz));
+        }
+    });
+    let surface_nodes: Vec<usize> = (0..n[1] * n[2])
         .into_par_iter()
-        .map(|i| {
-            let (x, y, z) = (i % n[0], (i / n[0]) % n[1], i / (n[0] * n[1]));
-            let (bx, by, bz) = ((x / BLOCK).min(nb[0] - 1), (y / BLOCK).min(nb[1] - 1), (z / BLOCK).min(nb[2] - 1));
-            let (fx, fy, fz) =
-                ((x - bx * BLOCK) as f32 / BLOCK as f32, (y - by * BLOCK) as f32 / BLOCK as f32, (z - bz * BLOCK) as f32 / BLOCK as f32);
-            trilinear(|dx, dy, dz| coarse[cidx(bx + dx, by + dy, bz + dz)], Vec3::new(fx, fy, fz))
-        })
-        .collect();
-    let surface_nodes: Vec<usize> = (0..n[0] * n[1] * n[2])
-        .into_par_iter()
-        .filter(|&i| {
-            let (x, y, z) = (blocks(i % n[0], nb[0]), blocks((i / n[0]) % n[1], nb[1]), blocks(i / (n[0] * n[1]), nb[2]));
-            (z.0..=z.1).any(|bz| (y.0..=y.1).any(|by| (x.0..=x.1).any(|bx| near[(bz * nb[1] + by) * nb[0] + bx])))
+        .flat_map_iter(|r| {
+            let (y, z) = (blocks(r % n[1], nb[1]), blocks(r / n[1], nb[2]));
+            let near_x: Vec<bool> = (0..nb[0]).map(|bx| (z.0..=z.1).any(|bz| (y.0..=y.1).any(|by| near[(bz * nb[1] + by) * nb[0] + bx]))).collect();
+            (0..n[0])
+                .filter(move |&x| {
+                    let b = blocks(x, nb[0]);
+                    near_x[b.0] || near_x[b.1]
+                })
+                .map(move |x| r * n[0] + x)
         })
         .collect();
     let exact = at_nodes(&surface_nodes);
     for (&i, &v) in surface_nodes.iter().zip(&exact) {
         field[i] = v;
     }
+    let mixed: Vec<usize> = (0..nb[0] * nb[1] * nb[2])
+        .into_par_iter()
+        .filter(|&b| {
+            let (x, y, z) = (b % nb[0], (b / nb[0]) % nb[1], b / (nb[0] * nb[1]));
+            let rock = (0..8).filter(|c| coarse[cidx(x + (c & 1), y + ((c >> 1) & 1), z + (c >> 2))] < 0.0).count();
+            !near[b] && rock != 0 && rock != 8
+        })
+        .flat_map_iter(|b| {
+            let at = [b % nb[0], (b / nb[0]) % nb[1], b / (nb[0] * nb[1])].map(|c| c * BLOCK);
+            (0..(BLOCK + 1).pow(3)).map(move |k| idx(at[0] + k % (BLOCK + 1), at[1] + k / (BLOCK + 1) % (BLOCK + 1), at[2] + k / (BLOCK + 1).pow(2)))
+        })
+        .collect();
     t.samples = coarse.len() + exact.len();
     t.field_ms = t0.elapsed().as_secs_f64() * 1e3;
-    Grid { n, field, surface: surface_nodes }
+    Grid { n, field, surface: surface_nodes, mixed }
 }
 
 /// Breaks off rock thinner than the grid holds and cleans up what is thinner than a cell. Returns, sorted by node, each
-/// rock node the break examined with its value in cells (positive: broken) and the break's normal, and the nodes the
-/// cleanup changed.
+/// rock node the break examined with its value in cells (positive: broken) and the break's normal, the nodes the cleanup
+/// changed, and the nodes that had a neighbour across the surface before either.
 fn break_rock(
     eval: &(impl Fn(Vec3) -> f32 + Sync),
     many: &(impl Fn(&[Vec3]) -> Vec<f32> + Sync),
     lo: Vec3,
     voxel: f32,
     grid: &mut Grid,
-) -> (Vec<(usize, f32, Vec3)>, Vec<usize>) {
-    let Grid { n, field, surface } = grid;
+) -> (Vec<Break>, Vec<usize>, Vec<usize>) {
+    let Grid { n, field, surface, .. } = grid;
     let n = *n;
+    // Only a node with a neighbour on the other side of the surface can break, be too thin, or end a crossed edge;
+    // nodes the passes below change are added as they change.
+    let boundary: Vec<usize> = surface
+        .par_iter()
+        .copied()
+        .filter(|&i| {
+            let rock = field[i] < 0.0;
+            let at = [i % n[0], (i / n[0]) % n[1], i / (n[0] * n[1])];
+            if (0..3).all(|a| at[a] > 0 && at[a] + 1 < n[a]) {
+                let corner = i - 1 - n[0] - n[0] * n[1];
+                (0..27).any(|k| (field[corner + k % 3 + (k / 3 % 3) * n[0] + (k / 9) * n[0] * n[1]] < 0.0) != rock)
+            } else {
+                around(i, n).any(|j| (field[j] < 0.0) != rock)
+            }
+        })
+        .collect();
     let above_ground = |i: usize| lo.y + ((i / n[0]) % n[1]) as f32 * voxel >= 0.0;
-    let mut breaks = break_wedges(field, n, surface, above_ground, |gs: &[Vec3]| many(&gs.iter().map(|&g| lo + g * voxel).collect::<Vec<_>>()));
+    let mut breaks = break_wedges(field, n, &boundary, above_ground, |gs: &[Vec3]| many(&gs.iter().map(|&g| lo + g * voxel).collect::<Vec<_>>()));
     let node = |i: usize| lo + Vec3::new((i % n[0]) as f32, ((i / n[0]) % n[1]) as f32, (i / (n[0] * n[1])) as f32) * voxel;
     for b in breaks.iter().filter(|b| b.1 > 0.0) {
         field[b.0] = b.1 * voxel;
     }
-    let mut changed = fill_sub_cell(field, n, surface, false);
-    changed.extend(fill_sub_cell(field, n, surface, true));
+    let broken: Vec<usize> = breaks.iter().filter(|b| b.1 > 0.0).map(|b| b.0).collect();
+    let mut candidates = boundary.clone();
+    candidates.extend(beside(&broken, n, surface));
+    candidates.sort_unstable();
+    candidates.dedup();
+    let mut changed = fill_sub_cell(field, n, &candidates, false);
+    candidates.extend(beside(&changed, n, surface));
+    candidates.sort_unstable();
+    candidates.dedup();
+    changed.extend(fill_sub_cell(field, n, &candidates, true));
     changed.sort_unstable();
     changed.dedup();
     breaks.retain(|b| (b.1 > 0.0) == (field[b.0] >= 0.0));
-    keep_support(field, n, &mut breaks, |i| node(i).y < GROUNDED, |i| eval(node(i)));
-    (breaks, changed)
+    keep_support(field, n, &mut breaks, |y| lo.y + y as f32 * voxel < GROUNDED, |i| eval(node(i)));
+    (breaks, changed, boundary)
+}
+
+// `nodes` and their six neighbours, those of them in the sorted `within`.
+fn beside(nodes: &[usize], n: [usize; 3], within: &[usize]) -> Vec<usize> {
+    let strides = [1, n[0], n[0] * n[1]];
+    nodes
+        .iter()
+        .flat_map(|&i| std::iter::once(i).chain(strides.into_iter().flat_map(move |s| [i.wrapping_sub(s), i + s])))
+        .filter(|j| within.binary_search(j).is_ok())
+        .collect()
 }
 
 /// The surface where `eval` crosses zero inside `lo..hi`, as vertices and triangles.
@@ -332,8 +395,8 @@ pub(crate) fn contour(
     let many = |points: &[Vec3]| bulk.at(eval, points);
     let mut grid = sample(eval, bulk, lo, hi, voxel, t);
     let t1 = std::time::Instant::now();
-    let (breaks, changed) = break_rock(eval, &many, lo, voxel, &mut grid);
-    let Grid { n, field, .. } = grid;
+    let (breaks, changed, boundary) = break_rock(eval, &many, lo, voxel, &mut grid);
+    let Grid { n, field, mixed, .. } = grid;
     let node = |x: usize, y: usize, z: usize| lo + Vec3::new(x as f32, y as f32, z as f32) * voxel;
     let idx = |x: usize, y: usize, z: usize| (z * n[1] + y) * n[0] + x;
     let examined = |i: usize| breaks.binary_search_by_key(&i, |b| b.0).ok().map(|k| &breaks[k]);
@@ -343,23 +406,32 @@ pub(crate) fn contour(
     let cell = |x: usize, y: usize, z: usize| (z * c[1] + y) * c[0] + x;
     let corner_off: [[usize; 3]; 8] = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
     let edges: [(usize, usize); 12] = [(0, 0), (2, 0), (4, 0), (6, 0), (0, 1), (1, 1), (4, 1), (5, 1), (0, 2), (1, 2), (2, 2), (3, 2)];
-    // Each grid edge the surface crosses, in node order: its first node, its axis, and both ends' coordinates.
-    let crossed: Vec<(usize, usize, [usize; 3], [usize; 3])> = (0..n[2])
-        .into_par_iter()
-        .flat_map_iter(|z| {
-            let mut out = Vec::new();
-            for y in 0..n[1] {
-                for x in 0..n[0] {
-                    for axis in 0..3 {
-                        let mut q = [x, y, z];
-                        q[axis] += 1;
-                        if q[axis] < n[axis] && (field[idx(x, y, z)] < 0.0) != (field[idx(q[0], q[1], q[2])] < 0.0) {
-                            out.push((idx(x, y, z), axis, [x, y, z], q));
-                        }
-                    }
-                }
-            }
-            out
+    // Each grid edge the surface crosses, in node order: its first node, its axis, and both ends' coordinates. Only an
+    // edge with an end on the boundary, changed by the cleanup, or in a mixed block can cross.
+    let strides = [1, n[0], n[0] * n[1]];
+    let mut keys: Vec<usize> = boundary
+        .par_iter()
+        .chain(changed.par_iter())
+        .chain(mixed.par_iter())
+        .flat_map_iter(|&i| {
+            let at = [i % n[0], (i / n[0]) % n[1], i / (n[0] * n[1])];
+            (0..3).flat_map(move |axis| {
+                [(at[axis] + 1 < n[axis]).then_some(i), (at[axis] > 0).then(|| i - strides[axis])].into_iter().flatten().map(move |j| j * 3 + axis)
+            })
+        })
+        .filter(|&k| (field[k / 3] < 0.0) != (field[k / 3 + strides[k % 3]] < 0.0))
+        .collect();
+    keys.par_sort_unstable();
+    keys.dedup();
+    drop((boundary, mixed));
+    let crossed: Vec<(usize, usize, [usize; 3], [usize; 3])> = keys
+        .par_iter()
+        .map(|&k| {
+            let (i, axis) = (k / 3, k % 3);
+            let at = [i % n[0], (i / n[0]) % n[1], i / (n[0] * n[1])];
+            let mut q = at;
+            q[axis] += 1;
+            (i, axis, at, q)
         })
         .collect();
     // Each edge the surface crosses is shared by four cells, so its crossing and the field's normal there are found
@@ -390,43 +462,40 @@ pub(crate) fn contour(
     let mut probed = probes.iter().zip(found.iter().zip(&normals)).map(|(p, (&at, &(g, _)))| (p.0, at, g.normalize_or_zero()));
     let crossings: Vec<Crossing> = ends.iter().map(|e| e.unwrap_or_else(|_| probed.next().expect("a crossing per probe"))).collect();
     let crossing = |key: usize| crossings.binary_search_by_key(&key, |c| c.0).ok().map(|i| &crossings[i]);
-    let slabs: Vec<Vec<(usize, Vec3, f32)>> = (0..c[2])
-        .into_par_iter()
-        .map(|z| {
-            let mut out = Vec::new();
-            let mut planes = Vec::with_capacity(12);
-            for y in 0..c[1] {
-                for x in 0..c[0] {
-                    let v: [f32; 8] = corner_off.map(|o| field[idx(x + o[0], y + o[1], z + o[2])]);
-                    let neg = v.iter().filter(|&&a| a < 0.0).count();
-                    if neg == 0 || neg == 8 {
-                        continue;
-                    }
-                    let origin = node(x, y, z);
-                    planes.clear();
-                    for (corner, axis) in edges {
-                        let o = corner_off[corner];
-                        if let Some(&(_, at, normal)) = crossing(idx(x + o[0], y + o[1], z + o[2]) * 3 + axis) {
-                            planes.push(((at - origin) / voxel, normal));
-                        }
-                    }
-                    let (local, sharp) = feature_point(&planes, &|l| eval(origin + l * voxel).abs() < ON_SURFACE * voxel);
-                    out.push((cell(x, y, z), origin + local * voxel, sharp));
-                }
-            }
-            out
+    // A cell holds a vertex if the surface crosses one of its edges.
+    let mut cells: Vec<usize> = crossed
+        .par_iter()
+        .flat_map_iter(|&(_, axis, base, _)| {
+            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+            [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().filter_map(move |(du, dv)| {
+                let mut cc = base;
+                cc[u] = cc[u].checked_sub(du)?;
+                cc[v] = cc[v].checked_sub(dv)?;
+                (cc[0] < c[0] && cc[1] < c[1] && cc[2] < c[2]).then(|| cell(cc[0], cc[1], cc[2]))
+            })
         })
         .collect();
-    let mut cell_vert = vec![u32::MAX; c[0] * c[1] * c[2]];
-    let mut positions = Vec::new();
-    let mut sharpness = Vec::new();
-    for slab in &slabs {
-        for &(ci, p, sharp) in slab {
-            cell_vert[ci] = positions.len() as u32;
-            positions.push(p);
-            sharpness.push(sharp);
-        }
-    }
+    cells.par_sort_unstable();
+    cells.dedup();
+    let (positions, sharpness): (Vec<Vec3>, Vec<f32>) = cells
+        .par_iter()
+        .map_init(
+            || Vec::with_capacity(12),
+            |planes, &ci| {
+                let (x, y, z) = (ci % c[0], (ci / c[0]) % c[1], ci / (c[0] * c[1]));
+                let origin = node(x, y, z);
+                planes.clear();
+                for (corner, axis) in edges {
+                    let o = corner_off[corner];
+                    if let Some(&(_, at, normal)) = crossing(idx(x + o[0], y + o[1], z + o[2]) * 3 + axis) {
+                        planes.push(((at - origin) / voxel, normal));
+                    }
+                }
+                let (local, sharp) = feature_point(planes, &|l| eval(origin + l * voxel).abs() < ON_SURFACE * voxel);
+                (origin + local * voxel, sharp)
+            },
+        )
+        .unzip();
     let quads: Vec<u32> = crossed
         .par_iter()
         .flat_map_iter(|&(i, axis, base, _)| {
@@ -442,10 +511,7 @@ pub(crate) fn contour(
                 if cc[u] >= c[u] || cc[v] >= c[v] || cc[axis] >= c[axis] {
                     return None;
                 }
-                ring[k] = cell_vert[cell(cc[0], cc[1], cc[2])];
-                if ring[k] == u32::MAX {
-                    return None;
-                }
+                ring[k] = cells.binary_search(&cell(cc[0], cc[1], cc[2])).ok()? as u32;
             }
             if field[i] >= 0.0 {
                 ring.reverse();
@@ -558,7 +624,7 @@ fn break_wedges(
     nodes: &[usize],
     above_ground: impl Fn(usize) -> bool + Sync,
     many: impl Fn(&[Vec3]) -> Vec<f32> + Sync,
-) -> Vec<(usize, f32, Vec3)> {
+) -> Vec<Break> {
     let sample = |g: Vec3| -> Option<f32> {
         let base = g.floor();
         if base.cmplt(Vec3::ZERO).any() || base.x as usize + 1 >= n[0] || base.y as usize + 1 >= n[1] || base.z as usize + 1 >= n[2] {
@@ -608,7 +674,7 @@ fn break_wedges(
         .collect();
     let faces = field_faces(&many, &ends.iter().map(|e| (e.1, e.2)).collect::<Vec<_>>());
     let mut e = 0;
-    let mut out: Vec<(usize, f32, Vec3)> = Vec::with_capacity(probed.len());
+    let mut out: Vec<Break> = Vec::with_capacity(probed.len());
     for (k, (i, _, chords)) in probed.iter().enumerate() {
         let thinnest = chords.iter().map(|c| c.1).fold(f32::MAX, f32::min);
         if thinnest >= BREAK_CELLS * OBLIQUE {
@@ -647,13 +713,8 @@ fn break_wedges(
 
 /// A break that cuts rock loose from the ground, the stem a block stands on, is no break: each run of broken nodes next
 /// to rock that no longer reaches the ground is rock again, until all rock that reached the ground still does.
-fn keep_support(
-    field: &mut [f32],
-    n: [usize; 3],
-    breaks: &mut [(usize, f32, Vec3)],
-    grounded: impl Fn(usize) -> bool,
-    restore: impl Fn(usize) -> f32,
-) {
+/// `grounded` says whether rock in a row of nodes this many up the grid stands on the ground.
+fn keep_support(field: &mut [f32], n: [usize; 3], breaks: &mut [Break], grounded: impl Fn(usize) -> bool, restore: impl Fn(usize) -> f32) {
     let strides = [1, n[0], n[0] * n[1]];
     let neighbours = move |i: usize| {
         (0..3)
@@ -665,36 +726,84 @@ fn keep_support(
     };
     // Rock this many cells across along every axis is a block the mesh keeps if it rests on other rock; less is a chip.
     const CHIP_CELLS: usize = 3;
+    let rows = n[1] * n[2];
     loop {
         let broken: Vec<usize> = breaks.iter().filter(|b| b.1 > 0.0).map(|b| b.0).collect();
         if broken.is_empty() {
             return;
         }
-        let rock: Vec<usize> = (0..field.len()).filter(|&i| field[i] < 0.0).collect();
-        let mut parent: Vec<u32> = (0..field.len() as u32).collect();
-        for &i in &rock {
-            for j in neighbours(i).filter(|&j| j < i && field[j] < 0.0) {
-                let (x, y) = (find(&mut parent, i as u32), find(&mut parent, j as u32));
-                parent[x as usize] = y;
+        // Rock as runs along x, row by row, joined where they overlap the row below or behind: the work goes with the
+        // runs, not with the nodes of the whole grid.
+        let per_row: Vec<Vec<(u32, u32)>> = (0..rows)
+            .into_par_iter()
+            .map(|r| {
+                let row = &field[r * n[0]..(r + 1) * n[0]];
+                let mut out = Vec::new();
+                let mut x = 0;
+                while x < n[0] {
+                    if row[x] < 0.0 {
+                        let from = x;
+                        while x < n[0] && row[x] < 0.0 {
+                            x += 1;
+                        }
+                        out.push((from as u32, x as u32));
+                    } else {
+                        x += 1;
+                    }
+                }
+                out
+            })
+            .collect();
+        let mut start = Vec::with_capacity(rows + 1);
+        start.push(0);
+        for r in &per_row {
+            start.push(start.last().unwrap() + r.len());
+        }
+        let runs: Vec<(u32, u32)> = per_row.into_iter().flatten().collect();
+        let run_of = |i: usize| -> Option<u32> {
+            let r = i / n[0];
+            let x = (i % n[0]) as u32;
+            let row = &runs[start[r]..start[r + 1]];
+            let k = row.partition_point(|run| run.1 <= x);
+            (k < row.len() && row[k].0 <= x).then(|| (start[r] + k) as u32)
+        };
+        let mut parent: Vec<u32> = (0..runs.len() as u32).collect();
+        for r in 0..rows {
+            for other in [(r % n[1] > 0).then(|| r - 1), (r >= n[1]).then(|| r - n[1])].into_iter().flatten() {
+                let (mut a, mut b) = (start[r], start[other]);
+                while a < start[r + 1] && b < start[other + 1] {
+                    if runs[a].0 < runs[b].1 && runs[b].0 < runs[a].1 {
+                        let (x, y) = (find(&mut parent, a as u32), find(&mut parent, b as u32));
+                        parent[x as usize] = y;
+                    }
+                    if runs[a].1 < runs[b].1 {
+                        a += 1;
+                    } else {
+                        b += 1;
+                    }
+                }
             }
         }
-        let mut held = vec![false; field.len()];
-        for &i in rock.iter().filter(|&&i| grounded(i)) {
-            let r = find(&mut parent, i as u32);
-            held[r as usize] = true;
+        let mut held = vec![false; runs.len()];
+        let mut span: Vec<([usize; 3], [usize; 3])> = vec![([usize::MAX; 3], [0; 3]); runs.len()];
+        for r in 0..rows {
+            let (y, z) = (r % n[1], r / n[1]);
+            for (k, &(from, to)) in runs.iter().enumerate().take(start[r + 1]).skip(start[r]) {
+                let root = find(&mut parent, k as u32) as usize;
+                held[root] |= grounded(y);
+                let (lo, hi) = &mut span[root];
+                for (a, (l, h)) in [(from as usize, to as usize - 1), (y, y), (z, z)].into_iter().enumerate() {
+                    lo[a] = lo[a].min(l);
+                    hi[a] = hi[a].max(h);
+                }
+            }
         }
         // Loose rock too small to stand as a block is dropped from the mesh anyway, as a chip.
-        let mut span: std::collections::HashMap<u32, ([usize; 3], [usize; 3])> = std::collections::HashMap::new();
-        for &i in &rock {
-            let r = find(&mut parent, i as u32);
-            if !held[r as usize] {
-                let at = [0, 1, 2].map(|a| (i / strides[a]) % n[a]);
-                let s = span.entry(r).or_insert((at, at));
-                *s = ([0, 1, 2].map(|a| s.0[a].min(at[a])), [0, 1, 2].map(|a| s.1[a].max(at[a])));
+        for k in 0..runs.len() {
+            if parent[k] == k as u32 && !held[k] {
+                let (lo, hi) = span[k];
+                held[k] = (0..3).any(|a| hi[a] - lo[a] < CHIP_CELLS);
             }
-        }
-        for (root, (lo, hi)) in span {
-            held[root as usize] = (0..3).any(|a| hi[a] - lo[a] < CHIP_CELLS);
         }
         // Broken nodes joined into runs; a run touching loose rock is restored whole.
         let mut run: Vec<u32> = (0..broken.len() as u32).collect();
@@ -708,7 +817,7 @@ fn keep_support(
         }
         let mut loose_runs = vec![false; broken.len()];
         for (k, &i) in broken.iter().enumerate() {
-            if neighbours(i).any(|j| field[j] < 0.0 && !held[find(&mut parent, j as u32) as usize]) {
+            if neighbours(i).any(|j| run_of(j).is_some_and(|piece| !held[find(&mut parent, piece) as usize])) {
                 let r = find(&mut run, k as u32);
                 loose_runs[r as usize] = true;
             }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exports one formation's levels of detail, then draws its full mesh beside its lightest level from the distance that
-# level is meant for (lod.jpg). What it prints, each level's triangles and bytes included, is kept in lod.log.
+# level is meant for (lod.jpg). What it prints, each level's triangles and bytes included, is kept in lod.log under the
+# command and the commit.
 # OUTCROP names the viewer binary when it is not in ../target/release.
 set -euo pipefail
 bin=$(realpath "${OUTCROP:-$(dirname "$0")/../target/release/outcrop}")
@@ -12,7 +13,11 @@ levels=4
 w=1600
 h=1000
 fov=35
-"$bin" gen "${rock[@]}" --lods "$levels" --glb "$tmp/rock.glb" | tee lod.log
+{
+  echo "\$ ${OUTCROP:+OUTCROP=$OUTCROP }docs/lod.sh"
+  echo "commit $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- ../src ../Cargo.toml ../Cargo.lock || echo ' with uncommitted changes to the source')"
+} >lod.log
+"$bin" gen "${rock[@]}" --lods "$levels" --glb "$tmp/rock.glb" | tee -a lod.log
 read -r full_tris full_bytes < <(awk '/^level 0:/ { print $6, $8 }' lod.log)
 read -r cell tris bytes < <(awk '/^level/ { c = $3; t = $6; b = $8 } END { print c, t, b }' lod.log)
 # A level is meant for where its cell spans four pixels or fewer of a frame h pixels tall.
