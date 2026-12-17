@@ -1,6 +1,6 @@
 # How much is a hole worth?
 
-[Watch the narrated first half](../docs/explainer-part1.mp4) · [Watch the second half](../docs/explainer-part2.mp4) · [Read the script and shot list](script.md)
+[Watch the whole film](https://github.com/bddap-bot/outcrop/releases/download/explainer/outcrop-explainer.mp4) · [Watch the narrated first half](../docs/explainer-part1.mp4) · [Watch the second half](../docs/explainer-part2.mp4) · [Read the script and shot list](script.md)
 
 ## Render
 
@@ -35,6 +35,16 @@ cp cut2/explainer-part2.mp4 docs/
 ```
 
 The script makes the music with `music.py` and keeps each move's clip in the output directory, named for its settings, so a run after an edit to the moves renders only those that changed; after a change to the viewer, delete the clips. The result is `cut2/explainer-part2.mp4` at 3840 × 2160 and 30 frames per second, its video held to 4 Mb/s so the file stays under the 100 MB the repository's host accepts. `DRAFT=1` renders at 960 × 540 and writes `draft.mp4` and a contact sheet of each move's first, middle and last frame.
+
+## The whole film
+
+`video/join.py` joins the two halves into one film at 3840 × 2160 and 30 frames per second, the size and rate of the second half: the first half is scaled up from 1280 × 720 with a Lanczos filter, each of its frames held for one or two frames of the film, its mono narration put on both channels, and its picture faded to black over the silence after its last word. Nothing in either half is rendered or cut again.
+
+```sh
+python3 video/join.py outcrop-explainer.mp4
+```
+
+The film runs 10 minutes 8 seconds and comes to 259 MB. The first half alone, scaled to 4K, needs about 75 MB, so the film does not fit under the 100 MB the repository's host accepts; it is attached to the [explainer release](https://github.com/bddap-bot/outcrop/releases/tag/explainer) instead, and the two halves in `docs/` stay its source.
 
 ## Music
 

@@ -12,6 +12,11 @@
       "why": "check the moves against the track's cuts (an assert in the script) and decode both streams without rendering the rocks again"
     },
     {
+      "paths": ["video/join.py"],
+      "tests": ["python3 -B -c 'import subprocess, sys; sys.path.insert(0, \"video\"); import join; subprocess.run(join.command(\"-\", \"-frames:v\", \"1\", \"-f\", \"null\"), check=True)'"],
+      "why": "configure the join's whole filter graph on the landed halves and encode one frame, not the film"
+    },
+    {
       "paths": ["**/*.md", "docs/*.jpg", "docs/*.png", "docs/stills/*.jpg", ".gitignore", "LICENSE", "test-map.json", "rustfmt.toml", "docs/math/*.jpg", "docs/lod.log", "docs/speed.log", "docs/speed-before.log", "docs/band.log"],
       "tests": [],
       "why": "prose, pictures and the licence: nothing executes them"
