@@ -165,6 +165,9 @@ const SPILL_FREQ: f32 = 0.35;
 // The toe's lobes reach this many times the slope's height out, or back, about this often.
 const LOBE: f32 = 4.5;
 const LOBE_FREQ: f32 = 0.035;
+// An apron runs out in fans and pulls back between them, by up to this share of its reach, about this often.
+const FANS: f32 = 0.6;
+const FAN_FREQ: f32 = 0.15;
 
 // The height of the rock's upper surface over each node inside the footprint, and whether a piece can lodge there.
 #[cfg(not(target_arch = "spirv"))]
@@ -374,7 +377,7 @@ impl Talus {
             _ => (tallest * COARSEST.0).clamp(COARSEST.1, COARSEST.2),
         };
         let spread = (height / slope).max(tallest * 0.6) * debris.scatter;
-        let outer = reach + spread * 1.3 + height * ((debris.cones + debris.apron) / slope + debris.lobes * LOBE) + coarsest + 1.0;
+        let outer = reach + spread * 1.3 + height * ((debris.cones + debris.apron * (1.0 + FANS)) / slope + debris.lobes * LOBE) + coarsest + 1.0;
         let n = (2.0 * outer / CELL).ceil() as usize + 1;
         let origin = Vec2::splat(-outer);
         let node = |i: usize, j: usize| origin + Vec2::new(i as f32, j as f32) * CELL;
@@ -417,8 +420,10 @@ impl Talus {
         let mean = colors.iter().sum::<Vec3>() / colors.len() as f32;
         let fines = mean.lerp(GROUND, debris.soil) * 0.9;
         // The footprint's distance is exact at its nodes and interpolated between them, which can steepen it to √2.
-        let wander =
-            height * (WANDER * WANDER_FREQ + (debris.cones * CONES_PER_HEIGHT / tallest + debris.lobes * slope * LOBE * LOBE_FREQ)) * PERLIN_SLOPE;
+        let wander = height
+            * (WANDER * WANDER_FREQ
+                + (debris.cones * CONES_PER_HEIGHT / tallest + debris.lobes * slope * LOBE * LOBE_FREQ + debris.apron * FANS * FAN_FREQ))
+            * PERLIN_SLOPE;
         let steepest = (1.0 + (slope * core::f32::consts::SQRT_2 + wander).powi(2)).sqrt() + LUMPS * LUMP_FREQ * PERLIN_SLOPE;
         let shelf = (!matches!(debris.lump, Lump::Prism(_))).then(|| Shelf::new(reach, tallest, &rock));
         let side_way = Vec2::from_angle(r.angle());
@@ -480,6 +485,12 @@ impl Talus {
         d
     }
 
+    /// The colour of its fine grit, which washes out over the plain past its toe.
+    #[cfg(not(target_arch = "spirv"))]
+    pub fn grit(&self) -> Vec3 {
+        self.fines
+    }
+
     /// How high the plain's dust reaches up what lies on it: as high as on rock, less where the slope's grit stays its
     /// own colour further down.
     #[cfg(not(target_arch = "spirv"))]
@@ -528,7 +539,8 @@ impl Talus {
 
     /// How far the toe pushes out past the cone, or pulls back into a cove.
     fn lobe(&self, q: Vec2) -> f32 {
-        self.height * (self.apron / self.slope + self.lobes * LOBE * perlin(Vec3::new(q.x, 1.5, q.y) * LOBE_FREQ, self.nseed ^ 0x7b3))
+        let fans = 1.0 + FANS * perlin(Vec3::new(q.x, 2.5, q.y) * FAN_FREQ, self.nseed ^ 0x7b5);
+        self.height * (self.apron * fans / self.slope + self.lobes * LOBE * perlin(Vec3::new(q.x, 1.5, q.y) * LOBE_FREQ, self.nseed ^ 0x7b3))
     }
 
     // The toe runs on under the plain; past where the pieces end it is walled off, under the plain and inside the bounds.
@@ -542,7 +554,7 @@ impl Talus {
     // How far past the foot the slope may reach: past the last pieces, where the cone, even where it gathers highest, has
     // sunk under the plain.
     fn edge(&self) -> f32 {
-        self.spread * 1.3 + self.height * ((self.cones + self.apron) / self.slope + self.lobes * LOBE) + self.coarsest + 0.5
+        self.spread * 1.3 + self.height * ((self.cones + self.apron * (1.0 + FANS)) / self.slope + self.lobes * LOBE) + self.coarsest + 0.5
     }
 
     // The piece of size `s` in cell `cell`, if one lies there: more of them near the foot for the big sizes, and the
@@ -652,7 +664,7 @@ impl Talus {
         let above = p.y - self.laid[s].top - PIECE_NOISE;
         let beyond = (self.footprint.at(w, Vec2::new(p.x, p.z))
             - self.run(size) * FURTHEST
-            - self.height * (self.apron / self.slope + self.lobes * LOBE)
+            - self.height * (self.apron * (1.0 + FANS) / self.slope + self.lobes * LOBE)
             - size)
             / 1.5;
         let floor = above.max(beyond) / PIECE_STEEPEST;

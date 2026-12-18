@@ -215,7 +215,9 @@ by Christian David, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.
 
 Every render stands the formation in a landscape (`src/setting.rs`, `outcrop::setting`). The floor is sand. Against
 the rock's foot it is drifted, deepest at the rock and thinning outward, furthest downwind, so the rock and its talus
-go into the ground on a line that wanders up and down the debris rather than stopping on a level one. Past the drifts
+go into the ground on a line that wanders up and down the debris rather than stopping on a level one. Below a
+butte's, cuesta's or hoodoos' cliff there is no drift: the talus runs out over the sand itself in fans, its small
+pieces thinning onto it. Every talus's grit washes out over the plain in spills that fade a few metres past its toe. Past the drifts
 the sand is cut by the wind into low ridges a few metres apart, over low swells; between the rock and where the
 viewer stands lie hummocks a tenth to a quarter of a metre high, which the butte, dome and hoodoos stills do not show. Past where the viewer stands it rises
 into hills of the formation's own country rock: soil holds on gentle ground, and slopes and high ground take the

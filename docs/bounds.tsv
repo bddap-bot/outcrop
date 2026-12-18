@@ -1,8 +1,8 @@
 # Written by the test every_field_keeps_its_bound: each family's bound on |grad f| per metre, whether it is proven
 # or measured, and the steepest the test found where |f| < 3 over seeds 0 to 2 at every stage.
 kind	bound	mark	steepest
-butte	5.25	measured	3.341
-cuesta	5.25	measured	2.667
+butte	5.25	measured	3.173
+cuesta	5.25	measured	2.892
 tor	1.7	measured	1.327
 columns	1	proven	1.000
 arch	4.2	measured	3.522

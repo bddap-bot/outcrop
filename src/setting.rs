@@ -13,7 +13,8 @@ const STONES: usize = 600;
 const BANDS: usize = 64;
 
 /// The land a formation stands in: a floor of sand out to `standing` metres from its axis (where the viewer stands),
-/// drifted against the rock's foot and swelling low past it, rising past where the viewer stands into hills and,
+/// drifted against the rock's foot unless a cliff's talus runs out over it, stained by the talus's grit, swelling low
+/// past it, rising past where the viewer stands into hills and,
 /// kilometres out, ridges; loose stones of the formation's own rock lie on it. The rock is read as the mesher sampled
 /// it.
 pub fn setting(f: &Formation, rock: &Sampled, standing: f32) -> Mesh {
@@ -71,6 +72,11 @@ const BANK_DOWNWIND: f32 = 0.8;
 const HUMMOCKS: (f32, f32, f32) = (0.03, 0.1, 0.25);
 const HUMMOCKS_TO: f32 = 0.4;
 
+// A talus's grit washes out over the plain, thinning to a third this share of the formation's height past its toe, in
+// spills about this often per metre.
+const GRIT_REACH: f32 = 0.35;
+const GRIT_SPILLS: f32 = 0.3;
+
 // Exposed rock darkens as it weathers, so the hills and loose stones are darker than the formation's fresh colour.
 const WEATHERED: f32 = 0.85;
 
@@ -95,6 +101,11 @@ impl<'a> Land<'a> {
     /// Sand banked against the rock's foot: deepest against it and thinning outward, in drifts that run furthest
     /// downwind, so the rock meets the floor on a line that wanders up and down its debris.
     fn banked(&self, p: Vec2) -> f32 {
+        // A cliff's talus runs out over the plain itself, its pieces thinning onto the sand; a drift over its toe would
+        // bury them on a line.
+        if self.f.apron_top() > 0.0 {
+            return 0.0;
+        }
         let t = self.top;
         let lee = p.normalize_or_zero().dot(self.wind).max(0.0);
         let reach = (0.1 * t).clamp(BANK_REACH.0, BANK_REACH.1) * (1.0 + BANK_DOWNWIND * lee);
@@ -153,6 +164,12 @@ impl<'a> Land<'a> {
         let high = smoothstep(0.3 * t, 1.5 * t, y + t * fbm(p / (3.0 * t), 2, self.seed ^ 17)) * smoothstep(0.0, 0.3 * t, y);
         let mut bare = smoothstep(0.97, 0.82, n.y).max(0.75 * high);
         let mut color = crate::shape::ground_at(p).lerp(rock(p), bare);
+        // Rain washes the talus's grit out over the plain in spills that thin with distance from it.
+        if let Some(talus) = self.f.field.talus.get() {
+            let spill = (0.4 + 0.9 * fbm(p * GRIT_SPILLS, 3, self.seed ^ 37)).clamp(0.0, 1.0);
+            let wash = (-self.near.gap(x, z).max(0.0) / (GRIT_REACH * t)).exp() * spill;
+            color = color.lerp(talus.grit(), wash * (1.0 - bare));
+        }
         // Where the land is a valley side, its debris slope is the rim's rubble down to its toe, with no soil on it, and
         // its rim is the rock in place, darker than its rubble.
         if country.is_some() {

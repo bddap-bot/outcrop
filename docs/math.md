@@ -149,8 +149,8 @@ z_{\text{cone}} = H\,w(q) - m\,\phi, \qquad z_{\text{toe}} = H\,w(q) - m\,(\phi 
 
 $w = 1 + 0.3\,N(0.18q) + c\,N(1.2q/h)$, with $h$ the formation's height, makes the height wander around the foot and
 gather into cones about a height apart ($c$ is 0.35 under
-cliffs, 0.3 in a swell and 0.6 under columns); $\ell = H\,(a/m + 4.5\,\lambda\,N(0.035q))$ pushes the toe and the pieces out: $a$ (1 below
-a butte's, cuesta's or hoodoos' cliff, 0 in a swell or under columns) by a cone's run everywhere, so from about half its
+cliffs, 0.3 in a swell and 0.6 under columns); $\ell = H\,(a\,(1 + 0.6\,N(0.15q))/m + 4.5\,\lambda\,N(0.035q))$ pushes the toe and the pieces out: $a$ (1 below
+a butte's, cuesta's or hoodoos' cliff, 0 in a swell or under columns) by a cone's run on average, further in fans about 7 m apart and less between them, so from about half its
 height the slope flattens to a third as steep and runs on into the plain instead of meeting it in a line; $\lambda$
 (0.6 under columns, else 0) in lobes. The grit grades into the plain's sand
 where $u - (0.8 + 2c)\,\tau\,\mathrm{fbm}(0.35p)$ runs from $1 - \tau$ to $1 + \tau/2$, $u = 1 - z/(H w)$ being how
