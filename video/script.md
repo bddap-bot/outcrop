@@ -120,13 +120,11 @@ States: the bare rock, coloured → a cone at the angle of repose → its height
 
 ## 15 / The mesh
 
-A grid swept across a block's corner; one vertex lands on the corner.
+A grid swept across a block's corner; one vertex lands on the corner. Then a cell that holds two corners of a step, and the arch's mesh as triangles and as normals beside the shaded rock.
 
-States: the grid and its samples → the bounds each kind divides by → the tangent planes → the vertex on the corner.
+States: the grid and its samples → the bounds each kind divides by → the tangent planes → the vertex on the corner → a step's two corners in one cell, its vertex between them, the step a slope → the arch's triangles, then its normals, sliding in over the shaded rock.
 
-Not yet drawn: beside the vertex on the corner, a cell where two features meet and one vertex cannot sit on both; then the arch's mesh as wireframe and as normals beside the shaded rock.
-
-> The mesher samples the field on a grid; and it evaluates a block of four cubed cells exactly only where some coarse corner's field, divided by its family's bound L, is under half the block's diagonal — elsewhere, it interpolates. That skip is sound because no family's field grows faster than L times distance: L is proven for columns, talus and ground; for the rest it is measured, the steepest the tests found plus fifteen percent. Each kind divides its field by a bound on its own terms — or multiplies it by a factor found by trial. The caption gives each family's bound, whether it's proven or measured, and the steepest gradient measured near its surface. Dual contouring then takes the Hermite data — each edge crossing, and its normal — and puts the cell's vertex at the minimum of the quadratic error function: the least-squares point of those tangent planes. The solve is a truncated eigendecomposition about the mass point: directions under a tenth of the largest eigenvalue are dropped, so a flat cell keeps its vertex at the mass point, and a corner's vertex lands right on the corner.
+> The mesher samples the field on a grid; and it evaluates a block of four cubed cells exactly only where some coarse corner's field, divided by its family's bound L, is under half the block's diagonal — elsewhere, it interpolates. That skip is sound because no family's field grows faster than L times distance: L is proven for columns, talus and ground; for the rest it is measured, the steepest the tests found plus fifteen percent. Each kind divides its field by a bound on its own terms — or multiplies it by a factor found by trial. The caption gives each family's bound, whether it's proven or measured, and the steepest gradient measured near its surface. Dual contouring then takes the Hermite data — each edge crossing, and its normal — and puts the cell's vertex at the minimum of the quadratic error function: the least-squares point of those tangent planes. The solve is a truncated eigendecomposition about the mass point: directions under a tenth of the largest eigenvalue are dropped, so a flat cell keeps its vertex at the mass point, and a corner's vertex lands right on the corner. But a cell has one vertex: where a step smaller than a cell puts both its corners in one cell, every crossing faces up, so the vertex sits between the two — and the step becomes a slope. Here's the arch as the mesher leaves it, at a twelve-centimetre cell: its triangles, their normals as colour, and the shaded rock.
 
 ## 16 / The surface
 
@@ -138,12 +136,10 @@ States: the mesh, uncoloured → bed colour and rind → streaks → per-pixel r
 
 ## 17 / Through the hole
 
-Return to the arch and ease through the hole.
+Return to the arch; cut it level with its opening on a plane of the mesher's own grid, through both legs, and show the blocks the mesher skips and samples; then ease through the hole.
 
-Not yet drawn: a block drawn in the opening, the field's value at its centre set against half its diagonal, the block rejected; then a block across the rock's edge, where the test fails and the block subdivides. Under it, the arch's field samples with and without the rejection, as the viewer counts them when the film is built.
+States: the finished arch → the grid plane through both legs, the largest sample between them and the ball it rules out → the block grid; a block in the opening whose corners' balls cover it, skipped, then every block the mesher skips → a block at the rock's edge where a corner's ball falls short, split into its cells and sampled at every node, then every node the mesher sampled exactly → the arch's field samples with and without the skip, as the viewer counts them when the film is built → the finished arch, pushing in through the opening; after the last word, the picture grows to fill the frame and the second half dissolves out of it, the music already playing under the last sentence.
 
-States: the finished arch, pushing in through the opening; after the last word, the picture grows to fill the frame and the second half dissolves out of it, the music already playing under the last sentence.
-
-> So — what about that number in the middle of the hole? Wherever the field grows no faster than L times distance, a sample that reads three metres proves there's no surface within three over L metres of it. And that's what a hole is worth: the mesher never builds anything there at all.
+> So — what about that number in the middle of the hole? Wherever the field grows no faster than L times distance, a sample that reads d metres proves there's no surface within d over L metres of it. A block's corners each rule out a ball; where every ball reaches half the block's diagonal, together they cover it, and only its corners are sampled. At the rock's edge some corner's ball falls short, and the block is sampled at every node. For this arch at a six-centimetre cell, the viewer counts the samples both ways. And that's what a hole is worth: the mesher never builds anything there at all.
 
 The second half carries no labels: only the rocks and the music.

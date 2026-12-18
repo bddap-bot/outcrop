@@ -395,7 +395,10 @@ cargo run --release -- gen --kind butte --seed 3 --lods 4 --glb butte.glb
 ```
 
 `--voxel` is the cell size in metres: 0.06 for close-up detail, 0.15 for a light mesh.
-`--stage 1` to `--stage 3` stop the build-up early, as in the picture of the stages. Running it with no
+`--stage 1` to `--stage 3` stop the build-up early, as in the picture of the stages. `--pass normals` draws the mesh's
+normals as colour and `--pass wire` its triangles' edges over the lit rock. `samples` counts the field samples the
+mesher takes skipping blocks and at every node, and says whether the two meshes are the same; `plane` writes one plane
+of the mesher's grid as JSON: the field as sampled, which nodes were evaluated exactly, and each block's test. Running it with no
 arguments lists every option. `docs/render.sh` regenerates the pictures on this page but `camera.jpg` and `edges.jpg`.
 
 The default shot is a person's: the eye 1.7 m above the ground, 1.2 formation heights out from the near side

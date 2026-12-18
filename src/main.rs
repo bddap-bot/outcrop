@@ -1,7 +1,7 @@
 use glam::{Mat4, Vec2, Vec3};
 use outcrop::{
-    levels, setting, write_glb, write_obj, Formation, Gpu, Kind, Layer, Layers, Level, Maps, Mesh, Sampled, Sampler, Stage, Vertex, EXTENT, FRONT,
-    GROUND_COLOR,
+    grid_plane, levels, samples_both_ways, setting, write_glb, write_obj, Formation, Gpu, Kind, Layer, Layers, Level, Maps, Mesh, Sampled, Sampler,
+    Stage, Vertex, EXTENT, FRONT, GROUND_COLOR,
 };
 use rayon::prelude::*;
 use std::io::Write;
@@ -346,7 +346,7 @@ impl Renderer {
             contents: bytemuck::cast_slice(v),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        let flat = Maps { uv: Vec::new(), tangent: Vec::new(), size: 1, normal: vec![[128, 128, 255]], colour: vec![[0; 4]] };
+        let flat = flat_maps(Vec::new());
         let (per_vertex, maps): (Vec<[f32; 6]>, &Maps) = match maps {
             Some(m) => (m.uv.iter().zip(&m.tangent).map(|(u, t)| [u[0], u[1], t[0], t[1], t[2], t[3]]).collect(), m),
             None => (vec![[0.0; 6]; v.len()], &flat),
@@ -550,6 +550,42 @@ struct Shot {
     haze: f32,
     /// The share of the sky under cloud, 0 to 1.
     cloud: f32,
+    pass: Pass,
+}
+
+/// What the rock is drawn as: lit, its mesh's normals as colour, or lit with its triangles' edges drawn. The shader
+/// reads the value from `Uniforms::cam`'s fourth.
+#[derive(Clone, Copy, PartialEq)]
+#[repr(u8)]
+enum Pass {
+    Shaded = 0,
+    Normals = 1,
+    Wire = 2,
+}
+
+impl std::str::FromStr for Pass {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "shaded" => Ok(Pass::Shaded),
+            "normals" => Ok(Pass::Normals),
+            "wire" => Ok(Pass::Wire),
+            _ => Err(format!("--pass is shaded, normals or wire, not {s}")),
+        }
+    }
+}
+
+/// Each triangle with vertices of its own, and maps that carry nothing but its corners' barycentric coordinates as
+/// tangents, for the wire pass to find its edges by; a tangent's `w` of 0 leaves the vertex colour and normal in use.
+fn unwelded(m: &Mesh) -> (Vec<Vertex>, Maps) {
+    let corners = m.indices.chunks(3).flat_map(|t| t.iter().enumerate().map(|(k, &i)| (k, m.vertices[i as usize])));
+    let (vertices, tangent) = corners.map(|(k, v)| (v, [0, 1, 2, 3].map(|c| if c == k { 1.0 } else { 0.0 }))).unzip();
+    (vertices, flat_maps(tangent))
+}
+
+/// Maps of one texel that leave the vertex colour and normal in use, with `tangent` per vertex.
+fn flat_maps(tangent: Vec<[f32; 4]>) -> Maps {
+    Maps { uv: vec![[0.0; 2]; tangent.len()], tangent, size: 1, normal: vec![[128, 128, 255]], colour: vec![[0; 4]] }
 }
 
 /// How far out from the formation the land's shadows are drawn; past it the haze has most of the light.
@@ -638,7 +674,7 @@ fn uniforms(f: &Formation, shot: &Shot, out: f32, az_deg: f32, w: u32, h: u32) -
         sun: [sun.x, sun.y, sun.z, 0.0],
         light: [tint.x, tint.y, tint.z, low],
         ground: [GROUND_COLOR[0], GROUND_COLOR[1], GROUND_COLOR[2], 0.0],
-        cam: [eye.x, eye.y, eye.z, 0.0],
+        cam: [eye.x, eye.y, eye.z, shot.pass as u8 as f32],
         bed: [bed.x, bed.y, bed.z, 0.0],
         opt: [shot.fov / h as f32, if shot.detail { 1.0 } else { 0.0 }, shot.haze, shot.cloud],
     }
@@ -671,13 +707,12 @@ fn layers(args: &[String]) -> Layers {
     }
 }
 
-fn build(args: &[String], count: u32) -> (Formation, Vec<Level>, Sampled) {
+/// The formation the arguments name, the GPU it samples on unless `--cpu`, and its stage and cell.
+fn formation(args: &[String]) -> (Option<Gpu>, Formation, Stage, f32) {
     let seed: u64 = arg(args, "--seed", 1);
     let voxel: f32 = arg(args, "--voxel", 0.06);
-    let map: u32 = arg(args, "--map", 2048);
     let stage = Stage::numbered(arg(args, "--stage", 4)).expect("--stage is 1 to 4").up_to(arg(args, "--terms", u32::MAX));
     let kind: String = arg(args, "--kind", String::new());
-    let t = Instant::now();
     let on_cpu = args.iter().any(|a| a == "--cpu");
     let (kind, seed) = match Kind::named(&kind) {
         Some(k) => (k, seed),
@@ -691,6 +726,13 @@ fn build(args: &[String], count: u32) -> (Formation, Vec<Level>, Sampled) {
         let f = Formation::of_kind_on(kind, seed, &|| gpu.as_ref()).with_layers(layers(args));
         (std::mem::take(&mut *gpu), f)
     });
+    (gpu, f, stage, voxel)
+}
+
+fn build(args: &[String], count: u32) -> (Formation, Vec<Level>, Sampled) {
+    let map: u32 = arg(args, "--map", 2048);
+    let t = Instant::now();
+    let (gpu, f, stage, voxel) = formation(args);
     let setup = t.elapsed().as_secs_f64() * 1e3;
     let sampler = gpu.as_ref().map_or(Sampler::Cpu, Sampler::Gpu);
     let (levels, sampled, tm) = levels(&f, voxel, count, map, stage, sampler);
@@ -733,10 +775,11 @@ fn with_renderer<T>(w: u32, h: u32, work: impl FnOnce() -> T) -> (Renderer, T) {
 
 fn usage() -> String {
     format!(
-        "usage: outcrop <gen|render|fly> [--seed N] [--kind {}]
+        "usage: outcrop <gen|samples|plane|render|fly> [--seed N] [--kind {}]
   [--voxel metres] [--stage 1-4 [--terms n]] [--obj path] [--lods n --glb path] [--lod k --map px]
   [--w px --h px --ss n] [--az deg --zoom x --from metres] [--eye x,y,z --look x,y,z] [--sun-az deg --sun-el deg]
-  [--fov deg --haze per-metre --cloud 0-1]
+  [--fov deg --haze per-metre --cloud 0-1] [--pass shaded|normals|wire]
+  plane: [--axis x|y|z --at metres] [--out json] the grid's plane on that block face, as the mesher samples it
   [--cpu] [--detail 0|1] [--layers all|none|dust,lichen,moss,streaks,veins] [--out png]
   fly: --out raw-rgb-path [--frames n (120)] [--to-az deg (a full turn) --to-zoom x --eye-height m --to-eye-height m]",
         Kind::ALL.map(Kind::name).join("|")
@@ -762,11 +805,20 @@ fn main() {
         fov: arg(&args, "--fov", 35.0f32).clamp(5.0, 120.0).to_radians(),
         haze: arg(&args, "--haze", 0.0008f32).max(0.0),
         cloud: arg(&args, "--cloud", 0.7f32).clamp(0.0, 1.0),
+        pass: arg(&args, "--pass", Pass::Shaded),
     };
     let lod: u32 = arg(&args, "--lod", 0);
     let scene = |r: &Renderer, f: &Formation, l: &Level, rock: &Sampled, out: f32| {
         let land = setting(f, rock, shot.eye.map_or(out, |e| Vec2::new(e.x, e.z).length()) * 1.25);
-        [r.upload(&l.mesh.vertices, &l.mesh.indices, l.maps.as_ref()), r.upload(&land.vertices, &land.indices, None)]
+        if shot.pass != Pass::Wire {
+            return [r.upload(&l.mesh.vertices, &l.mesh.indices, l.maps.as_ref()), r.upload(&land.vertices, &land.indices, None)];
+        }
+        assert!(l.maps.is_none(), "the wire pass draws the full mesh, --lod 0");
+        let (rock, maps) = unwelded(&l.mesh);
+        let order: Vec<u32> = (0..rock.len() as u32).collect();
+        // The land's barycentric coordinates are all 1, so no edge is drawn on it.
+        let open = flat_maps(vec![[1.0, 1.0, 1.0, 0.0]; land.vertices.len()]);
+        [r.upload(&rock, &order, Some(&maps)), r.upload(&land.vertices, &land.indices, Some(&open))]
     };
     match cmd {
         "gen" => {
@@ -783,6 +835,44 @@ fn main() {
                     println!("level {k}: {} m cell, {} tris, {b} bytes{map}", l.cell, l.mesh.triangles());
                 }
             }
+        }
+        "samples" => {
+            let (gpu, f, stage, voxel) = formation(&args);
+            let ([skipping, every], same) = samples_both_ways(&f, voxel, stage, gpu.as_ref().map_or(Sampler::Cpu, Sampler::Gpu));
+            println!(
+                "{} seed {} voxel {voxel} m, bound {} per metre: {skipping} field samples skipping blocks, {every} sampling every node; {}",
+                f.kind.name(),
+                f.seed,
+                f.steepest().per_metre(),
+                if same { "the same mesh" } else { "the meshes differ" }
+            );
+        }
+        "plane" => {
+            let (gpu, f, stage, voxel) = formation(&args);
+            let axis = match arg(&args, "--axis", "y".to_string()).as_str() {
+                "x" => 0,
+                "y" => 1,
+                "z" => 2,
+                a => panic!("--axis is x, y or z, not {a}"),
+            };
+            let p = grid_plane(&f, voxel, stage, gpu.as_ref().map_or(Sampler::Cpu, Sampler::Gpu), axis, arg(&args, "--at", 0.0));
+            let list = |v: &mut dyn Iterator<Item = String>| v.collect::<Vec<_>>().join(",");
+            let json = format!(
+                r#"{{"origin":[{}],"dirs":[{},{}],"voxel":{},"block":{},"nodes":[{},{}],"reach":{},"bound":{},"field":[{}],"exact":[{}],"least":[{}]}}"#,
+                list(&mut p.origin.to_array().iter().map(f32::to_string)),
+                p.dirs[0],
+                p.dirs[1],
+                p.voxel,
+                p.block,
+                p.nodes[0],
+                p.nodes[1],
+                p.reach,
+                p.bound,
+                list(&mut p.field.iter().map(f32::to_string)),
+                list(&mut p.exact.iter().map(|&e| u8::from(e).to_string())),
+                list(&mut p.least.iter().map(f32::to_string)),
+            );
+            std::fs::write(arg(&args, "--out", "plane.json".to_string()), json).unwrap();
         }
         "render" => {
             let (r, (f, levels, sampled)) = with_renderer(w, h, || build(&args, lod + 1));

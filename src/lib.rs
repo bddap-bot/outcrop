@@ -34,7 +34,7 @@ pub use gpu::{Gpu, Points};
 #[cfg(not(target_arch = "spirv"))]
 pub use lod::{levels, write_glb, Level, Maps};
 #[cfg(not(target_arch = "spirv"))]
-pub use mesh::{generate, write_obj, Mesh, Sampled, Sampler, Timings, Vertex};
+pub use mesh::{generate, grid_plane, samples_both_ways, write_obj, GridPlane, Mesh, Sampled, Sampler, Timings, Vertex};
 #[cfg(not(target_arch = "spirv"))]
 pub use setting::{setting, EXTENT};
 use shape::bury;

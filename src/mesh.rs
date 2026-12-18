@@ -153,6 +153,74 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage, sampler: Sampler) -> (M
     (Mesh { vertices, indices }, sampled, t)
 }
 
+/// The field samples the mesher takes for `f` on its grid skipping the blocks its bound rules out, then sampling every
+/// node exactly, and whether the two meshes are the same to the bit.
+pub fn samples_both_ways(f: &Formation, voxel: f32, stage: Stage, sampler: Sampler) -> ([usize; 2], bool) {
+    let (lo, hi) = f.bounds();
+    let bulk = Bulk::of(sampler, f, stage);
+    let [skipping, every] = [f.steepest().per_metre(), f32::INFINITY].map(|steepest| {
+        let mut t = Timings::default();
+        let (positions, indices, _) = contour(&|p| f.eval(p, stage), bulk, lo, hi, voxel, steepest, &mut t);
+        (positions, indices, t.samples)
+    });
+    ([skipping.2, every.2], skipping.0 == every.0 && skipping.1 == every.1)
+}
+
+/// One plane of the mesher's grid, on the face of a layer of blocks, as the mesher samples it.
+pub struct GridPlane {
+    /// The world position of its first node, and the axes its rows and its columns run along.
+    pub origin: Vec3,
+    pub dirs: [usize; 2],
+    pub voxel: f32,
+    pub block: usize,
+    /// Nodes along each direction; the field at each node, row by row, and whether it was evaluated exactly.
+    pub nodes: [usize; 2],
+    pub field: Vec<f32>,
+    pub exact: Vec<bool>,
+    /// Per block of the layer on the plane's far side, row by row: the least |f| at its eight corners.
+    pub least: Vec<f32>,
+    /// The least |f| at every corner that rules a block out.
+    pub reach: f32,
+    pub bound: f32,
+}
+
+/// The plane of `f`'s grid square to `axis` (0 x, 1 y, 2 z) on the block face nearest `at` metres along it.
+pub fn grid_plane(f: &Formation, voxel: f32, stage: Stage, sampler: Sampler, axis: usize, at: f32) -> GridPlane {
+    let (lo, hi) = f.bounds();
+    let bound = f.steepest().per_metre();
+    let mut t = Timings::default();
+    let grid = sample(&|p| f.eval(p, stage), Bulk::of(sampler, f, stage), lo, hi, voxel, bound, &mut t);
+    let n = grid.n;
+    let nb = n.map(|c| (c - 1) / BLOCK);
+    let layer = (((at - lo[axis]) / (voxel * BLOCK as f32)).round().max(0.0) as usize).min(nb[axis] - 1);
+    let dirs = match axis {
+        0 => [2, 1],
+        1 => [0, 2],
+        _ => [0, 1],
+    };
+    let at_index = |a: usize, b: usize, depth: usize, size: [usize; 3]| {
+        let mut c = [0; 3];
+        (c[dirs[0]], c[dirs[1]], c[axis]) = (a, b, depth);
+        (c[2] * size[1] + c[1]) * size[0] + c[0]
+    };
+    let exact: std::collections::HashSet<usize> = grid.surface.iter().copied().collect();
+    let nodes = || (0..n[dirs[1]]).flat_map(|b| (0..n[dirs[0]]).map(move |a| at_index(a, b, layer * BLOCK, n)));
+    let mut origin = lo;
+    origin[axis] += (layer * BLOCK) as f32 * voxel;
+    GridPlane {
+        origin,
+        dirs,
+        voxel,
+        block: BLOCK,
+        nodes: [n[dirs[0]], n[dirs[1]]],
+        field: nodes().map(|i| grid.field[i]).collect(),
+        exact: nodes().map(|i| exact.contains(&i)).collect(),
+        least: (0..nb[dirs[1]]).flat_map(|b| (0..nb[dirs[0]]).map(move |a| at_index(a, b, layer, nb))).map(|i| grid.least[i]).collect(),
+        reach: grid.reach,
+        bound,
+    }
+}
+
 /// The vertex at each of `positions` on the surface of `f`: its normal from the field's gradient over `h`, its occlusion
 /// and exposure read from `sampled`, and what the rock is made of and carries there.
 pub(crate) fn shade(f: &Formation, stage: Stage, bulk: Bulk, sampled: &Sampled, positions: &[Vec3], h: f32) -> Vec<Vertex> {
@@ -242,6 +310,9 @@ struct Grid {
     /// bound makes: a measured bound is the most a sample found, and a seed no sample saw may exceed it. Their crossings
     /// are found on the interpolated field. Unsorted, and a node may repeat.
     mixed: Vec<usize>,
+    /// Per block, the least |f| at its eight corners, and the least that rules a crossing out.
+    least: Vec<f32>,
+    reach: f32,
 }
 
 /// The field sampled on the grid: exactly near the surface, interpolated from a coarser grid elsewhere. A block is away
@@ -277,17 +348,14 @@ fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), bulk: Bulk, lo: Vec3, hi: Vec3, 
     let cidx = |x: usize, y: usize, z: usize| (z * cn[1] + y) * cn[0] + x;
     // Every point of a block lies within half its diagonal of a corner.
     let reach = steepest * 0.5 * BLOCK as f32 * voxel * 3f32.sqrt();
-    let near: Vec<bool> = (0..nb[0] * nb[1] * nb[2])
+    let least: Vec<f32> = (0..nb[0] * nb[1] * nb[2])
         .into_par_iter()
         .map(|i| {
             let (x, y, z) = (i % nb[0], (i / nb[0]) % nb[1], i / (nb[0] * nb[1]));
-            let mut lo = f32::MAX;
-            for c in 0..8 {
-                lo = lo.min(coarse[cidx(x + (c & 1), y + ((c >> 1) & 1), z + (c >> 2))].abs());
-            }
-            lo < reach
+            (0..8).map(|c| coarse[cidx(x + (c & 1), y + ((c >> 1) & 1), z + (c >> 2))].abs()).fold(f32::MAX, f32::min)
         })
         .collect();
+    let near: Vec<bool> = least.iter().map(|&lo| lo < reach).collect();
     // The blocks a node lies in along one axis: its own, and the one before where it is on their shared face.
     let blocks = |c: usize, count: usize| {
         let own = (c / BLOCK).min(count - 1);
@@ -339,7 +407,7 @@ fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), bulk: Bulk, lo: Vec3, hi: Vec3, 
         .collect();
     t.samples = coarse.len() + exact.len();
     t.field_ms = t0.elapsed().as_secs_f64() * 1e3;
-    Grid { n, field, surface: surface_nodes, mixed }
+    Grid { n, field, surface: surface_nodes, mixed, least, reach }
 }
 
 /// Breaks off rock thinner than the grid holds and cleans up what is thinner than a cell. Returns, sorted by node, each
@@ -1185,25 +1253,12 @@ mod tests {
         for kind in Kind::ALL {
             for seed in 0..3 {
                 let f = Formation::of_kind(kind, seed);
-                let (lo, hi) = f.bounds();
                 let voxel = if kind == Kind::Columns { 0.3 } else { 0.15 };
                 for stage in Stage::ALL {
-                    let mesh = |steepest: f32| {
-                        let mut t = Timings::default();
-                        let (positions, indices, _) =
-                            contour(&|p| f.eval(p, stage), Bulk::Cpu(core::marker::PhantomData), lo, hi, voxel, steepest, &mut t);
-                        (positions, indices, t.samples)
-                    };
-                    let (skipped, every) = (mesh(f.steepest().per_metre()), mesh(f32::INFINITY));
-                    println!(
-                        "{kind:?} seed {seed} {stage:?}: {} of {} samples, {} and {} vertices",
-                        skipped.2,
-                        every.2,
-                        skipped.0.len(),
-                        every.0.len()
-                    );
-                    if skipped.0 != every.0 || skipped.1 != every.1 {
-                        differ.push(format!("{kind:?} seed {seed} {stage:?}: {} vertices against {}", skipped.0.len(), every.0.len()));
+                    let ([skipping, every], same) = samples_both_ways(&f, voxel, stage, Sampler::Cpu);
+                    println!("{kind:?} seed {seed} {stage:?}: {skipping} of {every} samples");
+                    if !same {
+                        differ.push(format!("{kind:?} seed {seed} {stage:?}"));
                     }
                 }
             }

@@ -160,6 +160,13 @@ fn dither(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
     let m = textureSample(normal_map, map_samp, i.uv).xyz * 2.0 - 1.0;
     let geo = select(face, normalize(t * m.x + cross(face, t) * i.tangent.w * m.y + face * m.z), i.tangent.w != 0.0);
     var n = geo;
+    // The passes in u.cam.w: 1 draws the mesh's normals as colour, 2 the lit rock with its triangles' edges.
+    let drawn = u.cam.w;
+    if (drawn == 1.0) {
+        return vec4<f32>(pow(face * 0.5 + 0.5, vec3<f32>(2.2)), 1.0);
+    }
+    let corner = i.tangent.xyz / max(fwidth(i.tangent.xyz) * 2.2, vec3<f32>(1e-6));
+    let edge = 1.0 - clamp(min(corner.x, min(corner.y, corner.z)), 0.0, 1.0);
     let col = select(i.col, textureSample(colour_map, map_samp, i.uv), i.tangent.w != 0.0);
     var albedo = pow(col.rgb, vec3<f32>(2.2));
     let dist = length(i.wpos - u.cam.xyz);
@@ -178,7 +185,8 @@ fn dither(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
     let turn = 6.2832 * hash2(i.clip.xy);
     let sun = lit * shadow(i.wpos, face, turn) * u.light.rgb * SUN;
     let sky = ambient(n) * mix(0.25, 1.0, col.a);
-    return vec4<f32>(dither(aces(exposure() * haze(albedo * (sun + sky), i.wpos)), i.clip.xy), 1.0);
+    let shaded = dither(aces(exposure() * haze(albedo * (sun + sky), i.wpos)), i.clip.xy);
+    return vec4<f32>(select(shaded, mix(shaded, vec3<f32>(0.004, 0.012, 0.024), 0.85 * edge), drawn == 2.0), 1.0);
 }
 
 fn cloud_noise(p: vec2<f32>) -> f32 {

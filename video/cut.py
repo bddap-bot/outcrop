@@ -88,6 +88,12 @@ def other(kind, seed, stage, terms, view=(), extra=()):
     return ("other", kind, seed, stage, terms, tuple(view), tuple(extra))
 
 
+# A formation from its own default camera, moved by `view`, meshed at `voxel` and drawn as triangles, as normals and
+# shaded, side by side.
+def passes(kind, seed, voxel, view=()):
+    return ("passes", kind, seed, voxel, tuple(view))
+
+
 # Lines of this repository's source: each anchor is text on exactly one line of `path`, taken with the rest of its
 # statement or block.
 def code(path, *anchors):
@@ -126,6 +132,31 @@ def bounds():
         over = " OVER" if not float(steepest) <= 1 else ""
         said.append(f"{kind}: {bound}, {mark}, max |∇f| {float(steepest):.2f}{over}")
     return "\n".join(said)
+
+# The block test is drawn on the plane of the mesher's grid level with the arch's opening, through both legs, under a
+# slice of the field `SUB` pixels to the cell.
+SECTION = dict(kind="arch", seed=9, cell=0.06, height=2.5)
+SUB = 16
+SAMPLES = re.compile(r"bound (\S+) per metre: (\d+) field samples skipping blocks, (\d+) sampling every node; (.+)")
+
+
+def counts():
+    """The bound, the viewer's count of the section's formation's field samples skipping blocks and at every node, and
+    whether the two meshes are the same, or None before the cut has counted them."""
+    path = Path(OUT) / "renders" / "samples.txt"
+    if not path.exists():
+        return None
+    m = SAMPLES.search(path.read_text())
+    return float(m[1]), int(m[2]), int(m[3]), m[4].strip()
+
+
+def counted():
+    c = counts()
+    if c is None:
+        return "not counted yet"
+    _, skipping, every, same = c
+    return f"arch, seed {SECTION['seed']}, {round(SECTION['cell'] * 100)} cm cell, field evaluations:\n{every:,} at every node\n{skipping:,} skipping blocks\n{every / skipping:.1f}× fewer; {same}"
+
 
 # Per shot, one panel per sentence, or None to hold the last: a picture, its name, the math it adds and the code that
 # adds it.
@@ -536,6 +567,18 @@ SHOTS = [
                 code("src/mesh.rs", "ata += glam::Mat3::from_cols(n * n.x, n * n.y, n * n.z);", "atb += n * n.dot(q - centroid);", "x += e * (e.dot(atb) / values[k]);"),
             ),
             panel(diagram("corner"), "truncated eigendecomposition", "x = c̄ + Σ_{λₖ > 0.1 λ_max} eₖ (eₖ · Aᵀb) / λₖ", code("src/mesh.rs", "for &k in order.iter().take(used).filter(|&&k| values[k] > FLAT * largest) {", "const FLAT: f32 = 0.1;")),
+            panel(
+                diagram("step"),
+                "two corners, one vertex",
+                "n̂₁ = n̂₂ = ŷ:  rank 1\nx = c̄ + ŷ (ŷ · Aᵀb) / λ₁\na step under a cell becomes a slope",
+                code("src/mesh.rs", "const FLAT: f32 = 0.1;", "let point = centroid + x;"),
+            ),
+            panel(
+                passes("arch", 9, 0.12, ["--zoom", "0.36"]),
+                "the arch's mesh: triangles, normals, shaded",
+                "meshed at a 12 cm cell\nnormal as colour: (n̂ + 1) / 2",
+                code("src/shader.wgsl", "if (drawn == 1.0) {", "let corner = i.tangent.xyz / max(fwidth(i.tangent.xyz)", "let edge = 1.0 - clamp(min(corner.x"),
+            ),
         ]
     ),
     dict(
@@ -608,9 +651,12 @@ SHOTS = [
     ),
     dict(
         panels=[
-            panel(diagram("push"), "one sample rules out a whole block", "|∇f| ≤ L  ⇒  no surface within |f(p)| / L of p", REACH),
-            None,
-            None,
+            panel(diagram("push"), "the number in the hole", "f(p) > 0 in the opening", code("src/lib.rs", "let rock = body.carve(w, self.unstretched(p), stage)")),
+            panel(diagram("ball"), "one sample rules out a ball", "|∇f| ≤ L  ⇒  no surface within |f(p)| / L of p", code("src/lib.rs", "pub fn steepest(&self) -> Bound {")),
+            panel(diagram("skip"), "balls that cover a block: skipped", "skip where min |f(corner)| ≥ L · ½ · √3 · 4h", REACH),
+            panel(diagram("subdivide"), "a ball falls short: every node sampled", "all 5³ nodes of the block exact", code("src/mesh.rs", "let exact = at_nodes(&surface_nodes);")),
+            panel(diagram("count"), "the arch's samples, as the viewer counts them", lambda: counted(), code("src/mesh.rs", "pub fn samples_both_ways(")),
+            panel(diagram("push"), "what a hole is worth", "no surface within |f(p)| / L of p:\nnothing built there", REACH),
         ]
     ),
 ]
@@ -759,6 +805,8 @@ def renders(out):
         return eyes[key]
 
     wanted = SHOTS_TO_RENDER or range(1, len(SHOTS) + 1)
+    if any(p[0] == "diagram" and p[1] in SECTIONED for n in wanted for p in pictures(n)):
+        section(out, viewer)
     if any(p == diagram("seeds") for n in wanted for p in pictures(n)):
         for s in range(8):
             run("arch", s, 0.12, 4, ALL, out / "renders" / f"seed-{s}.png")
@@ -770,12 +818,60 @@ def renders(out):
                 _, k, s, stage, terms, look, extra = p
                 path = render_path(out, 0, k, s, stage, terms, look + extra)
                 run(k, s, 0.1, stage, terms, path, *eye(k, s, 0.1, (4, ALL), list(look)), *extra)
+            elif p[0] == "passes":
+                _, k, s, cell, look = p
+                for drawn in PASSES:
+                    run(k, s, cell, 4, ALL, pass_path(out, p, drawn), *eye(k, s, cell, (4, ALL), list(look)), "--pass", drawn)
             elif p[0] == "render":
                 _, stage, terms, extra = p
                 path = render_path(out, n, kind, seed, stage, terms, extra)
                 run(kind, seed, voxel, stage, terms, path, *eye(kind, seed, voxel, camera, view), *extra)
             elif p[0] == "slice":
                 slices(out, kind, seed, p)
+
+
+PASSES = "wire", "normals", "shaded"
+
+
+def pass_path(out, p, drawn):
+    _, kind, seed, voxel, look = p
+    return out / "renders" / f"pass-{kind}-{seed}-{voxel}{''.join(look)}-{drawn}.png"
+
+
+def section(out, viewer):
+    """The mesher's grid plane for the block test, the viewer's count of the formation's samples, and the slice under
+    the plane's window."""
+    sec = SECTION
+    plane = out / "renders" / "plane.json"
+    common = ["--cpu", "--kind", sec["kind"], "--seed", str(sec["seed"]), "--voxel", str(sec["cell"])]
+    if not plane.exists():
+        print(plane.name, flush=True)
+        subprocess.run([viewer, "plane", *common, "--axis", "y", "--at", str(sec["height"]), "--out", str(plane)], check=True)
+    said = out / "renders" / "samples.txt"
+    if not said.exists():
+        print(said.name, flush=True)
+        said.write_text(subprocess.run([viewer, "samples", *common], check=True, capture_output=True, text=True).stdout)
+    path = out / "renders" / "section.png"
+    if not path.exists():
+        p = json.loads(plane.read_text())
+        a0, b1, wide = window(p)
+        voxel, (x, y, z) = p["voxel"], p["origin"]
+        half = wide * voxel / 2
+        env = dict(os.environ, PX=str(voxel / SUB), LINE="1")
+        args = ["h", y, half, x + a0 * voxel + half, z + b1 * voxel - half]
+        print(path.name, flush=True)
+        subprocess.run([tool("SLICE", "slice"), sec["kind"], str(sec["seed"]), "4", str(path), *map(str, args)], check=True, env=env)
+
+
+def window(p):
+    """The plane's view, 16:9 about its rock with a margin: its first column and top row of nodes, and its width in
+    nodes."""
+    na, nb = p["nodes"]
+    rock = [(i % na, i // na) for i, v in enumerate(p["field"]) if v < 0]
+    a0, a1 = min(q[0] for q in rock) - 12, max(q[0] for q in rock) + 12
+    b0, b1 = min(q[1] for q in rock) - 12, max(q[1] for q in rock) + 12
+    wide = max(a1 - a0, math.ceil((b1 - b0) * 16 / 9))
+    return (a0 + a1 - wide) // 2, (b0 + b1 + round(wide * 9 / 16)) // 2, wide
 
 
 def slices(out, kind, seed, p):
@@ -927,6 +1023,241 @@ def corner(d, u):
     dot(d, 855, 300 - 150 * ease(u, 0.45, 0.8), 14, white)
 
 
+def two_corners(d, u):
+    heading(d, "Two corners, one vertex")
+    x0, y0, c = 560, 100, 180
+    hi, lo, riser = 320, 420, 830
+    rock = [(x0, hi), (riser, hi), (riser, lo), (x0 + 3 * c, lo), (x0 + 3 * c, y0 + 3 * c), (x0, y0 + 3 * c)]
+    d.polygon(rock, stone)
+    for k in range(4):
+        d.line((x0 + k * c, y0, x0 + k * c, y0 + 3 * c), slate, 2)
+        d.line((x0, y0 + k * c, x0 + 3 * c, y0 + k * c), slate, 2)
+    for i in range(4):
+        for j in range(4):
+            x, y = x0 + i * c, y0 + j * c
+            dot(d, x, y, 9, gold if y > (hi if x < riser else lo) else sky)
+    d.rectangle((x0 + c, y0 + c, x0 + 2 * c, y0 + 2 * c), outline=white, width=3)
+    # Crossings on each cell's two upright edges, all facing up: each cell's vertex is their mean.
+    crossings = [(x0 + i * c, hi if x0 + i * c < riser else lo) for i in range(4)]
+    vertices = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(crossings, crossings[1:])]
+    g = ease(u, 0.15, 0.35)
+    for x, y in crossings:
+        if g:
+            dot(d, x, y, 10, mint)
+            d.line((x, y, x, y - 60 * g), mint, 5)
+    t = ease(u, 0.35, 0.5)
+    if t:
+        for y in (hi, lo):
+            d.line((x0 + c - 40, y, x0 + c - 40 + (c + 80) * t, y), mint, 2)
+    r = ease(u, 0.5, 0.62)
+    for x, y in ((riser, hi), (riser, lo)):
+        if r:
+            d.ellipse((x - 22 * r, y - 22 * r, x + 22 * r, y + 22 * r), outline=gold, width=4)
+    v = ease(u, 0.62, 0.74)
+    if v:
+        dot(d, *vertices[1], 14 * v, white)
+    m = ease(u, 0.76, 0.96)
+    if m:
+        path = [crossings[0], *vertices, crossings[-1]]
+        upto = m * (len(path) - 1)
+        shown = path[: int(upto) + 1]
+        if int(upto) < len(path) - 1:
+            a, b = path[int(upto)], path[int(upto) + 1]
+            f = upto - int(upto)
+            shown.append((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f))
+        d.line(shown, white, 6)
+        for x, y in vertices:
+            dot(d, x, y, 12, white)
+
+
+@lru_cache(maxsize=1)
+def section_field():
+    """The block test's plane as the mesher sampled it, under its slice, and the nodes and blocks the diagram tests: the
+    largest corner sample between the legs, the skipped block nearest it, and the block that holds the rock nearest it."""
+    from PIL import Image
+
+    p = json.loads((Path(OUT) / "renders" / "plane.json").read_text())
+    im = Image.open(Path(OUT) / "renders" / "section.png").convert("RGB")
+    a0, b1, wide = window(p)
+    im = im.crop((0, 0, im.width, round(im.width * 9 / 16)))
+    na = p["nodes"][0]
+    f = lambda a, b: p["field"][b * na + a]
+    block, per_row = p["block"], (na - 1) // p["block"]
+    least = {(i % per_row, i // per_row): v for i, v in enumerate(p["least"])}
+    rock = [(a, b) for a in range(a0, a0 + wide) for b in range(b1 - wide * 9 // 16, b1) if f(a, b) < 0]
+    lo, hi = [min(q[k] for q in rock) for k in (0, 1)], [max(q[k] for q in rock) for k in (0, 1)]
+    mid, r = [(lo[k] + hi[k]) / 2 for k in (0, 1)], min(hi[k] - lo[k] for k in (0, 1)) / 4
+    around = [(a, b) for a in range(round(mid[0] - r), round(mid[0] + r)) for b in range(round(mid[1] - r), round(mid[1] + r))]
+    corner = lambda q: q[0] % block == 0 and q[1] % block == 0
+    peak = max((q for q in around if math.dist(q, mid) < r and corner(q)), key=lambda q: f(*q))
+    skip = min((b for b, v in least.items() if v >= p["reach"]), key=lambda b: math.dist(((b[0] + 0.5) * block, (b[1] + 0.5) * block), peak))
+    toward = min(rock, key=lambda q: math.dist(q, peak))
+    edge = (toward[0] // block, toward[1] // block)
+    assert least[edge] < p["reach"], "the mesher samples every block the surface crosses"
+    return im, p, f, least, (a0, b1, wide), peak, skip, edge
+
+
+def blocks(phase, u):
+    """The mesher's block test drawn on the arch's grid plane level with its opening, in four phases that run on from
+    one another: one sample's ball, a block its corners' balls cover and the rest the mesher skips, a block at the rock's
+    edge and every node the mesher samples exactly, and the viewer's count. The view closes in on each block it tests."""
+    from PIL import Image
+
+    base, p, f, least, (a0, b1, wide), peak, skip, edge = section_field()
+    block, bound, reach = p["block"], p["bound"], p["reach"]
+    na, nb = p["nodes"]
+    cell = PAGE / wide
+    k = cell / p["voxel"]
+    side = block * cell
+    page = lambda a, b: ((a - a0) * cell, (b1 - b) * cell)
+    middle = lambda b: page((b[0] + 0.5) * block, (b[1] + 0.5) * block)
+    whole, close = (PAGE / 2, 360, 1), 3.2
+    on = lambda at, e: tuple(x + (y - x) * e for x, y in zip(whole, (*at, close)))
+    between = lambda v, w, e: tuple(x + (y - x) * e for x, y in zip(v, w))
+    if phase == 0:
+        view = on(page(*peak), ease(u, 0.2, 0.45))
+    elif phase == 1:
+        view = between(between(on(page(*peak), 1), on(middle(skip), 1), ease(u, 0, 0.15)), whole, ease(u, 0.55, 0.72))
+    elif phase == 2:
+        view = between(on(middle(edge), ease(u, 0, 0.15)), whole, ease(u, 0.62, 0.78))
+    else:
+        view = whole
+    cx, cy, z = view
+    at = lambda a, b: tuple((v - c) * z + o for v, c, o in zip(page(a, b), (cx, cy), (PAGE / 2, 360)))
+    box = [v * base.width / PAGE for v in (cx - PAGE / 2 / z, cy - 360 / z, cx + PAGE / 2 / z, cy + 360 / z)]
+    im = base.resize((W, H), Image.Resampling.BILINEAR, box).convert("RGBA")
+    layer = Image.new("RGBA", im.size)
+    d = Page(layer)
+    corners = lambda b: [(b[0] * block + i, b[1] * block + j) for i in (0, block) for j in (0, block)]
+    seen = lambda x, y, m=0: -m < x < PAGE + m and -m < y < 720 + m
+    blocks_in_view = [b for b in least if seen(*at(b[0] * block, b[1] * block + block), side * z)]
+    far = [b for b in blocks_in_view if least[b] >= reach]
+
+    def ball(q, grow, colour=(116, 242, 211)):
+        x, y = at(*q)
+        r = abs(f(*q)) / bound * k * z * grow
+        d.ellipse((x - r, y - r, x + r, y + r), fill=(*colour, 46), outline=(*colour, 255), width=2)
+        dot(d, x, y, 6, gold if f(*q) < 0 else white)
+
+    def grey(bs, amount):
+        for b in bs:
+            x, y = at(b[0] * block, b[1] * block + block)
+            d.rectangle((x, y, x + side * z, y + side * z), fill=(16, 29, 43, round(150 * amount)))
+
+    def sampled(nodes, amount):
+        r = min(1.4 * z, 5) * amount
+        for q in nodes:
+            x, y = at(*q)
+            if r and seen(x, y):
+                d.ellipse((x - r, y - r, x + r, y + r), gold if f(*q) < 0 else sky)
+
+    def exact_near(b, reach_out):
+        return [q for q in exact_nodes() if math.dist(q, b) < reach_out]
+
+    def outline(b, amount):
+        if amount:
+            x, y = at(b[0] * block, b[1] * block + block)
+            d.rectangle((x, y, x + side * z, y + side * z), outline=(255, 244, 220, round(255 * amount)), width=4)
+
+    def note(b, text, amount):
+        if amount:
+            x, y = at(b[0] * block + block, b[1] * block + block)
+            d.text((x + 14, y - 30), text, (255, 244, 220, round(255 * amount)), 24, False, "lm", stroke=3, stroke_fill=night)
+
+    grid = ease(u, 0.6, 1) if phase == 0 else 1
+    if grid:
+        for a in range(0, na, block):
+            x = at(a, 0)[0]
+            if seen(x, 0):
+                d.line((x, 0, x, 720), (50, 70, 90, round(220 * grid)), 1)
+        for c in range(0, nb, block):
+            y = at(0, c)[1]
+            if seen(0, y):
+                d.line((0, y, PAGE, y), (50, 70, 90, round(220 * grid)), 1)
+    if phase == 0:
+        cut = f"the arch cut level {SECTION['height']} m up, on the mesher's grid: rock amber, air blue"
+        d.text((40, 690), cut, (255, 244, 220, round(255 * (1 - ease(u, 0.3, 0.4)))), 24, False, "lm", stroke=3, stroke_fill=night)
+        ball(peak, ease(u, 0.4, 0.65))
+        x, y = at(*peak)
+        for text, dy, show in ((f"f = {f(*peak):.2f} m", -34, u > 0.3), (f"no surface within f / L = {f(*peak) / bound:.2f} m", 34, u > 0.65)):
+            if show:
+                d.text((x + 24, y + dy), text, white if dy < 0 else mint, 24, False, "lm", stroke=3, stroke_fill=night)
+    if phase == 1:
+        if u < 0.15:
+            ball(peak, 1 - ease(u, 0, 0.15))
+        for q in corners(skip):
+            ball(q, ease(u, 0.15, 0.38))
+        outline(skip, ease(u, 0.05, 0.15))
+        grey([skip], ease(u, 0.42, 0.54))
+        note(skip, f"8 corners: least f / L {least[skip] / bound:.2f} ≥ {reach / bound:.2f} m", ease(u, 0.3, 0.4) * (1 - ease(u, 0.5, 0.6)))
+        sweep = ease(u, 0.72, 0.97)
+        grey([b for b in far if b != skip and math.dist(b, skip) < sweep * 60], 1)
+    if phase >= 2:
+        grey(far, 1)
+    if phase == 2:
+        for q in corners(edge):
+            ball(q, ease(u, 0.15, 0.32), (255, 187, 114))
+        outline(edge, ease(u, 0.05, 0.15))
+        s = ease(u, 0.36, 0.48)
+        x, y = at(edge[0] * block, edge[1] * block + block)
+        for t in range(1, block):
+            d.line((x + t * cell * z, y, x + t * cell * z, y + side * z * s), (255, 244, 220, 200), 2)
+            d.line((x, y + t * cell * z, x + side * z * s, y + t * cell * z), (255, 244, 220, 200), 2)
+        sampled(corners(edge) + [(edge[0] * block + i, edge[1] * block + j) for i in range(block + 1) for j in range(block + 1)], ease(u, 0.46, 0.58))
+        note(edge, f"8 corners: least f / L {least[edge] / bound:.2f} < {reach / bound:.2f} m", ease(u, 0.25, 0.35) * (1 - ease(u, 0.55, 0.62)))
+        sweep = ease(u, 0.78, 0.98)
+        if sweep:
+            sampled(exact_near((edge[0] * block, edge[1] * block), sweep * 240), 1)
+    if phase == 3:
+        sampled(exact_nodes(), 1)
+    im = Image.alpha_composite(im, layer)
+    if phase == 3:
+        im = Image.blend(im, Image.new("RGBA", im.size, (16, 29, 43, 255)), 0.6 * ease(u, 0, 0.2))
+        c = counts()
+        d = Page(im)
+        if c:
+            _, skipping, every, same = c
+            grow = ease(u, 0.15, 0.55)
+            for y, n, colour, name in ((300, every, sky, "every node evaluated"), (420, skipping, gold, "skipping blocks")):
+                shown = round(n * grow)
+                d.rectangle((90, y, 90 + 820 * shown / every, y + 54), colour)
+                label(d, 90, y - 28, name, 26, white)
+                label(d, 104 + 820 * shown / every, y + 27, f"{shown:,}", 30, white)
+            if u > 0.6:
+                label(d, 90, 540, f"{every / skipping:.1f}× fewer field evaluations; {same}", 34, mint, True)
+    return im.convert("RGB")
+
+
+@lru_cache(maxsize=1)
+def exact_nodes():
+    """The plane's nodes the mesher evaluated exactly for a block of the layer the diagram shows."""
+    _, p, _, least, *_ = section_field()
+    na, block = p["nodes"][0], p["block"]
+    owners = lambda c: {c // block, (c - 1) // block if c % block == 0 else c // block}
+    sampled = lambda a, b: any(least.get((i, j), 0) < p["reach"] for i in owners(a) for j in owners(b))
+    return [(i % na, i // na) for i, e in enumerate(p["exact"]) if e and sampled(i % na, i // na)]
+
+
+def split(p, u):
+    """The same view drawn three ways, each pass sliding in over the shaded rock to its own third."""
+    from PIL import Image
+
+    wire, normals, shaded = (image(str(pass_path(Path(OUT), p, drawn))) for drawn in PASSES)
+    a = W * ease(u, 0.05, 0.35) / 3
+    b = a + W * ease(u, 0.4, 0.7) / 3
+    im = shaded.copy()
+    im.paste(normals.crop((0, 0, round(b), H)), (0, 0))
+    im.paste(wire.crop((0, 0, round(a), H)), (0, 0))
+    d = Page(im)
+    for x in (a, b):
+        if 0 < x < W:
+            d.line((x / S, 0, x / S, 720), white, 3)
+    for x, name in ((a / S / 2, "triangles"), ((a + b) / S / 2, "normals"), ((b + W) / S / 2, "shaded")):
+        if (name != "triangles" or a > W / 6) and (name != "normals" or b - a > W / 6):
+            d.text((x, 680), name, white, 34, True, "mm", stroke=3, stroke_fill=night)
+    return im
+
+
 @cache
 def image(path, w=W, h=H):
     from PIL import Image
@@ -998,6 +1329,8 @@ def picture(n, pic, u):
             return push("arch", u, 0.6)
         if name == "seeds":
             return seeds()
+        if name in SECTIONED:
+            return blocks(SECTIONED.index(name), u)
         from PIL import Image
 
         im = Image.new("RGB", (W, H), night)
@@ -1008,8 +1341,11 @@ def picture(n, pic, u):
             "blend": lambda: union(d, u, True),
             "difference": lambda: difference(d, u),
             "corner": lambda: corner(d, u),
+            "step": lambda: two_corners(d, u),
         }[name]()
         return im
+    if pic[0] == "passes":
+        return split(pic, u)
     if pic[0] == "other":
         _, kind, seed, stage, terms, look, extra = pic
         return image(str(render_path(Path(OUT), 0, kind, seed, stage, terms, look + extra)))
@@ -1018,8 +1354,16 @@ def picture(n, pic, u):
     return image(f"{OUT}/renders/{pic[1]}.png")
 
 
+SECTIONED = "ball", "skip", "subdivide", "count"
+
+
 def moving(pic):
-    return pic[0] == "diagram" and pic[1] != "seeds"
+    return pic[0] == "diagram" and pic[1] != "seeds" or pic[0] == "passes"
+
+
+def rendered(pic):
+    """Whether a moving picture draws from what the cut renders, which `check` does not."""
+    return pic[0] == "passes" or pic[0] == "diagram" and pic[1] in SECTIONED
 
 
 def wrapped(d, text, width, size, serif=True):
@@ -1209,7 +1553,7 @@ def check():
             if p is None:
                 continue
             card(n, k)
-            if moving(p["picture"]):
+            if moving(p["picture"]) and not rendered(p["picture"]):
                 [compose(n, k, u) for u in (0, 0.5, 1)]
 
 
