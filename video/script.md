@@ -1,95 +1,149 @@
 # How much is a hole worth?
 
-Each heading marks a cut. The quoted lines are the voice track. Hold each last pose for a breath. Amber follows stone, blue follows air and mint marks the boundary.
+Each heading marks a cut. The quoted lines are the voice track, one picture per sentence. Amber follows stone, blue follows air and mint marks the boundary.
 
-Every rock the narration describes is on screen while it is described, built up one term at a time: the rock so far, then the same rock with the next term added, from the same camera. Each build-up step is a render from this repository with that term switched on (`render --stage s --terms n`), and a slice through the field shows a term that acts inside the rock. The construction, its numbers and its pictures follow [the rock math](../docs/math.md).
+Every frame has three parts: the picture, at two thirds of the frame, top left; beside it the step's name and the math it adds; under both, the lines of this repository's code that add it, read from the source when the film is cut, with their file and line numbers. A step is a render from this repository with that term switched on (`render --stage s --terms n`, and `--layers` and `--detail` for the surface), a slice through the field (the [slice tool](../docs/math/slice)) or a diagram drawn by the cut. The construction and its numbers follow [the rock math](../docs/math.md).
+
+**States** lists each shot's pictures in order, as `SHOTS` in `cut.py` names them; every arrow is a change from one state to the next, from the same camera.
 
 ## 01 / The hole
 
 Push into the sandstone arch. Let the question sit over the sky.
 
-> How much rock is there in the middle of this hole? None. But ask the function that made this arch, and it gives a positive number, bigger the further I get from the stone. Every rock here is one function like that. Let's build each of them, one term at a time.
+States: the finished arch, pushing in.
 
-## 02 / One line of background
+> Sample the field at the centre of this arch's opening and it returns a positive number that grows with distance from the stone. Every formation in this film is one signed distance function of position, and the mesh and its shading are derived from it.
 
-Two circles merge under a smooth minimum; the formula sits beside them. Cut a hole with the smooth maximum.
+## 02 / Fields and operators
 
-> The function gives a distance: negative inside stone, positive in air. Take the smaller of two, and shapes join. Round that minimum, and they melt together. Take the larger against a flipped shape, and you cut a hole. That's all the general machinery. Everything else is geology.
+A circle's distance field with its zero contour; two discs joined by min, then by the smooth minimum; a hole cut by max against the negated cutter.
+
+States: a disc's distance → min of two discs → smooth min of two discs → a wall minus an oval.
+
+> The field is negative in rock, positive in air and zero on the surface, and its gradient never exceeds one in length. Union is the minimum of two fields, and subtraction the maximum against the negated cutter. The polynomial smooth minimum blends them over a radius k, leaving a fillet k over four deep where the two are equal. The smooth maximum is the smooth minimum with every sign flipped.
 
 ## 03 / What a seed decides
 
-Eight arches, seeds 0 to 7, each labelled with its three remainders.
+Eight arches, seeds 0 to 7, each labelled with its three residues.
 
-> One number makes a rock. Its remainder after dividing by three, or four for hoodoos, picks the form, by five the colours, by seven how tall it stands. Stretching only the height keeps every joint and cliff vertical. But a squashed field changes faster than distance does, so we scale it down by the same amount. Hold on to that rule. It comes back.
+States: the eight seeds (the code beside them changes three times).
+
+> A seed's residue modulo three picks the form, modulo five the palette and modulo seven the proportion, so neighbouring seeds share none of the three. Everything else is drawn from one SplitMix64 stream seeded by a mix of the same number. The proportion sigma scales only the height, which keeps joints and cliffs vertical but steepens the field by up to one over sigma. Multiplying by sigma wherever it is under one keeps the rescaling from steepening the field, because the mesher's sampling assumes no field grows faster than distance.
 
 ## 04 / Beds
 
-A slice through the arch: its mass, the bed coordinate drawn as stripes through it, then the soft stripes worn back. The formula follows the stripes.
+Slices through the arch: the bed coordinate drawn as stripes through its mass, then the soft beds recessed.
 
-> Sedimentary rock is laid down in beds. So give every point a bed number: its height along a tilted direction, plus a slow fold, plus a little noise. Beds come in runs of hard and soft. A bed moves the surface back by its softness to the power one and a half. Hard beds barely move. Soft ones pull back, and the hard bed above stands out as a shelf.
+States: bed coordinate, soft beds dark → hardness as a two-state chain → the soft beds recessed.
+
+> The bedded kinds share one scalar field, the bed coordinate: height along a tilted normal, plus a sinusoidal fold and twelve centimetres of Perlin noise. Its level sets are the bedding planes. Beds are laid along it, and their hardness is a two-state Markov chain that switches with probability fifty-five percent per bed. Softness moves the surface inward by rho times softness to the power one and a half, eased across each parting with a smoothstep so the field never steps. The exponent keeps hard beds within a fifth of rho of flush, so only the soft beds recess and the hard beds above them stand out as ledges.
 
 ## 05 / The arch
 
-Build the arch: one rounded box, the side lobes melting in, the warp, the oval cut, the soft beds, the honeycomb, the scoops.
+The arch built up term by term from one camera.
 
-> An arch starts as a wall: a rounded box. Lower lobes blend into its sides. Warp it with noise and it wanders like a real fin. Subtract an oval, softly; sometimes a smaller window opens through one leg. Then the soft beds wear back. Where a cellular noise says so, in patches, they hollow into honeycomb. Last, a few broad scoops, anywhere. All of it tuned by eye against photographs.
+States: a rounded box → lobes → domain warp → the opening → soft beds → tafoni → scoops → grain and colour.
+
+> The arch's mass is an exact rounded box. Lower lobes join it under a smooth minimum with k of 1.1, each tapered by scaling its depth coordinate and dividing the distance by the same factor, a cheap taper that stays close to a bound. A domain warp, two octaves of fBm at 0.22 cycles per metre with 0.9 metres of displacement, makes the fin wander. The opening is an ellipse in the fin's plane, cut with a smooth maximum of k 0.45. The soft beds recess by up to twenty centimetres. Tafoni come from Worley noise: inside soft beds and inside Perlin patches, the field rises wherever a feature point is near. Larger scoops use the same Worley test at 0.42 cycles per metre, in broad Perlin patches, whatever the bed. Grain adds the last two centimetres of relief.
 
 ## 06 / The butte
 
-A box; the profile, first in its own plane, then swept around the plan; the clefts; the warp; the soft beds.
+The butte's mass, then its profile in its own plane in a slice, then the profile swept around the plan, the clefts, the warp and the soft beds.
 
-> A butte is not a box. It's a profile, drawn in a plane: distance out from the cliff, against bed number. Walk down the beds from the cliff's foot. A soft bed slopes at about thirty degrees. A hard one stands as a short cliff, then slopes at about forty five degrees under its own rubble, with a bench on top where the soft bed above has retreated. Everything above the cliff's foot is one hard cap. Sweep that broken line around a rounded rectangle. Cut clefts into it. Warp it. Let the soft beds wear back.
+States: the plan's rectangle cut at the cap → the profile in the (h, b) plane → its steps → its signed distance → swept around the plan → clefts → domain warp → soft beds.
+
+> A butte's mass is a two-dimensional profile swept around a plan. In plan the cap rock's pillar is a rounded rectangle, and h is the exact signed distance out from it. Below the cap the profile steps down bed by bed: a soft bed slopes back at twenty-six to thirty-six degrees, a hard bed stands as a lip at seventy to eighty-two degrees over a forty to fifty degree slope, and a hard bed under a soft one carries a bench. The field is the exact distance in that plane to the polyline, negative under the cap and inside the profile. Evaluating it at the plan distance h sweeps it around the rectangle. Clefts are rectangles subtracted from the plan before the sweep. The plan point is domain-warped first. Then the soft beds recess by up to forty centimetres.
 
 ## 07 / Joints and blocks
 
-Closer on the butte: the beds as they stand, then each block's face cut inside its own cell, then the cracks opening.
+Closer on the butte: the beds as they stand, then each block's face cut inside its own cell, then the cracks opening, then the weathered rock.
 
-> Rock breaks along joints: two sets of parallel planes, square to the beds. Shift each bed's joints by a random amount, and the blocks stagger like brickwork. Each block near the surface gets one flat face, cut only inside its own cell. So the step between two blocks lands exactly on the joint, and the edges come out sharp. A block too thin to stand falls, with what it held up. Some joints open into cracks, but only where they meet the surface steeply. A crack along the surface would cut a skin of rock loose.
+States: the beds → block faces, each in its own cell → cracks where joints meet the surface steeply → flutes and grain.
+
+> Two joint sets cut the beds, square to the bedding and near square to each other, each coordinate wandering by a third of a spacing of Perlin noise. Each bed shifts its joints by a hash, so the blocks stagger like brickwork, and a block is the triple of bed index and the two floored joint coordinates. Each block near the surface gets one plane, fitted to the outermost rock of its own cell and pushed in by a hashed inset. What is removed is the union, over the block and its neighbours, of each cell's region beyond its own plane, so the step between two blocks lies exactly on the joint and the arêtes come out sharp. Joints open as cracks only where their plane meets the surface steeply, and the crack's floor is the rock's own field read on the plane. Then weathering: ridged noise stretched tenfold in height for flutes, gated off on ledges, and fBm grain strongest on the soft beds.
 
 ## 08 / The tor
 
-Build the tor: slabs of blocks with their joints shut, the joints opening, the short fractures, the chipped corners, the grain.
+The tor built up term by term.
 
-> A tor is different. It's granite, in slabs stacked like plates. Each slab splits into two or three rounded blocks, and at first they touch. Weathering along the joints opens them a few centimetres. Then short fractures run in from the edges and stop inside a block. And the corners chip off, fifteen to sixty centimetres in. Last, a fine grain.
+States: slabs of rounded blocks, joints shut → joints open → short fractures → chipped corners → grain, colour and its swell → the finished tor meshed at a 12, a 6 and a 3 cm cell.
+
+> A tor is granite: slabs stacked on sheeting joints, each whole or split along its length into two or three rounded boxes. Each block thins toward one end, and multiplying by 0.8 times the thinning keeps the divided field under distance. At the mass stage every block reaches back the three to nine centimetres its joint will open, and the strata stage takes that reach away. Short fractures are planes across a local axis, bounded by a rounded rectangle reaching in from an edge, with a gap that closes inward. Corner chips are half-spaces through a corner or an edge, fifteen to sixty centimetres in. Perlin noise at 0.7 cycles per metre keeps every face from being flat, and grain and pits come last. The mesher's cleaning pass fills any air gap a single cell wide, so whether a joint survives depends on the cell. Here is the finished tor at a twelve-centimetre cell. At six. At three, little more opens.
 
 ## 09 / The cuesta
 
-Build the cuesta, seen along its dip: a box with its beds tipped, the cut along a bed, the warp, the soft beds, the blocks, the cracks, the finished rock.
+The cuesta built up term by term, seen along its dip.
 
-> Tip the beds of a box. Cut it along one of them, right through its middle. That cut is the long dip slope of a cuesta, and it never leaves a sliver of bed thinner than the grid can hold. Warp it. The soft beds wear back. The other side is the escarpment. Here the joints are uneven, and the blocks are chipped. Then joints and short fractures crack open. Last, the grain and the talus.
+States: a box with its beds tipped → cut along a bed → domain warp → soft beds → block faces on spread joints → chipped edges → cracks and short fractures → grain and talus.
+
+> A cuesta is one box with its beds dipping at 0.2 to 1.05 radians, by form. Its dip slope is a cut along one bed's mid-plane, divided by the bed coordinate's greatest slope so the field stays under distance. Because the cut follows a bed, it never leaves a plate of bed thinner than a cell. The domain warp follows. The escarpment's soft beds recess by up to 0.35 metres. Its joints are spread: the k-th joint of a set sits up to a fifth of a spacing off its even place, so blocks run 0.6 to 1.4 spacings wide. Seven blocks in ten chamfer the edge where their face meets a joint or a parting, ten to forty centimetres back along each. Then joints and short fractures open as cracks. Last come grain and the talus, and no flutes, which would notch every bed's lip.
 
 ## 10 / The hoodoos
 
-Build the hoodoos: the fin, the beds drawing it in, the spires as rounded rectangles, the necks at the soft beds, the rills, the wall with its slots, the caps.
+The hoodoos built up term by term.
 
-> Hoodoos start as a fin, sometimes two. The soft beds draw it in. Then cut it into spires. Each spire is a rounded rectangle whose width shrinks with height. It pulls in at every soft bed, so the whole row necks at the same heights. Rain gets noise stretched twenty times taller than it is wide: vertical rills. Below the spires a wall joins them, and its slots dip to a floor; a few cut nearly to the ground. Hard caps shelter the tops. And the whole field is multiplied by about a third, because the necks make it change faster than distance.
+States: a fin → drawn in at the soft beds → spires narrowing upward → necks at every soft bed → rills → the wall and its slots → caps → the field scaled by 0.35, coloured.
+
+> Hoodoos start as a fin: a stadium in plan under a smooth-maximum top that drops fifteen percent toward its ends. The strata stage scales its width by one minus nu times softness. The structure stage cuts it into spires, each a rounded rectangle whose half-widths shrink with height: linearly under a cap, quadratically on a bare spire. A rounded rectangle rather than an ellipse, because its distance grows no faster than its half-widths do. Each spire's width is multiplied by one minus nu times softness, so the whole row necks at the same heights. Rills are ridged noise stretched twenty times in height, cutting in by 0.6 of the spire's half-width. Below the spires a wall joins them under a smooth minimum, and slots cut by a smooth maximum dip to their floors, a few nearly to the ground. Capped spires keep a hard top under a tight smooth maximum, and the cap itself takes no rills. The whole field is multiplied by 0.35, which brings the bed relief and taper back under the Lipschitz bound.
 
 ## 11 / The karst
 
-The finished karst, then built: a height map rising as low domes, the level grooves, the blades, the clefts, the flutes.
+The finished karst, then built: the low domes, the level grooves, the blades, the clefts, the flutes.
 
-> Limestone dissolves. Here the rock is a height map. It starts as low domes. Level grooves mark where it dissolved along its beds. Each peak becomes a blade, stretched along the grain, with straight flanks and a flat crest twenty centimetres wide. Seven joints in ten become clefts. Right at the joint the height drops to a quarter, and it climbs back seven metres for every metre away. Then ridged noise flutes every blade.
+States: the finished karst → low domes → level grooves → blades → clefts → flutes and colour.
+
+> Karst is a height field: y minus h of x and z, divided by one plus the map's steepest slope so it stays under distance. Its peaks are laid as a forest, a ridge or a few towers. At the mass stage only a low dome shows under each peak. The strata stage cuts level grooves from the fractional part of the height, one every 0.77 metres, faded out near the ground. At the structure stage each peak but a tower's becomes a blade stretched along the grain, with straight flanks and a crest ten centimetres either side of its line. Two joint sets open clefts on seven planes in ten: the height drops to a quarter at the joint and climbs back at a slope of seven. A slope of seven stands at eighty-two degrees. Flutes multiply the height by sharp ridged noise, crests a third of a metre apart.
 
 ## 12 / The dome
 
-Build the dome: an ellipsoid, the sheets stripped in arcs, a slice through the flank, the crown's slabs, the slabs that slid, the joints, the pits.
+The dome built up term by term, with a slice through its flank.
 
-> Granite domes shed sheets, like an onion. Here are sixteen, each about twelve centimetres thick. How many have come off is decided on the surface: few on the crown, more down the flanks, plus noise, so the sheets end in arcs. Every broken edge leans back twenty seven degrees. Square, it would leave a crease the mesh turns into teeth. On the crown lies one thicker sheet, broken by joints into slabs. Some have slid down the face. Then a few long joints. And pits up high.
+States: an ellipsoid → sixteen sheets, stripped → the flank in a slice: sheet edges → the bevelled edge → the crown's sheet broken into slabs → slabs that slid → long joints → pits, grain and colour.
+
+> The dome is an ellipsoid, under the first-order bound k nought times k nought minus one, over k one: never more than the distance, and zero exactly on the surface. Its exfoliation skin is sixteen sheets ten to fifteen centimetres thick, and how many have come off is a function of the point's foot on the ellipsoid. Sheet k ends where that stripping, plus the sheet's own stray noise, crosses k plus a half, so the sheets break in separate arcs. Each broken edge is carried inward along the normal and leans back twenty-seven degrees, so that no crease narrower than a cell forms at its foot. The rock is the minimum over the few sheets whose edges are near. On the crown a thicker sheet lies broken into slabs along the walls of a three-dimensional Voronoi diagram, their joint faces leaning back toward the top. A few slabs slid down onto the bared face below. One to three vertical joints groove it. Worley pits pock its upper half, and the whole field is multiplied by 0.4.
 
 ## 13 / The columns
 
-The finished columns; the flow's plan as a Voronoi diagram in a slice; then built: the flow as one block, the columns rising, the cross joints, the lost drums, the entablature breaking.
+The finished columns; the flow's plan as a Voronoi diagram in a slice; then built: the flow as one block, the columns rising, the cross joints, the lost drums, the entablature.
 
-> Cooling lava cracks into columns. In plan, that's a Voronoi diagram on a jittered hexagonal grid: uneven polygons. Start with the flow as one block. Each cell rises as a column to the flow's one top, leaning a few degrees. Then it breaks across at uneven, tilted joints. Near the valley's cut, some columns have lost a drum or three. Over them lies the entablature: faster-cooled rock in thinner, crooked columns.
+States: the finished columns → the plan at 4 m, a Voronoi diagram → the flow as one block → a column on every cell → tilted cross joints → lost drums → the entablature → finished.
+
+> Columnar basalt is one cooled lava flow, cut by a valley. In plan each column is a cell of a Voronoi diagram on a hexagonal lattice jittered by 0.42 of a cell, after the point is warped by the columns' lean and a slow bend. The mass stage is the flow as one block, behind the face and under the flow's top. Each cell then becomes a shaft, four centimetres in from the cell's edge, its edges worn by a smooth minimum of the two nearest edge distances, standing to the flow's one top. Cross joints fall at hashed heights, each tilted up to 0.14 off level, and notch the column. Near the face some columns have lost one to three drums, their tops dropped to a lower cross joint. Over them lies the entablature: thinner, bent columns from a second Voronoi field. The field is divided by the warp's worst stretch, which is why columns are the slowest kind to mesh.
 
 ## 14 / The talus
 
 Under the butte: the bare rock, the plain cone, the cones gathering, the toe, the lumps, then the pieces, biggest first; last, the tor in its swell.
 
-> Rock stands on what has fallen from it. Measure how far each point of the ground is from the rock's foot. Under a cliff the slope is a cone at the angle of repose. Its height wanders, and gathers into cones under the gullies. It eases out into a gentler toe. It gets a few lumps. Then the pieces, biggest first, against the cliff. Each size is half the last, at most one per cell. They lie partly buried, in the rock's own colours. Granite gets a low swell instead.
+States: the bare rock, coloured → a cone at the angle of repose → its height wanders and gathers into cones → a gentler toe → lumps → the biggest pieces → two more sizes → the smallest, partly buried → a tor in its swell.
 
-## 15 / Through the hole
+> Every kind but karst stands on talus, built as its own field and joined to the rock by a minimum. A Euclidean distance transform of the rock's footprint gives phi, the distance in plan to its foot. The slope is a cone at the angle of repose, its height H minus phi times the tangent of that angle. Its height wanders with Perlin noise and gathers into cones about one formation height apart. A smooth maximum eases it into a gentler toe. Two octaves of fBm add lumps. Then the pieces: at most one per grid cell of their own size, jittered, likelier near the foot and in runs down the slope. Each size is half the last. The field asks only the three by three cells around a point, starting from the least distance any piece outside them could be, so it never steps between cells. The tor, the dome and the arch sit in a low swell of bedrock at twelve to eighteen degrees instead.
 
-Sweep the grid across a block's corner; one vertex lands on the corner. Wipe to the per-pixel grain. Return to the arch and ease through the hole.
+## 15 / The mesh
 
-> To draw all this, sample the function on a grid and put one vertex per cell where the faces' planes meet, so the corners stay sharp. Anything finer than the grid is drawn per pixel. And that number in the middle of the hole? Because no field ever changes faster than distance, a big enough number rules out a whole block of space. We never build anything there at all.
+A grid swept across a block's corner; one vertex lands on the corner.
+
+States: the grid and its samples → the bounds each kind divides by → the tangent planes → the vertex on the corner.
+
+Storyboard for the motion stage: beside the vertex on the corner, a cell where two features meet and one vertex cannot sit on both; then the arch's mesh as wireframe and as normals beside the shaded rock.
+
+> The mesher samples the field on a grid, and evaluates a block of four cubed cells exactly only where a coarse corner lies within 1.6 times the block's half-diagonal, plus eight centimetres, of the surface; elsewhere it interpolates. That skip is sound only where the field grows no faster than distance, and the margin of 1.6 covers a field up to 1.6 times too steep. Each kind divides its field by a bound on its own terms, or multiplies it by a factor found by trial. The caption gives each family's bound, whether it is proven or measured, and the steepest gradient measured near its surface. Dual contouring then takes the Hermite data, each edge crossing and its normal, and puts the cell's vertex at the minimum of the quadratic error function, the least-squares point of those tangent planes. The solve is a truncated eigendecomposition about the mass point: directions under a tenth of the largest eigenvalue are dropped, so a flat cell keeps its vertex at the mass point and a corner's vertex lands on the corner.
+
+## 16 / The surface
+
+The arch from a quarter of the default distance, its surface built from the mesh to the finished rock: the vertex colour, then each layer the fragment shader adds; the coats on a granite tor, where they are strongest.
+
+States: the mesh, uncoloured → bed colour and rind → streaks → per-pixel relief → veins → a granite tor with dust → lichen → moss.
+
+> Colour is not painted either: each vertex asks the formation for it, and each pixel adds what the mesh is too coarse to hold. A bedded rock's base colour is its bed's, graded into its neighbours across the outer fifth of each bed and stained by the bed above in vertical streaks. Long exposure darkens it to a rind tinted by the kind's stain, while spalled scars, overhangs and fresh breaks keep the rock's own colour. Streaks run down the fall line: their coordinate across the slope comes from the face's horizontal direction, so it stays constant down every fall line, on a dome or on a cliff. Below the mesh cell the fragment shader sums six octaves of value noise into a height, plus laminae along the bed coordinate and hairline cracks along a noise level set. Each octave is clamped out before its wavelength reaches the pixel's footprint, and the normal comes from tetrahedral finite differences, four taps. Veins are warped planes: each vertex stores its signed distance to the nearest in half-widths, so the shader draws a centimetre-wide vein with sharp walls, antialiased analytically from fwidth. Dust, lichen and moss, here on a granite tor where they are strongest, are thresholds: each vertex carries a habitat times a noise, minus a constant, and the shader draws the coat where that is positive. Lichen's habitat is old, open rock that faces up and out of shelter. Moss's is damp shade, under overhangs and at the foot.
+
+## 17 / Through the hole
+
+Return to the arch and ease through the hole.
+
+Storyboard for the motion stage: a block drawn in the opening, the field's value at its centre set against half its diagonal, the block rejected; then a block across the rock's edge, where the test fails and the block subdivides. Under it, the arch's field samples with and without the rejection, as the viewer counts them when the film is built.
+
+States: the finished arch, pushing in through the opening.
+
+> And the number in the middle of the hole? Where the field grows no faster than distance, a sample of three metres proves there is no surface within three metres of it. That is what a hole is worth: the mesher never builds anything there at all.
+
+In the second half each rock carries a small label with its kind, seed and height, read from the formation when the move is rendered.

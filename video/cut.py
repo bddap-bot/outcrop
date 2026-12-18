@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 import wave
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path
 
 W, H, FPS = 3840, 2160, 30
@@ -35,33 +35,121 @@ def sentences(line):
     return re.split(r"(?<=[.?!]) ", line)
 
 
-# A build-up step: the rock after `stage`'s first `terms` terms, from the finished rock's camera.
-def step(stage, terms, name):
-    return ("render", stage, terms, name)
+# A build-up step: the rock after `stage`'s first `terms` terms, from the shot's camera; `extra` goes to the viewer.
+def step(stage, terms, *extra):
+    return ("render", stage, terms, tuple(str(e) for e in extra))
 
 
-def cut(name, label, *args, stage, px, at=None, terms=None, beds=False):
-    return ("slice", name, label, args, stage, px, at, terms, beds)
+def cut(name, *args, stage, px, at=None, terms=None, beds=False):
+    return ("slice", name, args, stage, px, at, terms, beds)
+
+
+def diagram(name):
+    return ("diagram", name)
+
+
+# Another formation from its own default camera, moved by `view`; `extra` goes to the viewer.
+def other(kind, seed, stage, terms, view=(), extra=()):
+    return ("other", kind, seed, stage, terms, tuple(view), tuple(extra))
+
+
+# Lines of this repository's source: each anchor is text on exactly one line of `path`, taken with the rest of its
+# statement or block.
+def code(path, *anchors):
+    return (path, anchors)
+
+
+# `math` is text, or a function giving it when the film is cut.
+def panel(picture, label, math, source, *more):
+    return dict(picture=picture, label=label, math=math, code=(source, *more))
 
 
 ALL = 99
-FINISHED = step(4, ALL, "finished")
-PROPORTION = [1.0, 1.3, 0.8, 1.22, 0.72, 1.12, 0.86]
+FINISHED = step(4, ALL)
+ARCH, JOINTED, SHAPE = "src/kinds/arch.rs", "src/kinds/jointed.rs", "src/shape.rs"
+RECESS = code(JOINTED, "let recess = self.strata.blended(w, self.strata.coord(p), |_| 0.12,")
+WARPED = code(JOINTED, "let warped = if stage.has(Stage::Mass, 2)")
+CRACK = code(JOINTED, "let floor = self.solid(w, p - normal * at, stage, ask) + depth;", "(open.max((wall.gap - at.abs())")
+REACH = code("src/mesh.rs", "let reach = 0.5 * BLOCK as f32", "lo < reach")
+CELLS = code("src/kinds/tor.rs", "let shut = if split { r.range(0.03, 0.09) } else { 0.0 };")
+BOUNDS = Path("docs/bounds.tsv")
 
-# Per shot, one picture per sentence: a step, a slice, a diagram (a name drawn below), or None to hold the last.
+
+def proportions():
+    return [float(v) for v in re.search(r"const PROPORTIONS: \[f32; \d+\] = \[(.*)\];", "\n".join(source("src/lib.rs"))).group(1).split(",")]
+
+
+def bounds():
+    """Each family's bound, whether it is proven or measured, and the steepest gradient measured near its surface, from
+    the generator's own table: kind, bound, mark, steepest, tab-separated."""
+    if not BOUNDS.exists():
+        return f"no {BOUNDS} yet: every bound unmeasured"
+    said = []
+    for line in BOUNDS.read_text().splitlines():
+        fields = line.strip().split("\t")
+        if not line.strip() or line.startswith("#") or fields[0] == "kind":
+            continue
+        if len(fields) != 4:
+            raise ValueError(f"{BOUNDS}: {line!r} is not kind, bound, mark, steepest")
+        kind, bound, mark, steepest = fields
+        over = " OVER" if not float(steepest) <= 1 else ""
+        said.append(f"{kind}: {bound}, {mark}, max |∇f| {float(steepest):.2f}{over}")
+    return "\n".join(said)
+
+# Per shot, one panel per sentence, or None to hold the last: a picture, its name, the math it adds and the code that
+# adds it.
 SHOTS = [
-    dict(panels=["hole", None, None, None, None]),
-    dict(panels=["distance", "union", "blend", "difference", None, None]),
-    dict(panels=["seeds", None, None, None, None, None]),
+    dict(
+        panels=[
+            panel(diagram("hole"), "the arch, finished", "f(p) > 0 in the opening", code("src/lib.rs", "let rock = body.carve(w, self.unstretched(p), stage)")),
+            None,
+        ]
+    ),
+    dict(
+        panels=[
+            panel(diagram("distance"), "a disc's signed distance", "f(p) = k₀(k₀ − 1)/k₁ = |p| − r\n|∇f| ≤ 1", code(SHAPE, "let (k0, k1) = ((q / radii).length()", "k0 * (k0 - 1.0) / k1")),
+            panel(diagram("union"), "union and difference", "min(a, b),  max(a, −b)", code(SHAPE, "return a.min(b);")),
+            panel(
+                diagram("blend"),
+                "smooth union",
+                "h = clamp(½ + (b − a)/2k, 0, 1)\nsmin = b + (a − b)h − k h(1 − h)\nsmin(a, a) = a − k/4",
+                code(SHAPE, "pub fn smin(a: f32, b: f32, k: f32) -> f32 {"),
+            ),
+            panel(diagram("difference"), "smooth difference", "smax(a, b) = −smin(−a, −b)", code(SHAPE, "pub fn smax(a: f32, b: f32, k: f32) -> f32 {")),
+        ]
+    ),
+    dict(
+        panels=[
+            panel(diagram("seeds"), "eight seeds", "form = s mod 3,  palette = s mod 5\nσ = Σ[s mod 7]", code(SHAPE, "items[(seed % items.len() as u64) as usize]"), code("src/lib.rs", "const PROPORTIONS: [f32; 7]")),
+            panel(diagram("seeds"), "one stream per seed", "SplitMix64", code("src/lib.rs", "let mut r = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d)"), code(SHAPE, "self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);", "z ^ (z >> 31)")),
+            panel(diagram("seeds"), "height scaled by σ", "f(p) = min(σ, 1) f_kind(x, y/σ, z)", code("src/lib.rs", "let unstretched = |p: Vec3|", "let rock = body.carve(w, self.unstretched(p), stage)")),
+            None,
+        ]
+    ),
     dict(
         kind="arch",
         seed=9,
         panels=[
-            cut("arch-mass", "the mass", "v", "long", 8, -0.5, 9, stage=1, px=0.02),
+            panel(
+                cut("arch-beds", "v", "long", 8, -0.5, 9, stage=1, px=0.02, beds=True),
+                "bed coordinate: soft beds dark",
+                "b(p) = p·n̂ + A sin(ω p·d̂) + 0.12 N(0.35p)",
+                code(SHAPE, "pub fn coord(&self, p: Vec3) -> f32 {"),
+            ),
             None,
-            cut("arch-beds", "bed number: soft beds dark", "v", "long", 8, -0.5, 9, stage=1, px=0.02, beds=True),
-            cut("arch-worn", "soft beds worn back:  + 0.2 soft^1.5", "v", "long", 8, -0.5, 9, stage=2, px=0.02, beds=True),
-            None,
+            panel(
+                cut("arch-beds", "v", "long", 8, -0.5, 9, stage=1, px=0.02, beds=True),
+                "hardness in runs",
+                "P(switch) = 0.55 per bed\nhard ~ U(0.65, 1),  soft ~ U(0, 0.4)",
+                code(SHAPE, "if r.f() < 0.55 {", "let hardness = if hard_run { r.range(0.65, 1.0) } else { r.range(0.0, 0.4) };"),
+            ),
+            panel(
+                cut("arch-worn", "v", "long", 8, -0.5, 9, stage=2, px=0.02, beds=True),
+                "soft beds recessed",
+                "f ← f + ρ · soft(b)^1.5,  ρ = 0.2 m  (by eye)",
+                code(ARCH, "let soft = self.strata.smooth_softness", "d += 0.2 * soft.powf(1.5);"),
+                code(SHAPE, "let edge = (v + value(i - 1)) * 0.5;", "edge + (v - edge) * smoothstep(0.0, width, below)"),
+            ),
             None,
         ],
     ),
@@ -69,30 +157,65 @@ SHOTS = [
         kind="arch",
         seed=9,
         panels=[
-            step(1, 0, "a rounded box"),
-            step(1, 1, "+ lobes:  smooth min, k = 1.1"),
-            step(1, 2, "+ warp:  0.9 m of noise"),
-            step(1, ALL, "− an oval:  smooth max, k = 0.45"),
-            step(2, ALL, "+ soft beds:  0.2 soft^1.5"),
-            step(3, 1, "+ honeycomb in soft beds"),
-            step(3, ALL, "+ scoops"),
-            FINISHED,
+            panel(step(1, 0), "a rounded box", "q = |p| − h + r\nrbox = |max(q, 0)| + min(max qᵢ, 0) − r", code(SHAPE, "pub fn rounded_box(p: Vec3, half: Vec3, r: f32) -> f32 {")),
+            panel(
+                step(1, 1),
+                "+ lobes, smooth union k = 1.1",
+                "τ = 1 + 0.35 S(−h_y, h_y, y)\nf = smin₁.₁(f, rbox(q_x, q_y, τq_z)/τ)",
+                code(ARCH, "let taper = 1.0 + 0.35 * smoothstep(-l.half.y, l.half.y, local.y);", "l.half.min_element() * 0.85) / taper, 1.1);"),
+            ),
+            panel(
+                step(1, 2),
+                "+ domain warp",
+                "p′ = Rᵀp + 0.9 · fbm₂(0.22p)",
+                code(ARCH, "const WARP: f32 = 0.9;", "warp(p, 0.22, self.nseed) * WARP", "let pw = self.rot.transpose() * p + warped;"),
+                code(SHAPE, "pub fn warp(p: Vec3, freq: f32, seed: u32) -> Vec3 {"),
+            ),
+            panel(
+                step(1, ALL),
+                "− the opening, smooth max k = 0.45",
+                "k = ‖((x − c_x)/r_x, (y − c_y)/r_y)‖\nf = smax₀.₄₅(f, (1 − k) min(r_x, r_y))",
+                code(ARCH, "let k = Vec2::new(rel.x / o.radii.x", "d = smax(d, (1.0 - k) * o.radii.min_element(), 0.45);"),
+            ),
+            panel(step(2, ALL), "+ soft beds", "f += 0.2 soft^1.5", code(ARCH, "d += 0.2 * soft.powf(1.5);")),
+            panel(
+                step(3, 1),
+                "+ tafoni",
+                "f += 0.3c · soft · S(−0.05, 0.3, N(0.35p))\n       · S(0.55, 0.15, W(1.5x, 2.3y, 1.5z))",
+                code(ARCH, "if stage.has(Stage::Structure, 0) {", "perlin(p * 0.35, self.nseed ^ 61)", "worley(p * Vec3::new(1.5, 2.3, 1.5)", "d += 0.3 * self.cavities * soft * patch * smoothstep(0.55, 0.15, cells);"),
+            ),
+            panel(step(3, ALL), "+ scoops", "f += 0.28 S(0.5, 0.1, W(0.42p)) S(0.1, 0.4, N(0.2p))", code(ARCH, "if stage.has(Stage::Structure, 1) {", "d += 0.28 * smoothstep(0.5, 0.1, scoop) * smoothstep(0.1, 0.4, perlin(p * 0.2")),
+            panel(FINISHED, "+ grain and colour", "f += 0.02 fbm₂(3p)", code(ARCH, "d += 0.02 * grain(p, self.nseed);"), code(SHAPE, "pub fn grain(p: Vec3, seed: u32) -> f32 {")),
         ],
     ),
     dict(
         kind="butte",
         seed=1,
         panels=[
-            step(1, 0, "a box"),
-            cut("butte-profile", "the profile: out from the cliff, against bed", "v", "long", 12, -0.5, 11, stage=1, terms=1, px=0.03),
-            None,
-            None,
-            None,
-            None,
-            step(1, 1, "the profile swept around the plan"),
-            step(1, 2, "+ clefts"),
-            step(1, ALL, "+ warp"),
-            step(2, ALL, "+ soft beds:  0.4 soft^1.5"),
+            panel(step(1, 0), "the plan's rectangle, cut at the cap", "f = max(h, b − top)", code(JOINTED, "d = d.min(if stage.has(Stage::Mass, 0) { self.profile(w, h, b, p.top) }")),
+            panel(
+                cut("butte-profile", "v", "long", 12, -0.5, 11, stage=1, terms=1, px=0.03),
+                "h, the distance out from the plan",
+                "h = rect(Rᵀ(q − c), half, r)",
+                code(SHAPE, "pub fn rect(p: Vec2, half: Vec2, r: f32) -> f32 {"),
+                code(JOINTED, "let h = rect(p.turn.transpose() * (q - p.at), p.half, p.round)"),
+            ),
+            panel(
+                cut("butte-profile", "v", "long", 12, -0.5, 11, stage=1, terms=1, px=0.03),
+                "the profile, bed by bed",
+                "soft: 26–36°\nhard: a lip at 70–82°, then 40–50°\nsoft over hard: a bench of 0.4–1.5 m",
+                code(JOINTED, "let bench = r.range(0.4, 1.5);", "let lip = (at.y - bottom).min(r.range(0.25, 0.6));", "r.range(70.0f32, 82.0)", "if soft { r.range(26.0, 36.0) } else { r.range(40.0, 50.0) }"),
+            ),
+            panel(
+                cut("butte-profile", "v", "long", 12, -0.5, 11, stage=1, terms=1, px=0.03),
+                "its signed distance in the (h, b) plane",
+                "f = ± minᵢ ‖(h, b) − segᵢ‖\nnegative where b ≤ top and h ≤ out(b)",
+                code(JOINTED, "let segment = |a: Vec2, c: Vec2| {", "if b <= top && h <= self.out_at(w, b) {"),
+            ),
+            panel(step(1, 1), "swept around the plan", "f(p) = profile(h(x, z), b(p))", code(JOINTED, "self.outline.field(w, xz(pw), p.dot(self.strata.normal), stage)")),
+            panel(step(1, 2), "+ clefts", "h = max(rect_pillar, −minₛ rect_slot)", code(JOINTED, "cleft = cleft.max(-rect(s.turn.transpose() * (q - s.at), s.half, 0.1));")),
+            panel(step(1, ALL), "+ domain warp", "p′ = p + 2a · fbm₂(νp)", WARPED),
+            panel(step(2, ALL), "+ soft beds", "f += 0.4 soft^1.5, eased over 0.12 m", RECESS),
         ],
     ),
     dict(
@@ -100,13 +223,43 @@ SHOTS = [
         seed=1,
         view=["--zoom", "0.55"],
         panels=[
-            step(2, ALL, "the beds"),
-            None,
-            step(3, 1, "+ a face per block, cut in its own cell"),
-            None,
-            None,
-            step(3, ALL, "+ cracks where joints meet the surface steeply"),
-            FINISHED,
+            panel(
+                step(2, ALL),
+                "two joint sets",
+                "s_j(p) = p·n̂_j / λ_j + 0.35 N(0.22p) + h_j(i)",
+                code(JOINTED, "let offset = JOINT_WANDER", "p.dot(self.joints[j].normal) / self.joints[j].spacing + offset", "let u = self.even(p, j) + self.stagger(layer, j);"),
+            ),
+            panel(
+                step(2, ALL),
+                "a block per bed and joint cell",
+                "block = (i, ⌊s₀⌋, ⌊s₁⌋)",
+                code(JOINTED, "unit(hash(layer as i32, set as i32, 7, self.nseed))", "let own = [s0.floor() as i32, s1.floor() as i32];"),
+            ),
+            panel(
+                step(3, 1),
+                "+ a face per block, in its own cell",
+                "inset = 0.12 + (δ − 0.12) u",
+                code(JOINTED, "let inset = CUT_LEAST", "let beyond = (p - face.at).dot(face.normal) + inset;", "const CUT_LEAST: f32 = 0.12;"),
+            ),
+            panel(
+                step(3, 1),
+                "the union over the neighbours",
+                "removed = min_c max(outside_c, −[(p − t_c)·ĝ_c + inset_c])\nf ← max(f, −removed)",
+                code(JOINTED, "removed = removed.min(outside.max((-beyond).min(chip)));", "d = d.max(-removed);"),
+            ),
+            panel(
+                step(3, ALL),
+                "+ cracks where joints meet the surface steeply",
+                "open = min(gap − |a|, f_solid(p − n̂a) + 0.6 S(0.3, 1.2, y) γ)\nf ← max(f, open)",
+                code(JOINTED, "let depth = CRACK_DEPTH * wall.deep"),
+                CRACK,
+            ),
+            panel(
+                FINISHED,
+                "+ flutes and grain",
+                "f += α ridged(1.1x, 0.12y, 1.1z) S(0.3, 1.5, y) υ\n     + 0.015 (0.6 + 0.8 soft) fbm(3p)",
+                code(JOINTED, "let flute = ridged(Vec3::new(p.x * 1.1, p.y * 0.12, p.z * 1.1)", "d += self.flute_amp * flute * smoothstep(0.3, 1.5, p.y)", "d += GRAIN * (0.6 + 0.8 * soft)"),
+            ),
         ],
     ),
     dict(
@@ -114,13 +267,36 @@ SHOTS = [
         seed=0,
         view=["--zoom", "0.75"],
         panels=[
-            step(1, ALL, "slabs of rounded blocks, joints shut"),
+            panel(
+                step(1, ALL),
+                "slabs of rounded blocks, joints shut",
+                "f_i = 0.8 min(τ, 1) rbox(q_x, q_y/τ, q_z)\nτ = 1 − t · clamp(q_x, ±h_x)",
+                code("src/kinds/tor.rs", "let thin = 1.0 - self.taper", "let q = Vec3::new(q.x, q.y / thin, q.z);", "let whole = rounded_box(q, half, self.radius);", "d * 0.8 * thin.min(1.0)"),
+            ),
             None,
-            None,
-            step(2, ALL, "+ joints open, 3 to 9 cm"),
-            step(3, 1, "+ short fractures"),
-            step(3, ALL, "+ chipped corners"),
-            step(4, ALL, "+ grain, colour and its swell"),
+            panel(step(2, ALL), "+ joints open, 3 to 9 cm", "h_x ← h_x − shut", code("src/kinds/tor.rs", "let half = self.half + Vec3::X * if stage < Stage::Strata")),
+            panel(
+                step(3, 1),
+                "+ short fractures",
+                "gap = (0.03 + 0.35 max(0, 0.2 + f_block)) S(0, 0.5, −patch)\nf = max(f, −max(|q_a − c| − gap, patch)/1.5)",
+                code("src/kinds/tor.rs", "let gap = (0.03 + 0.35 * (0.2 + whole).max(0.0)) * smoothstep(0.0, 0.5, -patch);", "d = d.max(-((q[f.axis] - f.at).abs() - gap).max(patch) / 1.5);"),
+            ),
+            panel(step(3, ALL), "+ chipped corners", "f = max(f, n·q − c)", code("src/kinds/tor.rs", "d = d.max(c.normal.dot(q) - c.offset);")),
+            panel(
+                step(4, ALL),
+                "+ grain, colour and its swell",
+                "f += 0.09 N(0.7p) + grain + 0.06 S(0.35, 0.7, N(1.7p))",
+                code("src/kinds/tor.rs", "d += 0.09 * perlin(p * 0.7", "d += GRAIN * grain(p, self.nseed);", "d += 0.06 * smoothstep(0.35, 0.7, perlin(p * 1.7"),
+            ),
+            panel(
+                step(4, ALL),
+                "air one node wide is filled",
+                "an air node with rock on both sides along an axis takes their mean",
+                code("src/mesh.rs", "let thin = |j: usize, axis: usize| !side(field[j - strides[axis]])", "Some((i, (field[i - strides[axis]] + field[i + strides[axis]]) * 0.5))"),
+            ),
+            panel(step(4, ALL, "--voxel", "0.12"), "meshed at a 12 cm cell", "joints open 3–9 cm", CELLS),
+            panel(step(4, ALL, "--voxel", "0.06"), "at 6 cm", "joints open 3–9 cm", CELLS),
+            panel(step(4, ALL, "--voxel", "0.03"), "at 3 cm", "joints open 3–9 cm", CELLS),
         ],
     ),
     dict(
@@ -128,59 +304,139 @@ SHOTS = [
         seed=2,
         view=["--az", "210"],
         panels=[
-            step(1, 0, "a box, its beds tipped"),
-            step(1, 1, "cut along the middle of a bed"),
+            panel(step(1, 0), "a box, its beds tipped", "f = rbox(Rᵀ(p_w − c))\ndip 0.35–0.6 rad plain, 0.2–0.32 broad, 0.85–1.05 tall", code(JOINTED, "let block = rounded_box(r.rot.transpose() * (pw - r.center), r.half, 0.0);", "r.range(2.0, 2.8)), r.range(0.35, 0.6)),", "r.range(3.0, 3.8)), r.range(0.2, 0.32)),", "r.range(1.3, 1.8)), r.range(0.85, 1.05)),")),
+            panel(step(1, 1), "cut along the middle of a bed", "f = max(rbox, (b(p) − b*) / |∇b|_max)", code(JOINTED, "block.max((self.strata.coord(p) - r.dip_cut) / self.strata.coord_slope(p))")),
             None,
-            step(1, ALL, "+ warp"),
-            step(2, ALL, "+ soft beds:  0.35 soft^1.5"),
-            None,
-            step(3, 1, "+ a face per block, chipped"),
-            step(3, ALL, "+ cracks and short fractures"),
-            FINISHED,
+            panel(step(1, ALL), "+ domain warp", "p′ = p + 2a · fbm₂(νp)", WARPED),
+            panel(step(2, ALL), "+ soft beds", "f += 0.35 soft^1.5", RECESS),
+            panel(
+                step(3, 1),
+                "+ a face per block, on spread joints",
+                "x_k = k + u (hash(k) − ½),  u = 0.4",
+                code(JOINTED, "k as f32 + self.uneven * (unit(hash(layer as i32, k, j as i32, self.nseed ^ 0x5e7)) - 0.5)", "uneven: if kind == Kind::Cuesta { 0.4 } else { 0.0 },"),
+            ),
+            panel(step(3, 1), "chamfered edges", "chip = ½ (|e| − β − c),  c = 0.1 + 0.3u", code(JOINTED, "let chip = if self.broken && roll(0xc2) < 0.7", "0.5 * (from.abs() - beyond - (0.1 + 0.3 * roll(0xc3)))")),
+            panel(step(3, ALL), "+ cracks and short fractures", "f ← max(f, open)", CRACK),
+            panel(FINISHED, "+ grain and talus; no flutes", "α = 0", code(JOINTED, "d += GRAIN * (0.6 + 0.8 * soft)")),
         ],
     ),
     dict(
         kind="hoodoos",
         seed=4,
         panels=[
-            step(1, ALL, "a fin"),
-            step(2, ALL, "+ drawn in at the soft beds"),
-            step(3, 1, "spires:  rounded rectangles, narrowing upward"),
+            panel(
+                step(1, ALL),
+                "a fin: a stadium in plan",
+                "f = smax₀.₆(rect(a, (L, W), W), y − H(1 − 0.15e²))",
+                code("src/kinds/hoodoos.rs", "fn slab(at: Vec2, half: Vec2, wear: f32, above: f32, k: f32) -> f32 {", "height * (1.0 - 0.15 * end * end)", "slab(at, Vec2::new(self.half_length, self.half_width * width), 0.0, y - profile(self.height, self.half_length, at.x), 0.6)"),
+            ),
+            panel(step(2, ALL), "+ drawn in at the soft beds", "W ← W (1 − ν soft(y)),  ν ~ U(0.38, 0.5)", code("src/kinds/hoodoos.rs", "let width = 1.0 - self.neck * soft;")),
+            panel(
+                step(3, 1),
+                "spires: rounded rectangles, narrowing upward",
+                "w(y) = 1 − 0.2t capped,  1 − 0.7t² bare\nt = y / H_s",
+                code("src/kinds/hoodoos.rs", "let taper = if s.capped { 1.0 - 0.2 * t } else { 1.0 - 0.7 * t * t };", "let side = rect(rel, half, 0.8 * half.min_element());"),
+            ),
             None,
-            step(3, 2, "+ necks at every soft bed"),
-            step(3, 3, "+ rills:  noise 20 × taller than wide"),
-            step(3, 4, "+ the wall and its slots"),
-            step(3, ALL, "+ caps"),
-            step(4, ALL, "finished, coloured:  the field × 0.35"),
+            panel(
+                step(3, 2),
+                "+ necks at every soft bed",
+                "w ← w (1 − ν soft(y)(1 − 0.5 cap))",
+                code("src/kinds/hoodoos.rs", "let neck = self.neck * soft * (1.0 - 0.5 * cap);", "let mut width = taper * (1.0 - neck);"),
+            ),
+            panel(
+                step(3, 3),
+                "+ rills",
+                "ridged(1.1x, 0.05y, 1.1z)\nside += 0.6 w_min · rills · (1 − cap)",
+                code("src/kinds/hoodoos.rs", "ridged(Vec3::new(p.x * 1.1, p.y * 0.05, p.z * 1.1)", "smax(side + 0.6 * half.min_element() * rills"),
+            ),
+            panel(
+                step(3, 4),
+                "+ the wall and its slots",
+                "f = smax₀.₁₅(smin₀.₅(smin₀.₄(spires), wall), −opening)",
+                code("src/kinds/hoodoos.rs", "let recessed = (1.0 - 1.4 * self.neck * soft)", "smax(smin(spires, fin.wall(w, at, p.y, recessed, rills), 0.5)"),
+            ),
+            panel(
+                step(3, ALL),
+                "+ caps",
+                "top: smax₀.₃₅ capped, smax₀.₈ bare\ncap = S(H_s − 1, H_s − 0.6, y)",
+                code("src/kinds/hoodoos.rs", "smoothstep(s.height - 1.0, s.height - 0.6, y)", "s.capped &= stage.has(Stage::Structure, 4);", "p.y - top, if s.capped { 0.35 } else { 0.8 })"),
+            ),
+            panel(step(4, ALL), "finished, coloured", "f ← 0.35 f  (found by trial, for the mesher)", code("src/kinds/hoodoos.rs", "const SLOPE: f32 = 0.35;", "d * SLOPE")),
         ],
     ),
     dict(
         kind="karst",
         seed=6,
         panels=[
-            FINISHED,
+            panel(
+                FINISHED,
+                "a height field",
+                "f = (y − h(x, z)) / (1 + s_max)",
+                code("src/kinds/karst.rs", "let mut d = (p.y - h) * self.scale(stage);", "let steepest = |slope: &dyn Fn(&Peak) -> f32|"),
+            ),
             None,
-            step(1, ALL, "a height map:  low domes"),
-            step(2, ALL, "+ level grooves"),
-            step(3, 1, "+ blades, crests 20 cm wide"),
-            step(3, ALL, "+ clefts on seven joints in ten"),
+            panel(step(1, ALL), "low domes", "dome = 0.65 H S(r, 0, ‖(α, side)‖)", code("src/kinds/karst.rs", "dome = dome.max(p.height * 0.65 * smoothstep(DOME_REACH, 0.0,")),
+            panel(
+                step(2, ALL),
+                "+ level grooves",
+                "f += 0.02 (1 − S(0, 0.08, frac(1.3y + 0.2N))) S(0.1, 0.5, y)",
+                code("src/kinds/karst.rs", "let band = (p.y * 1.3 + 0.2 * perlin(", "d += 0.02 * (1.0 - smoothstep(0.0, 0.08, band)) * smoothstep(0.1, 0.5, p.y);"),
+            ),
+            panel(
+                step(3, 1),
+                "+ blades, crests 20 cm wide",
+                "h = H max(0, 1 − α² − β)\nβ = max(0, |across| − 0.1)/(R − 0.1)",
+                code("src/kinds/karst.rs", "const CREST: f32 = 0.1;", "let fall = if self.rounded", "h = h.max(p.height * (1.0 - along * along - fall).max(0.0));"),
+            ),
+            panel(
+                step(3, ALL),
+                "+ clefts on seven joints in ten",
+                "h ← min(h, 0.25h + 7 max(0, d − 0.04))",
+                code("src/kinds/karst.rs", "const CLEFT: f32 = 7.0;", "if unit(hash(k as i32, j as i32, 0, self.nseed ^ 0x0be4)) < 0.7 {", "h = h.min(0.25 * h + (cleft - 0.04).max(0.0) * CLEFT);"),
+            ),
             None,
-            step(4, 1, "+ flutes, and colour"),
+            panel(step(4, 1), "+ flutes, and colour", "h ← h (0.72 + 0.28 ridged(3.4q)/max)", code("src/kinds/karst.rs", "let flute = ridged(Vec3::new(q.x, 0.0, q.y) * 3.4", "h *= 0.72 + 0.28 * flute / RIDGED_MAX;")),
         ],
     ),
     dict(
         kind="dome",
         seed=0,
         panels=[
-            step(1, ALL, "an ellipsoid"),
-            step(2, ALL, "+ sixteen sheets, stripped"),
-            cut("dome-sheets", "the flank: sheets stripped in arcs", "v", "long", 1.5, 0.5, 3.5, 0, 7, stage=2, px=0.005),
+            panel(step(1, ALL), "an ellipsoid", "k₀ = ‖q/r‖,  k₁ = ‖q/r²‖\nf = k₀(k₀ − 1)/k₁", code(SHAPE, "let (k0, k1) = ((q / radii).length()", "k0 * (k0 - 1.0) / k1")),
+            panel(
+                step(2, ALL),
+                "+ sixteen sheets, stripped",
+                "s = p − ∇̂m · m\ne(s) = c + (F − c) S(0.8, 0, u) + 4N(0.09s) + 2N(0.25s)",
+                code("src/kinds/dome.rs", "let s = p - g.normalize_or_zero() * m;", "let e = self.stripping(s);", "let stripped = self.crown", "+ (self.flank - self.crown) * smoothstep(0.8, 0.0, up)", "+ 4.0 * perlin(s * 0.09, self.nseed ^ 40)", "+ 2.0 * perlin(s * 0.25, self.nseed ^ 41);"),
+            ),
+            panel(
+                cut("dome-sheets", "v", "long", 1.5, 0.5, 3.5, 0, 7, stage=2, px=0.005),
+                "the flank: sheets stripped in arcs",
+                "β_k = e + stray_k − k − ½",
+                code("src/kinds/dome.rs", "let beyond = |q: Vec3| self.stripping(q) + self.stray(q, k) - k as f32 - 0.5;"),
+            ),
+            panel(
+                cut("dome-sheets", "v", "long", 1.5, 0.5, 3.5, 0, 7, stage=2, px=0.005),
+                "each edge bevelled back 27°, for the mesher",
+                "shell_k = max(m + kt, (0.6β/|∇β| + 0.5 max(m + kt, −t)) / √1.25)",
+                code("src/kinds/dome.rs", "const EDGE: f32 = 0.6;", "const BEVEL: f32 = 0.5;", "let past = EDGE * beyond(s)", "let shell = face.max("),
+            ),
             None,
-            None,
-            step(3, 1, "+ the crown's sheet, broken into slabs"),
-            step(3, 2, "+ slabs that slid"),
-            step(3, ALL, "+ long joints"),
-            step(4, ALL, "+ pits, grain and colour"),
+            panel(
+                step(3, 1),
+                "+ the crown's sheet, broken into slabs",
+                "slab_a = max(d − T_a, (0.04 − j + 0.2 clamp(d, 0, T_a)) / √1.04)",
+                code("src/kinds/dome.rs", "let cell = voronoi3(", "let wall = (0.04 - inside + LEAN * under.clamp(0.0, t)) / lean;", "(under - t).max(wall).min(beyond)"),
+            ),
+            panel(step(3, 2), "+ slabs that slid", "f = min(f, rbox(Rᵀ(p − c), h, 0.06))", code("src/kinds/dome.rs", "d = d.min(rounded_box(l.rot.transpose() * (p - l.center), l.half, 0.06));")),
+            panel(step(3, ALL), "+ long joints", "f += 0.22 S(0.9, 0, |n̂·p − c + 0.4N|)", code("src/kinds/dome.rs", "d += 0.22 * smoothstep(0.9, 0.0, across);")),
+            panel(
+                step(4, ALL),
+                "+ pits, grain and colour",
+                "f ← 0.4 (f + 0.16 pits + 0.012 grain)\n0.4: found by trial, for the mesher",
+                code("src/kinds/dome.rs", "const SLOPE: f32 = 0.4;", "let pits = smoothstep(0.55, 0.9, p.y / top)", "d += 0.16 * pits + 0.012 * grain(p, self.nseed);", "(d * SLOPE, lag)"),
+            ),
         ],
     ),
     dict(
@@ -189,13 +445,34 @@ SHOTS = [
         voxel=0.2,
         view=["--zoom", "0.8"],
         panels=[
-            FINISHED,
-            cut("columns-plan", "plan at 4 m: a Voronoi diagram", "h", 4, 4, 7.5, 4.75, stage=3, px=0.01),
-            step(1, ALL, "the flow as one block"),
-            step(2, ALL, "+ a column on every cell, to one top"),
-            step(3, 1, "+ tilted cross joints"),
-            step(3, 2, "+ lost drums near the face"),
-            step(3, ALL, "+ the entablature, thin and crooked"),
+            panel(FINISHED, "finished", "f = min(soil, solid / warp)", code("src/kinds/columns.rs", "soil.min(d / self.warp())")),
+            panel(
+                cut("columns-plan", "h", 4, 4, 7.5, 4.75, stage=3, px=0.01),
+                "plan at 4 m: a Voronoi diagram",
+                "q′ = ((x, z) + ℓ y + bend) / ω",
+                code("src/kinds/columns.rs", "let warped = (xz(p) + self.lean * p.y + bend) / self.width;", "let cell = voronoi(warped, JITTER, self.nseed);", "const JITTER: f32 = 0.42;"),
+            ),
+            panel(step(1, ALL), "the flow as one block", "f = max(−behind, y − T − ent)", code("src/kinds/columns.rs", "let face = (-at.behind).max(p.y - at.flow - self.ent);")),
+            panel(
+                step(2, ALL),
+                "+ a column on every cell, to one top",
+                "f_col = max(0.04 + ι + ν − ẽ, y − T − crown)\nẽ = smin_r(eω, e₂ω)",
+                code("src/kinds/columns.rs", "const GAP: f32 = 0.04;", "smin(c.cell.edge * self.width, c.cell.edge2 * self.width, r)", "let shaft = (GAP + c.inset + notch - self.worn(p, &c))"),
+            ),
+            panel(
+                step(3, 1),
+                "+ tilted cross joints",
+                "y′ = y + tilt · off,  ν = max(0, 0.09 − 0.6 d_joint)",
+                code("src/kinds/columns.rs", "let y = p.y + self.tilt(cell.id).dot(off);", "let notch = (NOTCH - NOTCH_SLOPE * c.joint).max(0.0);", "const NOTCH: f32 = 0.09;", "const NOTCH_SLOPE: f32 = 0.6;"),
+            ),
+            panel(
+                step(3, 2),
+                "+ lost drums near the face",
+                "top ← joint below (T − lost · λ)",
+                code("src/kinds/columns.rs", "let lost = 1.0 + (self.most_lost * unit(h.rotate_left(9))).floor();", "Some(self.joint(id, self.joint_below(id, flow - lost * self.drum(id).0)))"),
+            ),
+            panel(step(3, ALL), "+ the entablature, thin and crooked", "max(mass, (0.75 · 0.04 + ν − 0.8 e ω) / stretch)", code("src/kinds/columns.rs", "mass.max((0.75 * GAP + notch - cell.edge * self.width * HACKLE)", "const HACKLE: f32 = 0.8;")),
+            panel(FINISHED, "÷ the warp's worst stretch", "1 + |ℓ| + bend · slope · √2", code("src/kinds/columns.rs", "let stretch = 1.0 + self.lean.length() + BEND")),
         ],
     ),
     dict(
@@ -203,20 +480,141 @@ SHOTS = [
         seed=1,
         camera=(4, ALL),
         panels=[
-            step(4, 2, "the bare rock, coloured"),
+            panel(step(4, 2), "the bare rock, coloured", "f = min(rock, talus)", code("src/lib.rs", "rock.min(fallen)"), code("src/talus.rs", "smin(slab, self.pieces(w, p, stage).0, 0.04)")),
             None,
-            step(4, 3, "+ a cone at the angle of repose"),
-            step(4, 4, "+ its height wanders and gathers into cones"),
-            step(4, 5, "+ a gentler toe"),
-            step(4, 6, "+ lumps"),
-            step(4, 7, "+ the biggest pieces"),
-            step(4, 9, "+ two more sizes, each half the last"),
-            step(4, ALL, "+ the smallest, partly buried"),
-            ("other", "tor", 0, FINISHED, "a tor in its swell"),
+            panel(step(4, 3), "+ a cone at the angle of repose", "z = H w − m φ,  m = tan θ", code("src/talus.rs", "let cone = self.height * wander - self.slope * foot;")),
+            panel(step(4, 4), "+ its height wanders and gathers into cones", "w = 1 + 0.3 N(0.18q) + c N(1.2q/h)", code("src/talus.rs", "let wander = 1.0", "const WANDER: f32 = 0.3;", "const WANDER_FREQ: f32 = 0.18;", "const CONES_PER_HEIGHT: f32 = 1.2;")),
+            panel(step(4, 5), "+ a gentler toe", "z = smax_{0.25H}(z_cone, min(0.35 z_toe, z_toe + 0.4))", code("src/talus.rs", "smax(cone, (0.35 * toe).min(toe + TOE_DEPTH), 0.25 * self.height)", "const TOE_DEPTH: f32 = 0.4;")),
+            panel(step(4, 6), "+ lumps", "f += 0.1 fbm₂", code("src/talus.rs", "let lumps = if stage.has(Stage::Weathering, LUMPY)")),
+            panel(step(4, 7), "+ the biggest pieces", "one per cell, jittered ±0.35", code("src/talus.rs", "let at = Vec2::new(cell[0] as f32 + 0.5 + STRAY", "const STRAY: f32 = 0.35;")),
+            panel(step(4, 9), "+ two more sizes, each half the last", "size_s = size₀ / 2^s", code("src/talus.rs", "for s in 1..self.sizes {")),
+            panel(step(4, ALL), "+ the smallest, partly buried", "f = max(min(bound, min over 3 × 3 cells), floor)", code("src/talus.rs", "let bound = (size * (1.5 - STRAY - REACH)", "let mut best = (bound,", "(best.0.max(floor), best.1)")),
+            panel(other("tor", 0, 4, ALL), "a tor in its swell", "9–16% of its height, 12–18°", code("src/talus.rs", "height: (0.09, 0.16),", "slope: (12.0, 18.0),"), code("src/kinds/arch.rs", "Some(Debris { lump: Lump::Block, ..SWELL })")),
         ],
     ),
-    dict(panels=["corner", "detail", "push", None, None]),
+    dict(
+        panels=[
+            panel(diagram("corner"), "exact samples near the surface only", "exact where |f| < 1.6 · √3 · 2h + 0.08 m", REACH),
+            None,
+            panel(diagram("corner"), "each family's bound", bounds, code("src/lib.rs", "pub fn scale(&self, stage: Stage) -> f32 {", "let rock = body.carve(w, self.unstretched(p), stage)")),
+            None,
+            panel(
+                diagram("corner"),
+                "dual contouring: the QEF",
+                "x = argmin Σᵢ (n̂ᵢ · (x − qᵢ))²",
+                code("src/mesh.rs", "ata += glam::Mat3::from_cols(n * n.x, n * n.y, n * n.z);", "atb += n * n.dot(q - centroid);", "x += e * (e.dot(atb) / values[k]);"),
+            ),
+            panel(diagram("corner"), "truncated eigendecomposition", "x = c̄ + Σ_{λₖ > 0.1 λ_max} eₖ (eₖ · Aᵀb) / λₖ", code("src/mesh.rs", "for &k in order.iter().take(used).filter(|&&k| values[k] > FLAT * largest) {", "const FLAT: f32 = 0.1;")),
+        ]
+    ),
+    dict(
+        kind="arch",
+        seed=9,
+        voxel=0.06,
+        camera=(4, ALL),
+        view=["--zoom", "0.25"],
+        panels=[
+            panel(step(3, ALL), "the mesh, uncoloured", "colour(p) per vertex, relief per pixel", code("src/lib.rs", "let mut s = self.body.surface(&self.words, self.unstretched(p));", "let (color, fresh, mut cover) = self.cover.apply(")),
+            panel(
+                step(4, ALL, "--layers", "none", "--detail", "0"),
+                "+ bed colour",
+                "graded over the outer 20% of a bed\nstain = S(0.1, 0.6, N(2.2x, 0.12y, 2.2z)) exp(−Δ/L)",
+                code(SHAPE, "let grade = 0.2 * (below + above);", "let streak = smoothstep(0.1, 0.6, perlin(Vec3::new(p.x * 2.2", "let stain = streak * (-above / run).exp();"),
+            ),
+            panel(
+                step(4, ALL, "--layers", "none", "--detail", "0"),
+                "+ rind, and fresh breaks",
+                "c = lerp(0.85 c · tint, 1.25 c, fresh)",
+                code("src/cover.rs", "let fresh = fresh.max(spalls * steep * scarred);", "let mut color = (color * tint * 0.85)"),
+            ),
+            panel(
+                step(4, ALL, "--layers", "streaks", "--detail", "0"),
+                "+ streaks down the fall line",
+                "q = (R ĥ_x, ĥ⊥ · p_xz, R ĥ_z)\nstripe = S(0.06, 0.2, N(1.6q) + 0.4N(4.7q) + 0.15N(0.4q))",
+                code("src/cover.rs", "let along = facing.perp().dot(Vec2::new(p.x, p.z));", "let q = Vec3::new(facing.x * self.radius, along", "let stripe = smoothstep(0.06, 0.2,"),
+            ),
+            panel(
+                step(4, ALL, "--layers", "streaks", "--detail", "1"),
+                "+ per-pixel relief",
+                "h = Σᵢ 0.011 · 0.6ⁱ γ κᵢ (v(9 · 2.17ⁱ p) − ½) + laminae − cracks",
+                code("src/detail.wgsl", "for (var i = 0; i < 6; i++) {", "let line = min(abs(vnoise(q * 1.7 + 3.0) - 0.5)"),
+            ),
+            panel(
+                step(4, ALL, "--layers", "streaks", "--detail", "1"),
+                "frequency clamping; tetrahedral differences",
+                "κ = 1 − S(0.2, 0.5, f · footprint)\nn′ = norm(n − 1.6 (g − n (g·n)))",
+                code("src/detail.wgsl", "return 1.0 - smoothstep(0.2, 0.5, freq * footprint);", "out.normal = normalize(geo - 1.6 * (g - geo * dot(g, geo)));"),
+            ),
+            panel(
+                step(4, ALL, "--layers", "streaks,veins", "--detail", "1"),
+                "+ veins",
+                "v = d / half-width;  drawn where |v| ≤ 1, by fwidth(v)",
+                code("src/cover.rs", "best = (d.abs() - half, if d.abs() < VEIN_REACH"),
+                code("src/detail.wgsl", "return max(0.0, min(v + 0.5 * w, 1.0) - max(v - 0.5 * w, -1.0)) / w;"),
+            ),
+            panel(
+                other("tor", 0, 4, ALL, ["--zoom", "0.45"], ["--voxel", "0.06", "--layers", "streaks,veins,dust"]),
+                "on a granite tor: + dust on ledges",
+                "dust = D · lie · (0.8 + 0.5 fbm(1.1p)) − 0.42",
+                code("src/cover.rs", "c.dust * lie * (0.8 + 0.5 * fbm(p * 1.1, 2, s ^ 41)) - 0.42"),
+                code("src/detail.wgsl", "let dust = smoothstep(-0.12, 0.2, c.x + lace);"),
+            ),
+            panel(
+                other("tor", 0, 4, ALL, ["--zoom", "0.45"], ["--voxel", "0.06", "--layers", "streaks,veins,dust,lichen"]),
+                "+ lichen",
+                "home = old · open · S(−0.45, 0.35, n_y) S(0, 0.8, y)(1 − 0.7 shelter)",
+                code("src/cover.rs", "let home = old * open * smoothstep(-0.45, 0.35, n.y)"),
+                code("src/detail.wgsl", "a = mix(a, lichen, 0.55 * above(c.y + lace));"),
+            ),
+            panel(
+                other("tor", 0, 4, ALL, ["--zoom", "0.45"], ["--voxel", "0.06", "--layers", "streaks,veins,dust,lichen,moss"]),
+                "+ moss",
+                "damp = (1 − open)(1.2 + 0.8 low + 0.3 ledge)",
+                code("src/cover.rs", "let damp = (1.0 - open)"),
+                code("src/detail.wgsl", "a = mix(a, moss, felt * above(c.z + lace));"),
+            ),
+        ],
+    ),
+    dict(
+        panels=[
+            panel(diagram("push"), "one sample rules out a whole block", "|∇f| ≤ 1  ⇒  no surface within |f(p)| of p", REACH),
+            None,
+            None,
+        ]
+    ),
 ]
+
+
+@cache
+def source(path):
+    return Path(path).read_text().splitlines()
+
+
+def balance(line):
+    line = re.sub(r'"[^"]*"', "", line.split("//")[0])
+    return sum(line.count(c) for c in "([{") - sum(line.count(c) for c in ")]}")
+
+
+def excerpt(path, anchors):
+    """The lines `anchors` name, each with the rest of its statement or block and set back by its first line's indent,
+    comment lines dropped, as (number, text)."""
+    text = source(path)
+    indents = {}
+    for a in anchors:
+        hits = [i for i, line in enumerate(text) if a in line]
+        if len(hits) != 1:
+            raise ValueError(f"{path}: {a!r} is on {len(hits)} lines")
+        i = j = hits[0]
+        depth = balance(text[i])
+        while depth > 0 or j + 1 < len(text) and text[j + 1].lstrip().startswith(("+ ", "- ", "* ", "/ ", ".", "?", "&&", "||")):
+            j += 1
+            if j == len(text):
+                raise ValueError(f"{path}: the block {a!r} opens does not close")
+            depth += balance(text[j])
+        indent = len(text[i]) - len(text[i].lstrip())
+        for r in range(i, j + 1):
+            indents[r] = min(indents.get(r, indent), indent)
+    return [(r + 1, text[r][indents[r] :]) for r in sorted(indents) if not text[r].lstrip().startswith("//")]
 
 
 def kokoro(model, voices):
@@ -277,8 +675,13 @@ def shot_of(n):
     return s.get("kind"), s.get("seed"), s.get("voxel", 0.1)
 
 
-def render_path(out, n, kind, seed, stage, terms):
-    return out / "renders" / f"{n:02}-{kind}-{seed}-{stage}-{terms}.png"
+def render_path(out, n, kind, seed, stage, terms, extra=()):
+    flags = "".join(f"-{e.replace(',', '+')}" for e in extra if not e.startswith("--"))
+    return out / "renders" / f"{n:02}-{kind}-{seed}-{stage}-{terms}{flags}.png"
+
+
+def pictures(n):
+    return [p["picture"] for p in SHOTS[n - 1]["panels"] if p is not None]
 
 
 def renders(out):
@@ -290,51 +693,50 @@ def renders(out):
     def run(kind, seed, voxel, stage, terms, path, *extra):
         if path.exists():
             return
-        extra = [str(e) for e in extra]
+        extra = list(map(str, extra))
+        if "--voxel" in extra:
+            voxel = extra.pop(extra.index("--voxel") + 1)
+            extra.remove("--voxel")
         args = [viewer, "render", "--kind", kind, "--seed", str(seed), "--voxel", str(voxel)]
         args += ["--stage", str(stage), "--terms", str(terms), "--w", str(w), "--h", str(h), "--ss", "2"]
         print(path.name, flush=True)
         subprocess.run(args + ["--out", str(path), *extra], check=True, stdout=subprocess.DEVNULL)
 
-    def eye(n, kind, seed, voxel, camera, view):
+    def eye(kind, seed, voxel, camera, view):
         # Every step of a shot stands where the default camera, moved by `view`, stands for the rock at `camera`: its
         # beds worn back, or finished in the talus's shot.
-        if n not in eyes:
-            path = out / "renders" / f"camera-{n:02}.png"
+        key = (kind, seed, voxel, *camera, *view)
+        if key not in eyes:
+            path = out / "renders" / f"camera-{'-'.join(map(str, key))}.png"
             args = [viewer, "render", "--kind", kind, "--seed", str(seed), "--voxel", str(voxel)]
             args += ["--stage", str(camera[0]), "--terms", str(camera[1]), *view]
             args += ["--w", str(w), "--h", str(h), "--ss", "2", "--out", str(path)]
             said = subprocess.run(args, check=True, capture_output=True, text=True).stdout
-            eyes[n] = ["--eye", re.search(r"eye at (\S+)", said).group(1), *view]
-        return eyes[n]
+            eyes[key] = ["--eye", re.search(r"eye at (\S+)", said).group(1), *view]
+        return eyes[key]
 
-    for s in range(8):
-        run("arch", s, 0.12, 4, ALL, out / "renders" / f"seed-{s}.png")
-    # The pair docs/render.sh draws for docs/detail.jpg, from its camera, at the film's width in that picture's 16:10.
-    close = re.search(r"^close=\((.*)\)$", Path("docs/render.sh").read_text(), re.M).group(1).split()
-    for on in [0, 1]:
-        path = out / "renders" / f"detail-{on}.png"
-        if not path.exists():
-            args = [viewer, "render", "--voxel", "0.06", "--w", str(w), "--h", str(w * 5 // 8), "--ss", "2", *close]
-            subprocess.run(args + ["--detail", str(on), "--out", str(path)], check=True, stdout=subprocess.DEVNULL)
-    for n in range(1, len(SHOTS) + 1):
+    wanted = SHOTS_TO_RENDER or range(1, len(SHOTS) + 1)
+    if any(p == diagram("seeds") for n in wanted for p in pictures(n)):
+        for s in range(8):
+            run("arch", s, 0.12, 4, ALL, out / "renders" / f"seed-{s}.png")
+    for n in wanted:
         kind, seed, voxel = shot_of(n)
         camera, view = SHOTS[n - 1].get("camera", (2, ALL)), SHOTS[n - 1].get("view", [])
-        for p in SHOTS[n - 1]["panels"]:
-            if p is None or isinstance(p, str):
-                continue
+        for p in pictures(n):
             if p[0] == "other":
-                _, k, s, (_, stage, terms, _), _ = p
-                run(k, s, 0.1, stage, terms, render_path(out, 0, k, s, stage, terms), *eye(0, k, s, 0.1, (4, ALL), []))
+                _, k, s, stage, terms, look, extra = p
+                path = render_path(out, 0, k, s, stage, terms, look + extra)
+                run(k, s, 0.1, stage, terms, path, *eye(k, s, 0.1, (4, ALL), list(look)), *extra)
             elif p[0] == "render":
-                path = render_path(out, n, kind, seed, p[1], p[2])
-                run(kind, seed, voxel, p[1], p[2], path, *eye(n, kind, seed, voxel, camera, view))
-            else:
+                _, stage, terms, extra = p
+                path = render_path(out, n, kind, seed, stage, terms, extra)
+                run(kind, seed, voxel, stage, terms, path, *eye(kind, seed, voxel, camera, view), *extra)
+            elif p[0] == "slice":
                 slices(out, kind, seed, p)
 
 
 def slices(out, kind, seed, p):
-    _, name, _, plane, stage, px, at, terms, beds = p
+    _, name, plane, stage, px, at, terms, beds = p
     path = out / "renders" / f"{name}.png"
     if path.exists():
         return
@@ -357,7 +759,7 @@ def ease(t, a=0, b=1):
 def font(size, serif):
     from PIL import ImageFont
 
-    family = "DejaVu Serif" if serif else "DejaVu Sans"
+    family = "DejaVu Sans Mono" if serif == "mono" else "DejaVu Serif" if serif else "DejaVu Sans"
     path = subprocess.check_output(["fc-match", "-f", "%{file}", family], text=True)
     return ImageFont.truetype(path, size)
 
@@ -405,14 +807,12 @@ def dot(d, x, y, r, c):
     d.ellipse((x - r, y - r, x + r, y + r), c, night, 2)
 
 
-def heading(d, k, title, formula):
-    label(d, 74, 80, k, 25, mint)
+def heading(d, title):
     label(d, 74, 172, title, 49, white, True)
-    label(d, 74, 604, formula, 34, gold)
 
 
 def distance(d, u):
-    heading(d, "SIGNED DISTANCE", "Where is zero?", "distance to centre  −  2 m")
+    heading(d, "Where is zero?")
     for r in range(330, 0, -55):
         d.ellipse(
             (826 - r, 360 - r, 826 + r, 360 + r),
@@ -433,7 +833,7 @@ def union(d, u, smooth):
     cx = 853
     a = 114 if smooth else 190 - 76 * ease(u, 0, 0.5)
     k = 122 * ease(u, 0, 0.5) if smooth else 0
-    heading(d, "UNION", "Either will do", "smooth min (a, b)" if smooth else "min (a, b)")
+    heading(d, "Either will do")
     for sign in [-1, 1]:
         x = cx + sign * a
         d.ellipse((x - 158, 202, x + 158, 518), stone, gold, 3)
@@ -455,7 +855,7 @@ def union(d, u, smooth):
 
 
 def difference(d, u):
-    heading(d, "DIFFERENCE", "A vote for air", "max (wall, −cutter)")
+    heading(d, "A vote for air")
     d.rounded_rectangle((555, 145, 1185, 558), 65, stone, gold, 4)
     y = 690 - 230 * ease(u, 0.08, 0.6)
     d.ellipse((706, y - 174, 1034, y + 174), night, sky, 4)
@@ -465,7 +865,7 @@ def difference(d, u):
 
 
 def corner(d, u):
-    heading(d, "THE MESH", "One vertex per cell", "faces' planes meet")
+    heading(d, "One vertex per cell")
     d.polygon([(560, 627), (560, 445), (855, 150), (1150, 445), (1150, 627)], stone)
     for x in range(705, 1006, 300):
         if x > 555 + 1400 * u:
@@ -506,13 +906,11 @@ def push(name, u, zoom=0.17):
     return src.resize((W, H), Image.Resampling.BILINEAR, box)
 
 
-def badge(im, text, top=False):
+def badge(im, text):
     d = Page(im)
-    size = 26 if top else 30
-    width = d.textlength(text, size)
-    y = 40 if top else 626
-    d.rectangle((54, y - 30, 98 + width, y + 30), night)
-    label(d, 76, y, text, size, mint if top else white)
+    width = d.textlength(text, 26)
+    d.rectangle((54, 10, 98 + width, 70), night)
+    label(d, 76, 40, text, 26, mint)
 
 
 def seeds():
@@ -525,39 +923,41 @@ def seeds():
         x, y = 4 + (s % 4) * 318, 150 + (s // 4) * 250
         im.paste(tile, (round(x * S), round(y * S)))
         label(d, x + 8, y + 196, f"seed {s}", 22, white)
-        label(d, x + 8, y + 224, f"form {s % 3}   colours {s % 5}   ×{PROPORTION[s % 7]}", 19, gold)
-    label(d, 74, 80, "seed  mod 3  ·  mod 5  ·  mod 7", 30, mint)
+        label(d, x + 8, y + 224, f"form {s % 3}   colours {s % 5}   ×{proportions()[s % len(proportions())]}", 19, gold)
+    label(d, 74, 80, f"seed  mod 3  ·  mod 5  ·  mod {len(proportions())}", 30, mint)
     return im
 
 
 OUT = "cut"
+# Shot numbers to render, or all of them when empty: a draft of a few shots.
+SHOTS_TO_RENDER = [int(n) for n in os.environ.get("SHOTS", "").split(",") if n]
+assert all(1 <= n <= len(SHOTS) for n in SHOTS_TO_RENDER), f"SHOTS names shots 1 to {len(SHOTS)}"
 
 
-def panel_image(n, p, u):
-    from PIL import Image
+# The picture fills the top left two thirds of the frame; its name and math stand to its right, its code under both.
+SLOT = (W * 2 // 3, H * 2 // 3)
+COLUMN, CODE_TOP = 873, 488
+KEYWORDS = {"let", "mut", "fn", "if", "else", "for", "in", "return", "pub", "const", "match", "var", "as", "loop", "while"}
+NUMBER = re.compile(r"\d[\d_]*(\.\d+)?(e-?\d+)?")
+LEAST_CODE = 10
 
+
+def picture(n, pic, u):
+    """The panel's picture at the frame's size; `u` runs 0 to 1 over its time on screen."""
     kind, seed, _ = shot_of(n)
-    if isinstance(p, str):
-        if p == "hole":
+    if pic[0] == "diagram":
+        name = pic[1]
+        if name == "hole":
             im = push("arch", u)
             if u < 0.3:
                 Page(im).text((64, 67), "How much is a hole worth?", white, 55, True, stroke=3, stroke_fill=night)
             return im
-        if p == "push":
-            im = push("arch", u, 0.6)
-            badge(im, "One sample can rule out a whole block.")
-            return im
-        if p == "seeds":
+        if name == "push":
+            return push("arch", u, 0.6)
+        if name == "seeds":
             return seeds()
-        if p == "detail":
-            half = Image.new("RGB", (W, H), night)
-            left, right = [image(f"{OUT}/renders/detail-{on}.png", W, W * 5 // 8).crop(
-                (0, (W * 5 // 8 - H) // 2, W, (W * 5 // 8 + H) // 2)) for on in [0, 1]]
-            x = round(W * ease(u, 0.35, 0.6))
-            half.paste(right)
-            half.paste(left.crop((x, 0, W, H)), (x, 0))
-            badge(half, "6 cm grid   /   same mesh, per-pixel detail")
-            return half
+        from PIL import Image
+
         im = Image.new("RGB", (W, H), night)
         d = Page(im)
         {
@@ -566,30 +966,127 @@ def panel_image(n, p, u):
             "blend": lambda: union(d, u, True),
             "difference": lambda: difference(d, u),
             "corner": lambda: corner(d, u),
-        }[p]()
+        }[name]()
         return im
-    if p[0] == "other":
-        _, kind, seed, st, name = p
-        im = image(str(render_path(Path(OUT), 0, kind, seed, st[1], st[2]))).copy()
-        badge(im, name)
-        return im
-    if p[0] == "render":
-        im = image(str(render_path(Path(OUT), n, kind, seed, p[1], p[2]))).copy()
-        badge(im, p[3])
-        return im
-    im = image(f"{OUT}/renders/{p[1]}.png").copy()
-    badge(im, p[2])
+    if pic[0] == "other":
+        _, kind, seed, stage, terms, look, extra = pic
+        return image(str(render_path(Path(OUT), 0, kind, seed, stage, terms, look + extra)))
+    if pic[0] == "render":
+        return image(str(render_path(Path(OUT), n, kind, seed, pic[1], pic[2], pic[3])))
+    return image(f"{OUT}/renders/{pic[1]}.png")
+
+
+def moving(pic):
+    return pic[0] == "diagram" and pic[1] != "seeds"
+
+
+def wrapped(d, text, width, size, serif=True):
+    rows = []
+    for given in text.split("\n"):
+        row = ""
+        for word in given.split(" "):
+            if row and d.textlength(row + " " + word, size, serif) > width:
+                rows.append(row)
+                row = word
+            else:
+                row = (row + " " + word) if row else word
+        rows.append(row)
+    return rows
+
+
+def code_rows(p):
+    """The card's code as rows of (gutter, text, colour of a whole row or None to colour by token)."""
+    sources = {}
+    for path, anchors in p["code"]:
+        sources[path] = sources.get(path, ()) + anchors
+    rows = []
+    for path, anchors in sources.items():
+        lines = excerpt(path, anchors)
+        rows.append(("", f"{path}  {lines[0][0]}–{lines[-1][0]}", mint))
+        last = None
+        for number, text in lines:
+            if last is not None and number != last + 1:
+                rows.append(("", "…", "#6d8aa3"))
+            rows.append((str(number), text, None))
+            last = number
+    return rows
+
+
+def code_size(rows):
+    widest = max(len(text) for _, text, _ in rows) + 5
+    advance = font(100, "mono").getlength("M") / 100
+    return min(19, (PAGE - 48) / (widest * advance), (720 - CODE_TOP - 16) / (len(rows) * 1.25))
+
+
+# Frames walk the panels in order, so a few at 3840 × 2160 are all worth keeping.
+@lru_cache(maxsize=4)
+def card(n, k):
+    """The frame for panel `k` of shot `n` without its picture: the name, the math and the code."""
+    from PIL import Image
+
+    p = SHOTS[n - 1]["panels"][k]
+    im = Image.new("RGB", (W, H), night)
+    d = Page(im)
+    y = 40
+    for row in wrapped(d, p["label"], PAGE - COLUMN - 20, 25):
+        label(d, COLUMN, y, row, 25, white, True)
+        y += 34
+    y += 16
+    math = p["math"]() if callable(p["math"]) else p["math"]
+    # A long caption, as a table of bounds can be, is set smaller rather than run past the picture.
+    for size in (22, 19, 16, 14):
+        rows = wrapped(d, math, PAGE - COLUMN - 20, size)
+        if y + 1.4 * size * len(rows) < SLOT[1] / S:
+            break
+    for row in rows:
+        label(d, COLUMN, y, row, size, gold, True)
+        y += 1.4 * size
+    assert y < SLOT[1] / S, f"shot {n} panel {k}: its name and math run {y} units down, past the picture"
+    d.rectangle((0, CODE_TOP, PAGE, 720), "#0a1521")
+    rows = code_rows(p)
+    size = code_size(rows)
+    assert size >= LEAST_CODE, f"shot {n} panel {k}: its code would be set at {size:.1f}"
+    step = size * 1.25
+    advance = d.textlength("M", size, "mono")
+    y = CODE_TOP + 8 + step / 2
+    for gutter, text, colour in rows:
+        d.text((24 + 4 * advance, y), gutter, "#6d8aa3", size, "mono", "rm")
+        x = 24 + 5 * advance
+        if colour:
+            d.text((x, y), text, colour, size, "mono", "lm")
+        else:
+            for m in re.finditer(r"[A-Za-z_]\w*|\d[\d_.]*(?:e-?\d+)?|\s+|.", text):
+                word = m.group()
+                tint = sky if word in KEYWORDS else gold if NUMBER.fullmatch(word) else white
+                if not word.isspace():
+                    d.text((x + m.start() * advance, y), word, tint, size, "mono", "lm")
+        y += step
     return im
 
 
+@lru_cache(maxsize=4)
+def still(n, k):
+    return compose(n, k, None)
+
+
+def compose(n, k, u):
+    from PIL import Image
+
+    im = card(n, k).copy()
+    pic = picture(n, SHOTS[n - 1]["panels"][k]["picture"], u)
+    im.paste(pic.resize(SLOT, Image.Resampling.BILINEAR if u is not None else Image.Resampling.LANCZOS), (0, 0))
+    return im
+
+
+def panel_image(n, k, u):
+    if moving(SHOTS[n - 1]["panels"][k]["picture"]):
+        return compose(n, k, u)
+    return still(n, k)
+
+
 def timeline(n, starts):
-    """When each panel comes on, as (start, its sentence, the panel); a held sentence adds none."""
-    panels = SHOTS[n - 1]["panels"]
-    spans = []
-    for k, p in enumerate(panels):
-        if p is not None:
-            spans.append((LEAD + (starts[k] if k else 0), k, p))
-    return spans
+    """When each panel comes on, as (start, its index); a held sentence adds none."""
+    return [(LEAD + (starts[k] if k else 0), k) for k, p in enumerate(SHOTS[n - 1]["panels"]) if p is not None]
 
 
 def frame(n, t, starts, length):
@@ -597,13 +1094,11 @@ def frame(n, t, starts, length):
 
     spans = timeline(n, starts)
     i = max(j for j, s in enumerate(spans) if s[0] <= t or j == 0)
-    begin, _, p = spans[i]
+    begin, k = spans[i]
     end = spans[i + 1][0] if i + 1 < len(spans) else length
-    im = panel_image(n, p, min(1, max(0, (t - begin) / max(end - begin, 1e-3))))
+    im = panel_image(n, k, min(1, max(0, (t - begin) / max(end - begin, 1e-3))))
     if i and t - begin < WIPE:
-        before = spans[i - 1]
-        prev_end = begin
-        old = panel_image(n, before[2], min(1, (prev_end - before[0]) / max(prev_end - before[0], 1e-3)))
+        old = panel_image(n, spans[i - 1][1], 1)
         x = round(W * ease(t - begin, 0, WIPE))
         im = im.copy()
         im.paste(old.crop((x, 0, W, H)), (x, 0))
@@ -611,8 +1106,25 @@ def frame(n, t, starts, length):
             ImageDraw.Draw(im).line((x, 0, x, H), mint, round(4 * S))
     if n > 1:
         im = im.copy()
-        badge(im, titles[n - 1].upper(), top=True)
+        badge(im, titles[n - 1].upper())
     return im
+
+
+def check():
+    """The storyboard against the script: a panel per sentence, every code anchor found once, and every card laid out
+    within its frame, with the diagrams drawn."""
+    assert len(SHOTS) == len(lines) == len(titles)
+    for n, (shot, line) in enumerate(zip(SHOTS, lines), 1):
+        assert len(shot["panels"]) == len(sentences(line)), f"shot {n}: {len(shot['panels'])} panels, {len(sentences(line))} sentences"
+        assert shot["panels"][0] is not None
+        drawn = {p["picture"][0] for p in shot["panels"] if p is not None}
+        assert "kind" in shot or not drawn & {"render", "slice"}, f"shot {n} renders a rock but names none"
+        for k, p in enumerate(shot["panels"]):
+            if p is None:
+                continue
+            card(n, k)
+            if moving(p["picture"]):
+                [compose(n, k, u) for u in (0, 0.5, 1)]
 
 
 def durations(out):
@@ -627,37 +1139,31 @@ def durations(out):
 
 
 def contact(out):
-    """One frame per sentence, a little after it starts, beside the sentence: the draft's check."""
+    """One frame per sentence, a little after it starts, beside the sentence: the draft's check, its code legible."""
     from PIL import Image
 
     starts, length, _ = durations(out)
     rows = []
-    for n in range(1, len(lines) + 1):
-        said = sentences(lines[n - 1])
-        for k, sentence in enumerate(said):
+    for n in SHOTS_TO_RENDER or range(1, len(lines) + 1):
+        for k, sentence in enumerate(sentences(lines[n - 1])):
             at = LEAD + starts[n][k] + WIPE + 0.3
-            im = frame(n, at, starts[n], length[n]).resize((480, 270))
-            row = Image.new("RGB", (1280, 280), "#1c1c1c")
-            row.paste(im, (5, 5))
+            # A 1600 px row is 1280 page units, 1.25 px each: the frame takes the first 772.
+            row = Image.new("RGB", (1600, 550), "#1c1c1c")
+            row.paste(frame(n, at, starts[n], length[n]).resize((960, 540)), (5, 5))
             d = Page(row)
-            words, text, y = sentence.split(), "", 20
-            label(d, 500, y, f"{n:02}.{k + 1}", 20, mint)
-            for word in words:
-                if d.textlength(text + " " + word, 20) > 740:
-                    label(d, 560, y, text, 20)
-                    text, y = word, y + 28
-                else:
-                    text = (text + " " + word).strip()
-            label(d, 560, y, text, 20)
+            label(d, 790, 24, f"{n:02}.{k + 1}", 16, mint)
+            for j, text in enumerate(wrapped(d, sentence, 430, 16, False)):
+                label(d, 830, 24 + 23 * j, text, 16)
             rows.append(row)
-    for i in range(0, len(rows), 8):
-        sheet = Image.new("RGB", (1280, 280 * len(rows[i : i + 8])), "#1c1c1c")
-        for j, row in enumerate(rows[i : i + 8]):
-            sheet.paste(row, (0, 280 * j))
-        sheet.save(out / f"contact-{i // 8:02}.jpg", quality=85)
+    for i in range(0, len(rows), 6):
+        sheet = Image.new("RGB", (1600, 550 * len(rows[i : i + 6])), "#1c1c1c")
+        for j, row in enumerate(rows[i : i + 6]):
+            sheet.paste(row, (0, 550 * j))
+        sheet.save(out / f"contact-{i // 6:02}.jpg", quality=85)
 
 
 def film(out):
+    assert not SHOTS_TO_RENDER, "SHOTS drafts a few shots; the film needs them all"
     starts, length, rate = durations(out)
     begin = {n: sum(length[m] for m in range(1, n)) for n in range(1, len(lines) + 2)}
     with wave.open(str(out / "mix.wav"), "wb") as mix:
@@ -706,5 +1212,6 @@ if __name__ == "__main__":
         voice(files, out)
     if os.environ.get("VOICE_ONLY"):
         sys.exit()
+    assert DRAFT or not SHOTS_TO_RENDER, "SHOTS drafts a few shots; the film needs them all"
     renders(out)
     contact(out) if DRAFT else film(out)
