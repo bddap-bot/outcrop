@@ -15,10 +15,26 @@ PAGE = 1280
 S = W / PAGE
 # Shot lengths stay on the 1/24 s grid the narration was first cut to, so the film's frame rate moves nothing in time.
 GRID = 24
-LEAD, TAIL, WIPE = 0.25, 0.6, 0.45
+LEAD, TAIL, WIPE, BREATH = 0.25, 0.6, 0.45, 0.3
 DRAFT = bool(os.environ.get("DRAFT"))
-VOICE = "kokoro", "am_michael"
-SAY = {"butte": "bute", "cuesta": "kwesta"}
+VOICE = "kokoro", "bm_george"
+# How the narrator says what the script writes: words it gets wrong, symbols and numbers, the way a person reads them aloud.
+SAY = {
+    "butte": "bute",
+    "cuesta": "kwesta",
+    "fBm": "F B M",
+    "SplitMix64": "split mix sixty-four",
+    "arêtes": "arettes",
+    "tafoni": "tafohni",
+    "Voronoi": "vorronoy",
+    "Lipschitz": "lipshitz",
+    "Hermite": "air meet",
+    "fwidth": "F width",
+    "k-th": "kay-th",
+    "k": "kay",
+    "h": "aitch",
+}
+DIGITS = "oh one two three four five six seven eight nine".split()
 night = "#101d2b"
 stone = "#b76a42"
 gold = "#ffbb72"
@@ -33,6 +49,20 @@ titles = [s[3:] for s in script if s.startswith("## ")]
 
 def sentences(line):
     return re.split(r"(?<=[.?!]) ", line)
+
+
+def spoken(sentence):
+    """A sentence as the narrator is given it: every SAY respelling, and each decimal read digit by digit after the
+    point, 0.22 as "point two two" and 1.05 as "one point oh five"."""
+    for word, said in SAY.items():
+        sentence = re.sub(rf"(?<![\w-]){re.escape(word)}(?![\w-])", said, sentence, flags=re.I)
+    return re.sub(
+        r"\b(\d+)\.(\d+)\b",
+        lambda m: " ".join(
+            ([] if m[1] == "0" else [DIGITS[int(m[1])] if len(m[1]) == 1 else m[1]]) + ["point"] + [DIGITS[int(d)] for d in m[2]]
+        ),
+        sentence,
+    )
 
 
 # A build-up step: the rock after `stage`'s first `terms` terms, from the shot's camera; `extra` goes to the viewer.
@@ -621,7 +651,7 @@ def kokoro(model, voices):
     from kokoro_onnx import Kokoro
 
     tts = Kokoro(model, voices)
-    return lambda sentence: tts.create(sentence, voice=VOICE[1], lang="en-us")
+    return lambda text: tts.create(text, voice=VOICE[1], lang="en-gb" if VOICE[1][0] == "b" else "en-us", speed=0.95)
 
 
 def velvet(weights):
@@ -637,6 +667,17 @@ def velvet(weights):
     return say
 
 
+def beat(n, k):
+    """The pause before sentence k of shot n: longer when a new picture wipes in with it than when the last one holds."""
+    return 0.5 if SHOTS[n - 1]["panels"][k] is None else 0.9
+
+
+def clauses(sentence):
+    """A sentence in the pieces the narrator says on one breath: the engine runs a colon, semicolon or dash straight
+    on, where a person stops."""
+    return re.split(r"(?<=[:;]) | — ", sentence)
+
+
 def voice(files, out):
     import numpy
 
@@ -644,15 +685,17 @@ def voice(files, out):
     starts = {}
     for n, line in enumerate(lines, 1):
         parts, at = [], []
-        for sentence in sentences(line):
-            for word, spoken in SAY.items():
-                sentence = re.sub(rf"\b{word}\b", spoken, sentence)
-            audio, rate = say(sentence)
-            gap = numpy.zeros(round(rate * 0.3), numpy.float32)
-            if parts:
-                parts.append(gap)
-            at.append(sum(map(len, parts)) / rate)
-            parts.append(audio)
+        for k, sentence in enumerate(sentences(line)):
+            pause = beat(n, k) if k else 0
+            for j, clause in enumerate(clauses(spoken(sentence))):
+                audio, rate = say(clause)
+                loud = numpy.flatnonzero(numpy.abs(audio) > 0.01)
+                assert loud.size, f"the narrator said nothing for {clause!r}"
+                parts.append(numpy.zeros(round(rate * (pause if j == 0 else BREATH)), numpy.float32))
+                if j == 0:
+                    # A new panel's wipe ends as its sentence begins.
+                    at.append(sum(map(len, parts)) / rate - min(pause, WIPE))
+                parts.append(audio[max(0, loud[0] - rate // 50) : loud[-1] + rate // 20])
         starts[n] = at
         with wave.open(str(out / f"{n}.wav"), "wb") as clip:
             clip.setparams((1, 2, rate, 0, "NONE", ""))
