@@ -12,9 +12,9 @@ FPS = 30
 DISSOLVE = CODA - GROW
 # The music comes in under the first half's last sentence, this far before its last word ends, and swells over the coda.
 UNDER = 4.0
-LEAD = UNDER + TAIL + CODA
+MUSIC_LEAD = UNDER + TAIL + CODA
 # The second half's first seconds play under the first half's closing picture, its fade from black among them.
-HIDDEN = LEAD - DISSOLVE
+HIDDEN = MUSIC_LEAD - DISSOLVE
 assert HIDDEN >= FADE_IN
 
 
@@ -30,14 +30,14 @@ def video_length(path):
 
 def graph(halves):
     first = video_length(halves[0])
-    ms = round((first - LEAD) * 1000)
+    ms = round((first - MUSIC_LEAD) * 1000)
     return ";".join(
         [
             f"[0:v]fps={FPS},settb=AVTB[v0]",
             f"[1:v]trim=start={HIDDEN},setpts=PTS-STARTPTS,fps={FPS},settb=AVTB[v1]",
             f"[v0][v1]xfade=transition=fade:duration={DISSOLVE}:offset={first - DISSOLVE},format=yuv420p[v]",
             "[0:a]aformat=sample_rates=48000:channel_layouts=stereo[a0]",
-            f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,afade=t=in:d={LEAD}:curve=qsin,adelay={ms}:all=1[a1]",
+            f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,afade=t=in:d={MUSIC_LEAD}:curve=qsin,adelay={ms}:all=1[a1]",
             "[a0][a1]amix=inputs=2:normalize=0:duration=longest[a]",
         ]
     )

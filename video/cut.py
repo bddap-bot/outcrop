@@ -977,7 +977,7 @@ def seeds():
 
 OUT = "cut"
 # Shot numbers to render, or all of them when empty: a draft of a few shots.
-SHOTS_TO_RENDER = [int(n) for n in os.environ.get("SHOTS", "").split(",") if n]
+SHOTS_TO_RENDER = sorted(int(n) for n in os.environ.get("SHOTS", "").split(",") if n)
 assert all(1 <= n <= len(SHOTS) for n in SHOTS_TO_RENDER), f"SHOTS names shots 1 to {len(SHOTS)}"
 
 
@@ -987,7 +987,6 @@ COLUMN, CODE_TOP = 873, 488
 KEYWORDS = {"let", "mut", "fn", "if", "else", "for", "in", "return", "pub", "const", "match", "var", "as", "loop", "while"}
 NUMBER = re.compile(r"\d[\d_]*(\.\d+)?(e-?\d+)?")
 LEAST_CODE = 10
-CODE_GROUND = "#0a1521"
 
 
 def picture(n, pic, u):
@@ -1068,10 +1067,11 @@ def code_size(rows):
 
 @cache
 def blank():
+    """A frame's ground without its picture or words."""
     from PIL import Image
 
     im = Image.new("RGB", (W, H), night)
-    Page(im).rectangle((0, CODE_TOP, PAGE, 720), CODE_GROUND)
+    Page(im).rectangle((0, CODE_TOP, PAGE, 720), "#0a1521")
     return im
 
 
@@ -1082,7 +1082,7 @@ def card(n, k):
     from PIL import Image
 
     p = SHOTS[n - 1]["panels"][k]
-    im = Image.new("RGB", (W, H), night)
+    im = blank().copy()
     d = Page(im)
     y = 40
     for row in wrapped(d, p["label"], PAGE - COLUMN - 20, 25):
@@ -1099,7 +1099,6 @@ def card(n, k):
         label(d, COLUMN, y, row, size, gold, True)
         y += 1.4 * size
     assert y < SLOT[1] / S, f"shot {n} panel {k}: its name and math run {y} units down, past the picture"
-    d.rectangle((0, CODE_TOP, PAGE, 720), CODE_GROUND)
     rows = code_rows(p)
     size = code_size(rows)
     assert size >= LEAST_CODE, f"shot {n} panel {k}: its code would be set at {size:.1f}"
@@ -1160,9 +1159,30 @@ def progress(n, spans, i, t, length):
     return min(1, max(0, (t - spans[a][0]) / max(end - spans[a][0], 1e-3)))
 
 
-def frame(n, t, starts, length):
+def dissolve(old, new, e):
+    """`old` going over to `new` at `e`, 0 to 1: the pictures cross, and words crossing words are read as neither, so the
+    old fade out before the new fade in."""
+    from PIL import Image
+
+    im = Image.blend(old, blank(), 2 * e) if e < 0.5 else Image.blend(blank(), new, 2 * e - 1)
+    im.paste(Image.blend(old.crop((0, 0, *SLOT)), new.crop((0, 0, *SLOT)), e), (0, 0))
+    return im
+
+
+def titled(im, n, a):
+    """`im` under shot `n`'s title at opacity `a`."""
+    from PIL import Image
+
+    if n == 1 or a <= 0:
+        return im
+    on = im.copy()
+    badge(on, titles[n - 1].upper())
+    return Image.blend(im, on, a) if a < 1 else on
+
+
+def frame(n, t, starts, length, title=True):
     """Shot `n` at `t` s: each new panel dissolves in over the last; the last shot's picture grows to fill the frame
-    after its last word."""
+    after its last word, its title fading."""
     from PIL import Image
 
     spans = timeline(n, starts)
@@ -1172,20 +1192,13 @@ def frame(n, t, starts, length):
     im = panel_image(n, k, u)
     if i and t - begin < TURN:
         old = panel_image(n, spans[i - 1][1], progress(n, spans, i - 1, t, length))
-        e = ease(t - begin, 0, TURN)
-        # Words crossing words are read as neither, so the old fade out before the new fade in.
-        words = Image.blend(old, blank(), 2 * e) if e < 0.5 else Image.blend(blank(), im, 2 * e - 1)
-        words.paste(Image.blend(old.crop((0, 0, *SLOT)), im.crop((0, 0, *SLOT)), e), (0, 0))
-        im = words
-    if n > 1:
-        im = im.copy()
-        badge(im, titles[n - 1].upper())
+        im = dissolve(old, im, ease(t - begin, 0, TURN))
     g = ease(t, length - CODA, length - CODA + GROW) if n == len(SHOTS) else 0
     if g:
         size = round(SLOT[0] + (W - SLOT[0]) * g), round(SLOT[1] + (H - SLOT[1]) * g)
-        im = Image.blend(im, Image.new("RGB", (W, H), night), g)
+        im = Image.blend(im, blank(), min(1, 2 * g))
         im.paste(picture(n, SHOTS[n - 1]["panels"][k]["picture"], u).resize(size, Image.Resampling.BILINEAR), (0, 0))
-    return im
+    return titled(im, n, 1 - min(1, 2 * g)) if title else im
 
 
 def check():
@@ -1212,21 +1225,21 @@ def durations(out):
     for n in range(1, len(lines) + 1):
         with wave.open(str(out / f"{n}.wav"), "rb") as src:
             rate = src.getframerate()
-            coda = CODA if n == len(lines) else 0
+            coda = CODA if n == len(SHOTS) else 0
             length[n] = math.ceil((src.getnframes() / rate + LEAD + TAIL + coda) * GRID) / GRID
     return {int(k): v for k, v in starts.items()}, length, rate
 
 
 def shown(n, t, starts, length, shots):
     """Shot `n` at `t` s, dissolving across each cut into the next shot over the silence either side of it."""
-    from PIL import Image
-
-    im = frame(n, t, starts[n], length[n])
-    if n + 1 in shots and t > length[n] - TAIL:
-        im = Image.blend(im, frame(n + 1, 0, starts[n + 1], length[n + 1]), ease(t - length[n] + TAIL, 0, TAIL + LEAD))
-    if n - 1 in shots and t < LEAD:
-        im = Image.blend(frame(n - 1, length[n - 1], starts[n - 1], length[n - 1]), im, ease(t + TAIL, 0, TAIL + LEAD))
-    return im
+    late, early = n + 1 in shots and t > length[n] - TAIL, n - 1 in shots and t < LEAD
+    if not (late or early):
+        return frame(n, t, starts[n], length[n])
+    a, b = (n, n + 1) if late else (n - 1, n)
+    e = ease(t - length[n] + TAIL if late else t + TAIL, 0, TAIL + LEAD)
+    old = frame(a, length[a] if early else t, starts[a], length[a], False)
+    im = dissolve(old, frame(b, 0 if late else t, starts[b], length[b], False), e)
+    return titled(titled(im, a, 1 - 2 * e), b, 2 * e - 1)
 
 
 def contact(out):
@@ -1273,8 +1286,6 @@ def film(out):
     w, h = size()
     for n in shots:
         path = out / f"{name}-{n}.mp4"
-        if path.exists() and not DRAFT:
-            continue
         first, end = round(begin[n] * FPS), round((begin[n] + length[n]) * FPS)
         print(n, end - first, flush=True)
         enc = subprocess.Popen(
