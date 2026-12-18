@@ -75,7 +75,9 @@ const HUMMOCKS_TO: f32 = 0.4;
 // A talus's grit washes out over the plain, thinning to a third this share of the formation's height past its toe, in
 // spills about this often per metre.
 const GRIT_REACH: f32 = 0.35;
-const GRIT_SPILLS: f32 = 0.3;
+const GRIT_SPILLS: f32 = 0.8;
+// A cliff's debris thins out over the sand this share of the formation's height before the sand's relief rises.
+const SETTLED: f32 = 0.6;
 
 // Exposed rock darkens as it weathers, so the hills and loose stones are darker than the formation's fresh colour.
 const WEATHERED: f32 = 0.85;
@@ -114,6 +116,16 @@ impl<'a> Land<'a> {
         (0.04 * t).clamp(0.2, 0.6) * heap * (0.7 + 0.3 * lee) * (-self.near.gap(p.x, p.y).max(0.0) / reach).exp()
     }
 
+    /// How far from the rock the sand's ridges and hummocks rise: clear of a cliff's talus, whose pieces thin out over
+    /// the sand past its toe, and close against other rock.
+    fn settled(&self) -> f32 {
+        if self.f.apron_top() > 0.0 {
+            SETTLED * self.top
+        } else {
+            2.0
+        }
+    }
+
     /// The land's height, and the country rock's top where that is what the land is.
     fn ground(&self, x: f32, z: f32) -> (f32, Option<f32>) {
         let p = Vec2::new(x, z);
@@ -126,7 +138,7 @@ impl<'a> Land<'a> {
         // Wind-cut ridges of sand across the wind, a few metres apart, low enough to walk over.
         let (along, across) = (p.dot(self.wind), p.perp_dot(self.wind));
         let cut = 0.35 * ridged(Vec3::new(along / 9.0, 0.0, across / 20.0), 2, s ^ 29) * (0.4 + fbm(q / 30.0, 2, s ^ 31)).clamp(0.0, 1.0);
-        let swell = swell + cut * smoothstep(0.0, 2.0, self.near.gap(x, z));
+        let swell = swell + cut * smoothstep(0.0, self.settled(), self.near.gap(x, z));
         let past = r - self.standing;
         let rolling = 0.5 + fbm(q / (7.0 * t), 5, s ^ 5);
         let crest = ridged(q / (13.0 * t), 4, s ^ 7);
@@ -136,7 +148,7 @@ impl<'a> Land<'a> {
         let thinning = self.bounds + HUMMOCKS_TO * (self.standing - self.bounds);
         let hummocks = (HUMMOCKS.0 * t).clamp(HUMMOCKS.1, HUMMOCKS.2)
             * (0.3 + fbm(q / 4.0, 3, s ^ 37)).max(0.0)
-            * smoothstep(0.0, 1.5, self.near.gap(x, z))
+            * smoothstep(0.0, 0.75 * self.settled(), self.near.gap(x, z))
             * (1.0 - smoothstep(thinning, self.standing, r));
         let plain = swell + hills + hummocks + self.banked(p);
         let country = self.f.country_top(x, z).filter(|&c| c > 0.0 && c >= plain);
@@ -166,9 +178,9 @@ impl<'a> Land<'a> {
         let mut color = crate::shape::ground_at(p).lerp(rock(p), bare);
         // Rain washes the talus's grit out over the plain in spills that thin with distance from it.
         if let Some(talus) = self.f.field.talus.get() {
-            let spill = (0.4 + 0.9 * fbm(p * GRIT_SPILLS, 3, self.seed ^ 37)).clamp(0.0, 1.0);
+            let spill = smoothstep(-0.15, 0.2, fbm(p * GRIT_SPILLS, 3, self.seed ^ 37));
             let wash = (-self.near.gap(x, z).max(0.0) / (GRIT_REACH * t)).exp() * spill;
-            color = color.lerp(talus.grit(), wash * (1.0 - bare));
+            color = color.lerp(talus.grit(), 0.7 * wash * (1.0 - bare));
         }
         // Where the land is a valley side, its debris slope is the rim's rubble down to its toe, with no soil on it, and
         // its rim is the rock in place, darker than its rubble.
