@@ -153,7 +153,7 @@ cliffs, 0.3 in a swell and 0.6 under columns); $\ell = H\,(a\,(1 + 0.6\,N(0.15q)
 a butte's, cuesta's or hoodoos' cliff, 0 in a swell or under columns) by a cone's run on average, further in fans about 7 m apart and less between them, so from about half its
 height the slope flattens to a third as steep and runs on into the plain instead of meeting it in a line; $\lambda$
 (0.6 under columns, else 0) in lobes. The grit grades into the plain's sand
-where $u - (0.8 + 2c)\,\tau\,\mathrm{fbm}(0.35p)$ runs from $1 - \tau$ to $1 + \tau/2$, $u = 1 - z/(H w)$ being how
+where $u - (0.8 + 2c)\,\tau\,\mathrm{fbm}(0.35p)$ runs from $1 - \tau$ to $1 + \tau\,(1 - a)/2$, so an apron's toe is the plain's sand,, $u = 1 - z/(H w)$ being how
 far down the slope's own height a point lies and $\tau$ 0.35, or 0.1 under columns. The slab's field is $(y - z + 0.04\,\mathrm{fbm}(2p))/k$, with $k$ the steepest the cone can get
 ($\sqrt{1 + (\sqrt2 m + \text{wander})^2}$, since the interpolated distance transform can steepen to $\sqrt2$).
 

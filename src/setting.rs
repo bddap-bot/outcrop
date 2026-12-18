@@ -13,8 +13,7 @@ const STONES: usize = 600;
 const BANDS: usize = 64;
 
 /// The land a formation stands in: a floor of sand out to `standing` metres from its axis (where the viewer stands),
-/// drifted against the rock's foot unless a cliff's talus runs out over it, stained by the talus's grit, swelling low
-/// past it, rising past where the viewer stands into hills and,
+/// drifted against the rock's foot unless a cliff's talus runs out over it, swelling low past it, rising past where the viewer stands into hills and,
 /// kilometres out, ridges; loose stones of the formation's own rock lie on it. The rock is read as the mesher sampled
 /// it.
 pub fn setting(f: &Formation, rock: &Sampled, standing: f32) -> Mesh {
@@ -72,10 +71,6 @@ const BANK_DOWNWIND: f32 = 0.8;
 const HUMMOCKS: (f32, f32, f32) = (0.03, 0.1, 0.25);
 const HUMMOCKS_TO: f32 = 0.4;
 
-// A talus's grit washes out over the plain, thinning to a third this share of the formation's height past its toe, in
-// spills about this often per metre.
-const GRIT_REACH: f32 = 0.35;
-const GRIT_SPILLS: f32 = 0.8;
 // A cliff's debris thins out over the sand this share of the formation's height before the sand's relief rises.
 const SETTLED: f32 = 0.6;
 
@@ -176,12 +171,6 @@ impl<'a> Land<'a> {
         let high = smoothstep(0.3 * t, 1.5 * t, y + t * fbm(p / (3.0 * t), 2, self.seed ^ 17)) * smoothstep(0.0, 0.3 * t, y);
         let mut bare = smoothstep(0.97, 0.82, n.y).max(0.75 * high);
         let mut color = crate::shape::ground_at(p).lerp(rock(p), bare);
-        // Rain washes the talus's grit out over the plain in spills that thin with distance from it.
-        if let Some(talus) = self.f.field.talus.get() {
-            let spill = smoothstep(-0.15, 0.2, fbm(p * GRIT_SPILLS, 3, self.seed ^ 37));
-            let wash = (-self.near.gap(x, z).max(0.0) / (GRIT_REACH * t)).exp() * spill;
-            color = color.lerp(talus.grit(), 0.7 * wash * (1.0 - bare));
-        }
         // Where the land is a valley side, its debris slope is the rim's rubble down to its toe, with no soil on it, and
         // its rim is the rock in place, darker than its rubble.
         if country.is_some() {

@@ -485,12 +485,6 @@ impl Talus {
         d
     }
 
-    /// The colour of its fine grit, which washes out over the plain past its toe.
-    #[cfg(not(target_arch = "spirv"))]
-    pub fn grit(&self) -> Vec3 {
-        self.fines
-    }
-
     /// How high the plain's dust reaches up what lies on it: as high as on rock, less where the slope's grit stays its
     /// own colour further down.
     #[cfg(not(target_arch = "spirv"))]
@@ -728,7 +722,7 @@ impl Talus {
         let q = Vec2::new(p.x, p.z);
         let below = 1.0 - self.surface(w, q, stage) / (self.height * self.footing(w, q, stage).0).max(1e-3);
         let spills = (0.8 + 2.0 * self.cones) * self.toe * fbm(p * SPILL_FREQ, 2, self.nseed ^ 0x7b1);
-        let fines = self.fines.lerp(ground_at(p), smoothstep(1.0 - self.toe, 1.0 + 0.5 * self.toe, below - spills));
+        let fines = self.fines.lerp(ground_at(p), smoothstep(1.0 - self.toe, 1.0 + 0.5 * self.toe * (1.0 - self.apron), below - spills));
         (slab < d).then(|| Fallen::Fines(fines * (0.9 + 0.1 * perlin(p * 3.0, self.nseed ^ 13))))
     }
 }
