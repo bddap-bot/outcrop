@@ -1,10 +1,10 @@
 # How much is a hole worth?
 
-Each heading marks a cut. The quoted lines are the voice track, one picture per sentence. Amber follows stone, blue follows air and mint marks the boundary.
+Each heading marks a shot; each dissolves into the next. The quoted lines are the voice track, one picture per sentence. Amber follows stone, blue follows air and mint marks the boundary.
 
 Every frame has three parts: the picture, at two thirds of the frame, top left; beside it the step's name and the math it adds; under both, the lines of this repository's code that add it, read from the source when the film is cut, with their file and line numbers. A step is a render from this repository with that term switched on (`render --stage s --terms n`, and `--layers` and `--detail` for the surface), a slice through the field (the [slice tool](../docs/math/slice)) or a diagram drawn by the cut. The construction and its numbers follow [the rock math](../docs/math.md).
 
-**States** lists each shot's pictures in order, as `SHOTS` in `cut.py` names them; every arrow is a change from one state to the next, from the same camera.
+**States** lists each shot's pictures in order, as `SHOTS` in `cut.py` names them; every arrow is a change from one state to the next, from the same camera, dissolving over the pause before its sentence.
 
 ## 01 / The hole
 
@@ -124,7 +124,7 @@ A grid swept across a block's corner; one vertex lands on the corner.
 
 States: the grid and its samples → the bounds each kind divides by → the tangent planes → the vertex on the corner.
 
-Storyboard for the motion stage: beside the vertex on the corner, a cell where two features meet and one vertex cannot sit on both; then the arch's mesh as wireframe and as normals beside the shaded rock.
+Not yet drawn: beside the vertex on the corner, a cell where two features meet and one vertex cannot sit on both; then the arch's mesh as wireframe and as normals beside the shaded rock.
 
 > The mesher samples the field on a grid; and it evaluates a block of four cubed cells exactly only where a coarse corner lies within 1.6 times the block's half-diagonal, plus eight centimetres, of the surface — elsewhere, it interpolates. That skip is only sound where the field grows no faster than distance; the margin of 1.6 covers a field up to 1.6 times too steep. Each kind divides its field by a bound on its own terms — or multiplies it by a factor found by trial. The caption gives each family's bound, whether it's proven or measured, and the steepest gradient measured near its surface. Dual contouring then takes the Hermite data — each edge crossing, and its normal — and puts the cell's vertex at the minimum of the quadratic error function: the least-squares point of those tangent planes. The solve is a truncated eigendecomposition about the mass point: directions under a tenth of the largest eigenvalue are dropped, so a flat cell keeps its vertex at the mass point, and a corner's vertex lands right on the corner.
 
@@ -140,9 +140,9 @@ States: the mesh, uncoloured → bed colour and rind → streaks → per-pixel r
 
 Return to the arch and ease through the hole.
 
-Storyboard for the motion stage: a block drawn in the opening, the field's value at its centre set against half its diagonal, the block rejected; then a block across the rock's edge, where the test fails and the block subdivides. Under it, the arch's field samples with and without the rejection, as the viewer counts them when the film is built.
+Not yet drawn: a block drawn in the opening, the field's value at its centre set against half its diagonal, the block rejected; then a block across the rock's edge, where the test fails and the block subdivides. Under it, the arch's field samples with and without the rejection, as the viewer counts them when the film is built.
 
-States: the finished arch, pushing in through the opening.
+States: the finished arch, pushing in through the opening; after the last word, the picture grows to fill the frame and the second half dissolves out of it, the music already playing under the last sentence.
 
 > So — what about that number in the middle of the hole? Wherever the field grows no faster than distance, a sample that reads three metres proves there's no surface within three metres of it. And that's what a hole is worth: the mesher never builds anything there at all.
 

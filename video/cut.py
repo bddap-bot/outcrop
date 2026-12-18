@@ -15,7 +15,12 @@ PAGE = 1280
 S = W / PAGE
 # Shot lengths stay on the 1/24 s grid the narration was first cut to, so the film's frame rate moves nothing in time.
 GRID = 24
-LEAD, TAIL, WIPE, BREATH = 0.25, 0.6, 0.45, 0.3
+LEAD, TAIL, BREATH = 0.25, 0.6, 0.3
+# The pause before a sentence that holds the last picture, and before one that brings a new picture, which dissolves in
+# over that pause.
+HOLD, TURN = 0.5, 0.9
+# The last shot runs on after its last word, its picture growing to fill the frame, for the second half to open out of.
+CODA, GROW = 5.0, 1.5
 DRAFT = bool(os.environ.get("DRAFT"))
 VOICE = "kokoro", "bm_george"
 # How the narrator says what the script writes: words it gets wrong, symbols and numbers, the way a person reads them aloud.
@@ -668,8 +673,8 @@ def velvet(weights):
 
 
 def beat(n, k):
-    """The pause before sentence k of shot n: longer when a new picture wipes in with it than when the last one holds."""
-    return 0.5 if SHOTS[n - 1]["panels"][k] is None else 0.9
+    """The pause before sentence k of shot n: longer when a new picture comes in with it than when the last one holds."""
+    return HOLD if SHOTS[n - 1]["panels"][k] is None else TURN
 
 
 def clauses(sentence):
@@ -693,8 +698,7 @@ def voice(files, out):
                 assert loud.size, f"the narrator said nothing for {clause!r}"
                 parts.append(numpy.zeros(round(rate * (pause if j == 0 else BREATH)), numpy.float32))
                 if j == 0:
-                    # A new panel's wipe ends as its sentence begins.
-                    at.append(sum(map(len, parts)) / rate - min(pause, WIPE))
+                    at.append(sum(map(len, parts)) / rate)
                 parts.append(audio[max(0, loud[0] - rate // 50) : loud[-1] + rate // 20])
         starts[n] = at
         with wave.open(str(out / f"{n}.wav"), "wb") as clip:
@@ -702,7 +706,7 @@ def voice(files, out):
             clip.writeframes(
                 (numpy.concatenate(parts).clip(-1, 1) * 32767).astype("<i2").tobytes()
             )
-    (out / "starts.json").write_text(json.dumps(starts))
+    (out / "sentences.json").write_text(json.dumps(starts))
 
 
 def tool(env, name):
@@ -983,6 +987,7 @@ COLUMN, CODE_TOP = 873, 488
 KEYWORDS = {"let", "mut", "fn", "if", "else", "for", "in", "return", "pub", "const", "match", "var", "as", "loop", "while"}
 NUMBER = re.compile(r"\d[\d_]*(\.\d+)?(e-?\d+)?")
 LEAST_CODE = 10
+CODE_GROUND = "#0a1521"
 
 
 def picture(n, pic, u):
@@ -1061,6 +1066,15 @@ def code_size(rows):
     return min(19, (PAGE - 48) / (widest * advance), (720 - CODE_TOP - 16) / (len(rows) * 1.25))
 
 
+@cache
+def blank():
+    from PIL import Image
+
+    im = Image.new("RGB", (W, H), night)
+    Page(im).rectangle((0, CODE_TOP, PAGE, 720), CODE_GROUND)
+    return im
+
+
 # Frames walk the panels in order, so a few at 3840 × 2160 are all worth keeping.
 @lru_cache(maxsize=4)
 def card(n, k):
@@ -1085,7 +1099,7 @@ def card(n, k):
         label(d, COLUMN, y, row, size, gold, True)
         y += 1.4 * size
     assert y < SLOT[1] / S, f"shot {n} panel {k}: its name and math run {y} units down, past the picture"
-    d.rectangle((0, CODE_TOP, PAGE, 720), "#0a1521")
+    d.rectangle((0, CODE_TOP, PAGE, 720), CODE_GROUND)
     rows = code_rows(p)
     size = code_size(rows)
     assert size >= LEAST_CODE, f"shot {n} panel {k}: its code would be set at {size:.1f}"
@@ -1128,28 +1142,49 @@ def panel_image(n, k, u):
 
 
 def timeline(n, starts):
-    """When each panel comes on, as (start, its index); a held sentence adds none."""
-    return [(LEAD + (starts[k] if k else 0), k) for k, p in enumerate(SHOTS[n - 1]["panels"]) if p is not None]
+    """When each panel begins to come on, as (start, its index): over the pause before its sentence. A held sentence adds
+    none."""
+    return [(LEAD + (starts[k] - TURN if k else 0), k) for k, p in enumerate(SHOTS[n - 1]["panels"]) if p is not None]
+
+
+def progress(n, spans, i, t, length):
+    """How far through its time on screen the picture of span `i` is at `t`, 0 to 1: a picture that consecutive panels
+    share runs on across them."""
+    pic = lambda j: SHOTS[n - 1]["panels"][spans[j][1]]["picture"]
+    a, b = i, i + 1
+    while a and pic(a - 1) == pic(i):
+        a -= 1
+    while b < len(spans) and pic(b) == pic(i):
+        b += 1
+    end = spans[b][0] if b < len(spans) else length
+    return min(1, max(0, (t - spans[a][0]) / max(end - spans[a][0], 1e-3)))
 
 
 def frame(n, t, starts, length):
-    from PIL import ImageDraw
+    """Shot `n` at `t` s: each new panel dissolves in over the last; the last shot's picture grows to fill the frame
+    after its last word."""
+    from PIL import Image
 
     spans = timeline(n, starts)
     i = max(j for j, s in enumerate(spans) if s[0] <= t or j == 0)
     begin, k = spans[i]
-    end = spans[i + 1][0] if i + 1 < len(spans) else length
-    im = panel_image(n, k, min(1, max(0, (t - begin) / max(end - begin, 1e-3))))
-    if i and t - begin < WIPE:
-        old = panel_image(n, spans[i - 1][1], 1)
-        x = round(W * ease(t - begin, 0, WIPE))
-        im = im.copy()
-        im.paste(old.crop((x, 0, W, H)), (x, 0))
-        if x < W:
-            ImageDraw.Draw(im).line((x, 0, x, H), mint, round(4 * S))
+    u = progress(n, spans, i, t, length)
+    im = panel_image(n, k, u)
+    if i and t - begin < TURN:
+        old = panel_image(n, spans[i - 1][1], progress(n, spans, i - 1, t, length))
+        e = ease(t - begin, 0, TURN)
+        # Words crossing words are read as neither, so the old fade out before the new fade in.
+        words = Image.blend(old, blank(), 2 * e) if e < 0.5 else Image.blend(blank(), im, 2 * e - 1)
+        words.paste(Image.blend(old.crop((0, 0, *SLOT)), im.crop((0, 0, *SLOT)), e), (0, 0))
+        im = words
     if n > 1:
         im = im.copy()
         badge(im, titles[n - 1].upper())
+    g = ease(t, length - CODA, length - CODA + GROW) if n == len(SHOTS) else 0
+    if g:
+        size = round(SLOT[0] + (W - SLOT[0]) * g), round(SLOT[1] + (H - SLOT[1]) * g)
+        im = Image.blend(im, Image.new("RGB", (W, H), night), g)
+        im.paste(picture(n, SHOTS[n - 1]["panels"][k]["picture"], u).resize(size, Image.Resampling.BILINEAR), (0, 0))
     return im
 
 
@@ -1171,14 +1206,27 @@ def check():
 
 
 def durations(out):
-    starts = json.loads((out / "starts.json").read_text())
+    starts = json.loads((out / "sentences.json").read_text())
     rate = None
     length = {}
     for n in range(1, len(lines) + 1):
         with wave.open(str(out / f"{n}.wav"), "rb") as src:
             rate = src.getframerate()
-            length[n] = math.ceil((src.getnframes() / rate + LEAD + TAIL) * GRID) / GRID
+            coda = CODA if n == len(lines) else 0
+            length[n] = math.ceil((src.getnframes() / rate + LEAD + TAIL + coda) * GRID) / GRID
     return {int(k): v for k, v in starts.items()}, length, rate
+
+
+def shown(n, t, starts, length, shots):
+    """Shot `n` at `t` s, dissolving across each cut into the next shot over the silence either side of it."""
+    from PIL import Image
+
+    im = frame(n, t, starts[n], length[n])
+    if n + 1 in shots and t > length[n] - TAIL:
+        im = Image.blend(im, frame(n + 1, 0, starts[n + 1], length[n + 1]), ease(t - length[n] + TAIL, 0, TAIL + LEAD))
+    if n - 1 in shots and t < LEAD:
+        im = Image.blend(frame(n - 1, length[n - 1], starts[n - 1], length[n - 1]), im, ease(t + TAIL, 0, TAIL + LEAD))
+    return im
 
 
 def contact(out):
@@ -1189,7 +1237,7 @@ def contact(out):
     rows = []
     for n in SHOTS_TO_RENDER or range(1, len(lines) + 1):
         for k, sentence in enumerate(sentences(lines[n - 1])):
-            at = LEAD + starts[n][k] + WIPE + 0.3
+            at = LEAD + starts[n][k] + 0.3
             # A 1600 px row is 1280 page units, 1.25 px each: the frame takes the first 772.
             row = Image.new("RGB", (1600, 550), "#1c1c1c")
             row.paste(frame(n, at, starts[n], length[n]).resize((960, 540)), (5, 5))
@@ -1206,42 +1254,49 @@ def contact(out):
 
 
 def film(out):
-    assert not SHOTS_TO_RENDER, "SHOTS drafts a few shots; the film needs them all"
+    """The film, or in a draft the drafted shots at half size, each dissolving into the next only where it follows on."""
+    from PIL import Image
+
+    shots = SHOTS_TO_RENDER or list(range(1, len(lines) + 1))
+    name = "draft" if DRAFT else "explainer-part1"
     starts, length, rate = durations(out)
-    begin = {n: sum(length[m] for m in range(1, n)) for n in range(1, len(lines) + 2)}
-    with wave.open(str(out / "mix.wav"), "wb") as mix:
+    begin = {n: sum(length[m] for m in shots[: shots.index(n)]) for n in shots}
+    with wave.open(str(out / f"{name}.wav"), "wb") as mix:
         mix.setparams((1, 2, rate, 0, "NONE", ""))
-        for n in range(1, len(lines) + 1):
+        for n in shots:
             with wave.open(str(out / f"{n}.wav"), "rb") as src:
                 lead = bytes(2 * round(LEAD * rate))
                 clip = src.readframes(src.getnframes())
-                samples = round(begin[n + 1] * rate) - mix.tell()
+                samples = round((begin[n] + length[n]) * rate) - mix.tell()
                 mix.writeframes(lead + clip + bytes(2 * samples - len(clip) - len(lead)))
     cmd = ["ffmpeg", "-loglevel", "error", "-y"]
-    for n in range(1, len(lines) + 1):
-        if (out / f"{n}.mp4").exists():
+    w, h = size()
+    for n in shots:
+        path = out / f"{name}-{n}.mp4"
+        if path.exists() and not DRAFT:
             continue
-        first, end = round(begin[n] * FPS), round(begin[n + 1] * FPS)
+        first, end = round(begin[n] * FPS), round((begin[n] + length[n]) * FPS)
         print(n, end - first, flush=True)
         enc = subprocess.Popen(
             cmd
-            + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-"]
-            + ["-pix_fmt", "yuv420p", "-c:v", "libx264", "-threads", "6", "-crf", "23", "-preset", "slow"]
-            + [str(out / f"{n}.mp4")],
+            + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-"]
+            + ["-pix_fmt", "yuv420p", "-c:v", "libx264", "-threads", "6", "-crf", "23"]
+            + ["-preset", "veryfast" if DRAFT else "slow", str(path)],
             stdin=subprocess.PIPE,
         )
         for j in range(first, end):
-            enc.stdin.write(frame(n, j / FPS - begin[n], starts[n], length[n]).tobytes())
+            im = shown(n, j / FPS - begin[n], starts, length, shots)
+            enc.stdin.write((im.resize((w, h), Image.Resampling.BILINEAR) if DRAFT else im).tobytes())
         enc.stdin.close()
         if enc.wait():
             raise RuntimeError(n)
-    listing = out / "shots.txt"
-    listing.write_text("".join(f"file {n}.mp4\n" for n in range(1, len(lines) + 1)))
+    listing = out / f"{name}.txt"
+    listing.write_text("".join(f"file {name}-{n}.mp4\n" for n in shots))
     subprocess.run(
         cmd
-        + ["-f", "concat", "-i", str(listing), "-i", str(out / "mix.wav"), "-c:v", "copy"]
+        + ["-f", "concat", "-i", str(listing), "-i", str(out / f"{name}.wav"), "-c:v", "copy"]
         + ["-af", "loudnorm=I=-17:TP=-2:LRA=9", "-ar", "48000", "-c:a", "aac", "-b:a", "112k"]
-        + ["-movflags", "+faststart", str(out / "explainer-part1.mp4")],
+        + ["-movflags", "+faststart", str(out / f"{name}.mp4")],
         check=True,
     )
 
@@ -1251,10 +1306,12 @@ if __name__ == "__main__":
     out = Path(directory)
     OUT = str(out)
     out.mkdir(exist_ok=True, parents=True)
-    if not (out / "starts.json").exists():
+    if not (out / "sentences.json").exists():
         voice(files, out)
     if os.environ.get("VOICE_ONLY"):
         sys.exit()
     assert DRAFT or not SHOTS_TO_RENDER, "SHOTS drafts a few shots; the film needs them all"
     renders(out)
-    contact(out) if DRAFT else film(out)
+    if DRAFT:
+        contact(out)
+    film(out)
