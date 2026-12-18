@@ -110,10 +110,6 @@ CELLS = code("src/kinds/tor.rs", "let shut = if split { r.range(0.03, 0.09) } el
 BOUNDS = Path("docs/bounds.tsv")
 
 
-def proportions():
-    return [float(v) for v in re.search(r"const PROPORTIONS: \[f32; \d+\] = \[(.*)\];", "\n".join(source("src/lib.rs"))).group(1).split(",")]
-
-
 def bounds():
     """Each family's bound, whether it is proven or measured, and the steepest gradient measured near its surface, from
     the generator's own table: kind, bound, mark, steepest, tab-separated."""
@@ -155,7 +151,7 @@ SHOTS = [
     ),
     dict(
         panels=[
-            panel(diagram("seeds"), "eight seeds", "form = s mod 3,  palette = s mod 5\nσ = Σ[s mod 7]", code(SHAPE, "items[(seed % items.len() as u64) as usize]"), code("src/lib.rs", "const PROPORTIONS: [f32; 7]")),
+            panel(diagram("seeds"), "eight seeds", "form, palette, σ:\none stream each\nper kind", code(SHAPE, "pub fn control(kind: crate::Kind, seed: u64, c: Control) -> Rng {", "let salt = (kind as u64) << 8 | c as u64;", "Rng(seed.wrapping_mul(0xd1b5_4a32_d192_ed03) ^ salt.wrapping_mul(0x8cb9_2ba7_2f3d_8dd7))"), code("src/lib.rs", "shape::control(kind, seed, shape::Control::Proportion).range(0.72, 1.3)")),
             panel(diagram("seeds"), "one stream per seed", "SplitMix64", code("src/lib.rs", "let mut r = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d)"), code(SHAPE, "self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);", "z ^ (z >> 31)")),
             panel(diagram("seeds"), "height scaled by σ", "f(p) = min(σ, 1) f_kind(x, y/σ, z)", code("src/lib.rs", "let unstretched = |p: Vec3|", "let rock = body.carve(w, self.unstretched(p), stage)")),
             None,
@@ -225,7 +221,7 @@ SHOTS = [
     ),
     dict(
         kind="butte",
-        seed=1,
+        seed=15,
         panels=[
             panel(step(1, 0), "the plan's rectangle, cut at the cap", "f = max(h, b − top)", code(JOINTED, "d = d.min(if stage.has(Stage::Mass, 0) { self.profile(w, h, b, p.top) }")),
             panel(
@@ -255,7 +251,7 @@ SHOTS = [
     ),
     dict(
         kind="butte",
-        seed=1,
+        seed=15,
         view=["--zoom", "0.55"],
         panels=[
             panel(
@@ -299,7 +295,7 @@ SHOTS = [
     ),
     dict(
         kind="tor",
-        seed=0,
+        seed=42,
         view=["--zoom", "0.75"],
         panels=[
             panel(
@@ -336,7 +332,7 @@ SHOTS = [
     ),
     dict(
         kind="cuesta",
-        seed=2,
+        seed=9,
         view=["--az", "210"],
         panels=[
             panel(step(1, 0), "a box, its beds tipped", "f = rbox(Rᵀ(p_w − c))\ndip 0.35–0.6 rad plain, 0.2–0.32 broad, 0.85–1.05 tall", code(JOINTED, "let block = rounded_box(r.rot.transpose() * (pw - r.center), r.half, 0.0);", "r.range(2.0, 2.8)), r.range(0.35, 0.6)),", "r.range(3.0, 3.8)), r.range(0.2, 0.32)),", "r.range(1.3, 1.8)), r.range(0.85, 1.05)),")),
@@ -357,7 +353,7 @@ SHOTS = [
     ),
     dict(
         kind="hoodoos",
-        seed=4,
+        seed=77,
         panels=[
             panel(
                 step(1, ALL),
@@ -402,7 +398,7 @@ SHOTS = [
     ),
     dict(
         kind="karst",
-        seed=6,
+        seed=89,
         panels=[
             panel(
                 FINISHED,
@@ -436,7 +432,7 @@ SHOTS = [
     ),
     dict(
         kind="dome",
-        seed=0,
+        seed=12,
         panels=[
             panel(step(1, ALL), "an ellipsoid", "k₀ = ‖q/r‖,  k₁ = ‖q/r²‖\nf = k₀(k₀ − 1)/k₁", code(SHAPE, "let (k0, k1) = ((q / radii).length()", "k0 * (k0 - 1.0) / k1")),
             panel(
@@ -482,7 +478,7 @@ SHOTS = [
         panels=[
             panel(FINISHED, "finished", "f = min(soil, solid / warp)", code("src/kinds/columns.rs", "soil.min(d / self.divisor(stage))")),
             panel(
-                cut("columns-plan", "h", 4, 4, 7.5, 4.75, stage=3, px=0.01),
+                cut("columns-plan", "h", 4, 4, -1.33, 0.06, stage=3, px=0.01),
                 "plan at 4 m: a Voronoi diagram",
                 "q′ = ((x, z) + ℓ y + bend) / ω",
                 code("src/kinds/columns.rs", "let warped = (xz(p) + self.lean * p.y + bend) / self.width;", "let cell = voronoi(warped, JITTER, self.nseed);", "const JITTER: f32 = 0.42;"),
@@ -512,7 +508,7 @@ SHOTS = [
     ),
     dict(
         kind="butte",
-        seed=1,
+        seed=15,
         camera=(4, ALL),
         panels=[
             panel(step(4, 2), "the bare rock, coloured", "f = min(rock, talus)", code("src/lib.rs", "rock.min(fallen)"), code("src/talus.rs", "smin(slab, self.pieces(w, p, stage).0, 0.04)")),
@@ -524,7 +520,7 @@ SHOTS = [
             panel(step(4, 7), "+ the biggest pieces", "one per cell, jittered ±0.35", code("src/talus.rs", "let at = Vec2::new(cell[0] as f32 + 0.5 + STRAY", "const STRAY: f32 = 0.35;")),
             panel(step(4, 9), "+ two more sizes, each half the last", "size_s = size₀ / 2^s", code("src/talus.rs", "for s in 1..self.sizes {")),
             panel(step(4, ALL), "+ the smallest, partly buried", "f = max(min(bound, min over 3 × 3 cells), floor)", code("src/talus.rs", "let bound = (size * (1.5 - STRAY - REACH)", "let mut best = (bound,", "(best.0.max(floor), best.1)")),
-            panel(other("tor", 0, 4, ALL), "a tor in its swell", "9–16% of its height, 12–18°", code("src/talus.rs", "height: (0.09, 0.16),", "slope: (12.0, 18.0),"), code("src/kinds/arch.rs", "Some(Debris { lump: Lump::Block, ..SWELL })")),
+            panel(other("tor", 42, 4, ALL), "a tor in its swell", "9–16% of its height, 12–18°", code("src/talus.rs", "height: (0.09, 0.16),", "slope: (12.0, 18.0),"), code("src/kinds/arch.rs", "Some(Debris { lump: Lump::Block, ..SWELL })")),
         ],
     ),
     dict(
@@ -588,21 +584,21 @@ SHOTS = [
                 code("src/detail.wgsl", "return max(0.0, min(v + 0.5 * w, 1.0) - max(v - 0.5 * w, -1.0)) / w;"),
             ),
             panel(
-                other("tor", 0, 4, ALL, ["--zoom", "0.45"], ["--voxel", "0.06", "--layers", "streaks,veins,dust"]),
+                other("tor", 42, 4, ALL, ["--zoom", "0.45"], ["--voxel", "0.06", "--layers", "streaks,veins,dust"]),
                 "on a granite tor: + dust on ledges",
                 "dust = D · lie · (0.8 + 0.5 fbm(1.1p)) − 0.42",
                 code("src/cover.rs", "c.dust * lie * (0.8 + 0.5 * fbm(p * 1.1, 2, s ^ 41)) - 0.42"),
                 code("src/detail.wgsl", "let dust = smoothstep(-0.12, 0.2, c.x + lace);"),
             ),
             panel(
-                other("tor", 0, 4, ALL, ["--zoom", "0.45"], ["--voxel", "0.06", "--layers", "streaks,veins,dust,lichen"]),
+                other("tor", 42, 4, ALL, ["--zoom", "0.45"], ["--voxel", "0.06", "--layers", "streaks,veins,dust,lichen"]),
                 "+ lichen",
                 "home = old · open · S(−0.45, 0.35, n_y) S(0, 0.8, y)(1 − 0.7 shelter)",
                 code("src/cover.rs", "let home = old * open * smoothstep(-0.45, 0.35, n.y)"),
                 code("src/detail.wgsl", "a = mix(a, lichen, 0.55 * above(c.y + lace));"),
             ),
             panel(
-                other("tor", 0, 4, ALL, ["--zoom", "0.45"], ["--voxel", "0.06", "--layers", "streaks,veins,dust,lichen,moss"]),
+                other("tor", 42, 4, ALL, ["--zoom", "0.45"], ["--voxel", "0.06", "--layers", "streaks,veins,dust,lichen,moss"]),
                 "+ moss",
                 "damp = (1 − open)(1.2 + 0.8 low + 0.3 ledge)",
                 code("src/cover.rs", "let damp = (1.0 - open)"),
@@ -970,8 +966,7 @@ def seeds():
         x, y = 4 + (s % 4) * 318, 150 + (s // 4) * 250
         im.paste(tile, (round(x * S), round(y * S)))
         label(d, x + 8, y + 196, f"seed {s}", 22, white)
-        label(d, x + 8, y + 224, f"form {s % 3}   colours {s % 5}   ×{proportions()[s % len(proportions())]}", 19, gold)
-    label(d, 74, 80, f"seed  mod 3  ·  mod 5  ·  mod {len(proportions())}", 30, mint)
+    label(d, 74, 80, "form  ·  palette  ·  σ:  one stream each", 30, mint)
     return im
 
 

@@ -45,7 +45,7 @@ other tests need none.
 - `src/lib.rs`: `Formation`, `Kind`, `Stage`, the `Carve` trait (a kind's field, on both sides) and the `Body` trait (the
   rest of a kind, on the CPU) every kind implements. A formation owns what every kind shares: its talus, its bounds, its proportion (how far its height is scaled), burial in the ground.
 - `src/kinds/`: one file per way of forming rock. A new kind is a new file with its `mod` line, a `Kind` variant (in `Kind::ALL` too, which the compiler does not check) and a section in the README; a bedded kind answers `Body::strata`, which is `None` unless it does.
-- `src/shape.rs`: what kinds share: the random stream, choosing by seed (`by_seed`, for forms, palettes and proportions), distance-field operators, strata.
+- `src/shape.rs`: what kinds share: the random stream, `control`, a stream of its own per kind and per choice a seed makes outright (form, palette, proportion, the columns' bow), so draws added elsewhere leave them unchanged, distance-field operators, strata.
 - `src/talus.rs`: the debris banked against a formation's foot: the footprint's distance from the rock, the slope at the angle of repose (or the low swell of bedrock kinds), and the half-buried pieces. A kind says what it sheds (`Body::debris`).
 - `src/setting.rs`: the land a formation stands in: the valley floor, the hills of its country rock past where the viewer stands, and loose stones of its rock.
 - `src/noise.rs`: hashing, gradient noise, Voronoi cells.

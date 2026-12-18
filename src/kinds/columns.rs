@@ -2,11 +2,13 @@
 use crate::cover::{Coats, WATER};
 use crate::noise::{fbm, hash, perlin, site, unit, voronoi, Cell};
 #[cfg(not(target_arch = "spirv"))]
-use crate::shape::{by_seed, Rng};
+use crate::shape::{control, Control, Rng};
 use crate::shape::{grain, sink, smin, smoothstep, xz, PERLIN_MOST, PERLIN_SLOPE};
 #[cfg(not(target_arch = "spirv"))]
 use crate::talus::{Debris, Lump};
 use crate::words::words;
+#[cfg(not(target_arch = "spirv"))]
+use crate::Kind;
 #[cfg(not(target_arch = "spirv"))]
 use crate::{Body, Bound, Surface, FRONT};
 use crate::{Carve, Stage};
@@ -218,7 +220,7 @@ impl Columns {
             nseed,
             out,
             along: out.perp(),
-            bow: by_seed(seed, &BOWS),
+            bow: control(Kind::Columns, seed, Control::Bow).pick(&BOWS),
             shown,
             half_len: shown + r.range(RUN_ON.0, RUN_ON.1),
             depth: r.range(2.0, 4.0),
@@ -232,7 +234,7 @@ impl Columns {
             spacing: Vec2::new(low, low * r.range(1.6, 2.2)),
             most_lost: r.range(1.5, 3.0),
             step_band: width * r.range(1.2, 1.8),
-            base: Vec3::from(by_seed(seed, &PALETTES)),
+            base: Vec3::from(control(Kind::Columns, seed, Control::Palette).pick(&PALETTES)),
             wet: r.f(),
             shift: 0.0,
             valley_talus: r.range(VALLEY_TALUS.0, VALLEY_TALUS.1),

@@ -24,11 +24,11 @@ States: a disc's distance → min of two discs → smooth min of two discs → a
 
 ## 03 / What a seed decides
 
-Eight arches, seeds 0 to 7, each labelled with its three residues.
+Eight arches, seeds 0 to 7, each labelled with its seed.
 
 States: the eight seeds (the code beside them changes three times).
 
-> A seed's residue modulo three picks the form; modulo five, the palette; and modulo seven, the proportion — so neighbouring seeds share none of the three. Everything else comes from one SplitMix64 stream, seeded by a mix of the same number. The proportion, sigma, scales only the height: that keeps joints and cliffs vertical, but it steepens the field by up to one over sigma. So wherever sigma is under one, we multiply by it, and the rescaling can't steepen the field — because the mesher's sampling assumes no field grows faster than distance.
+> The three controls you see first — the form, the palette and the proportion — each come from a SplitMix64 stream of their own, seeded by the seed mixed with the kind and the control, so each varies on its own. Everything else comes from one more stream, seeded by a different mix of the seed. The proportion, sigma, scales only the height: that keeps joints and cliffs vertical, but it steepens the field by up to one over sigma. So wherever sigma is under one, we multiply by it, and the rescaling can't steepen the field — because the mesher's sampling assumes no field grows faster than distance.
 
 ## 04 / Beds
 
@@ -126,7 +126,7 @@ States: the grid and its samples → the bounds each kind divides by → the tan
 
 Not yet drawn: beside the vertex on the corner, a cell where two features meet and one vertex cannot sit on both; then the arch's mesh as wireframe and as normals beside the shaded rock.
 
-> The mesher samples the field on a grid; and it evaluates a block of four cubed cells exactly only where a coarse corner lies within 1.6 times the block's half-diagonal, plus eight centimetres, of the surface — elsewhere, it interpolates. That skip is only sound where the field grows no faster than distance; the margin of 1.6 covers a field up to 1.6 times too steep. Each kind divides its field by a bound on its own terms — or multiplies it by a factor found by trial. The caption gives each family's bound, whether it's proven or measured, and the steepest gradient measured near its surface. Dual contouring then takes the Hermite data — each edge crossing, and its normal — and puts the cell's vertex at the minimum of the quadratic error function: the least-squares point of those tangent planes. The solve is a truncated eigendecomposition about the mass point: directions under a tenth of the largest eigenvalue are dropped, so a flat cell keeps its vertex at the mass point, and a corner's vertex lands right on the corner.
+> The mesher samples the field on a grid; and it evaluates a block of four cubed cells exactly only where some coarse corner's field, divided by its family's bound L, is under half the block's diagonal — elsewhere, it interpolates. That skip is sound because no family's field grows faster than L times distance: L is proven for columns, talus and ground; for the rest it is measured, the steepest the tests found plus fifteen percent. Each kind divides its field by a bound on its own terms — or multiplies it by a factor found by trial. The caption gives each family's bound, whether it's proven or measured, and the steepest gradient measured near its surface. Dual contouring then takes the Hermite data — each edge crossing, and its normal — and puts the cell's vertex at the minimum of the quadratic error function: the least-squares point of those tangent planes. The solve is a truncated eigendecomposition about the mass point: directions under a tenth of the largest eigenvalue are dropped, so a flat cell keeps its vertex at the mass point, and a corner's vertex lands right on the corner.
 
 ## 16 / The surface
 
@@ -144,6 +144,6 @@ Not yet drawn: a block drawn in the opening, the field's value at its centre set
 
 States: the finished arch, pushing in through the opening; after the last word, the picture grows to fill the frame and the second half dissolves out of it, the music already playing under the last sentence.
 
-> So — what about that number in the middle of the hole? Wherever the field grows no faster than distance, a sample that reads three metres proves there's no surface within three metres of it. And that's what a hole is worth: the mesher never builds anything there at all.
+> So — what about that number in the middle of the hole? Wherever the field grows no faster than L times distance, a sample that reads three metres proves there's no surface within three over L metres of it. And that's what a hole is worth: the mesher never builds anything there at all.
 
 The second half carries no labels: only the rocks and the music.

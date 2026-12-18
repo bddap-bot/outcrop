@@ -9,8 +9,8 @@ normals, colour and ambient occlusion, plus the parameters a shader needs to dra
 ## Kinds
 
 A seed picks one of eight kinds, or you name one with `--kind`. Each has its own way of forming, and each comes in
-three forms (a dome, for example, as a whaleback, a round bornhardt or a rounded knob), five palettes and seven proportions
-(see [Variety](#variety)).
+three forms (a dome, for example, as a whaleback, a round bornhardt or a rounded knob; hoodoos have four, and
+columns bow out, run straight or bow back instead), five palettes and a height scaled by 0.72 to 1.3 (see [Variety](#variety)).
 
 ### columns
 
@@ -42,7 +42,7 @@ by James St. John, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), cr
 
 ![columns beside a real cliff of them](docs/colonnade.jpg)
 
-Left, columns seed 1 from standing height, close to the foot of its talus. Right,
+Left, columns seed 88 from standing height, close to the foot of its talus. Right,
 [Sheepeater Cliff, Yellowstone](https://commons.wikimedia.org/wiki/File:Sheepeater_Cliff,_Yellowstone,_June_21,_2010.jpg)
 by A Softer Answer, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), cropped
 (`docs/columns-photo.jpg`).
@@ -72,7 +72,7 @@ and necking with the beds all along the row. Under some slots a window is worn t
 
 ![hoodoos beside real ones](docs/spires.jpg)
 
-Left, hoodoos seed 4 from standing height. Right,
+Left, hoodoos seed 77 from standing height. Right,
 [backlit hoodoos in Bryce Canyon, Utah](https://commons.wikimedia.org/wiki/File:Backlit_hoodoos_-_Bryce_Canyon,_Utah_(26270818442).jpg)
 by Jon Gudorf Photography, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/), cropped
 (`docs/hoodoos-photo.jpg`).
@@ -99,7 +99,7 @@ one colour.
 
 ![a butte beside a real one](docs/butte.jpg)
 
-Left, butte seed 1 from standing height. Right, the photograph credited under [Talus](#talus).
+Left, butte seed 15 from standing height. Right, the photograph credited under [Talus](#talus).
 
 A cuesta's joints do not fall at even spacing: each lies up to a fifth of a spacing off its place, differently in each
 bed. Beside them, short fractures run into a block from one of its edges and one of its partings and stop inside it,
@@ -128,7 +128,7 @@ whaleback, a round bornhardt and a narrower rounded knob.
 
 ![a dome of sheets beside a real one](docs/sheets.jpg)
 
-Left, dome seed 13 from standing height. Right,
+Left, dome seed 18 from standing height. Right,
 [Enchanted Rock, Texas](https://commons.wikimedia.org/wiki/File:Enchanted_Rock_(50753440137).jpg) by G. Lamar,
 [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), cropped (`docs/dome-photo.jpg`). The test
 `a_dome_bares_many_thin_sheets_lapped_like_slates` casts rays over seeds 0 to 4 and measures how many separate sheets
@@ -138,11 +138,10 @@ dome rises from its swell) and which way the edges face.
 ## Variety
 
 Without `--kind`, seeds take the kinds in turn: seed 17 is the second kind's seed 2 (17 is 2 × 8 + 1), the same rock
-as `--kind cuesta --seed 2`. A kind's seed chooses its form by the seed modulo 3, its palette modulo 5 and its
-proportion (how far its height is scaled) modulo 7, rather than at random, so neighbouring seeds of a kind step
-through each list in turn: among any five of them no two share a palette or a proportion, and among any three no
-two share a form. Everything else (how many blocks, spires or blades, and where) is drawn from the seed's random
-stream. These are seeds 0 to 35, eight to a row, so each column is one kind:
+as `--kind cuesta --seed 2`. A kind's form, palette and proportion (how far its height is scaled), and the columns'
+bow, are each drawn from a random stream of their own for that kind, independent of each other, of the same seed of
+another kind and of everything else. Everything else (how many blocks, spires or blades, and where) is drawn from the
+seed's main stream. These are seeds 0 to 35, eight to a row, so each column is one kind:
 
 ![seeds 0 to 35](docs/seeds.jpg)
 
@@ -203,7 +202,7 @@ stands in its bedrock with nothing fallen.
 
 ![a butte on its talus beside a real one, and a tor beside a real one in its ground](docs/talus.jpg)
 
-Left, butte seed 1 and tor seed 1 from the default camera. Right,
+Left, butte seed 15 and tor seed 75 from the default camera. Right,
 [West Mitten Butte, Monument Valley](https://commons.wikimedia.org/wiki/File:West_Mitten_Butte,_Monument_Valley,_Arizona.jpg)
 by Christian David, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), and
 [Haytor, Dartmoor](https://commons.wikimedia.org/wiki/File:Haytor,_May_2011_2.jpg) by Nilfanion,
@@ -299,7 +298,7 @@ steeply to keep its footprint, so its crest is not a knife edge the break above 
 
 ![a butte's cap rim and a cuesta's upper edge, beside a real overhang](docs/lips.jpg)
 
-From standing height: butte seed 1 under its cap rim, cuesta seed 2 at its upper edge, and a sandstone overhang
+From standing height: butte seed 15 under its cap rim, cuesta seed 9 at its upper edge, and a sandstone overhang
 (`docs/lip-photo.jpg`, credited in [`docs/CREDITS.md`](docs/CREDITS.md)).
 
 The field of butte, cuesta and tor is built not to jump, since a jump shows as a serrated wall or crack floor wherever
@@ -385,7 +384,7 @@ Vulkan and need a driver for it. `gen` only generates and reports timings. Where
 on it; `--cpu` samples it on the CPU instead.
 
 ```
-cargo run --release -- render --kind hoodoos --seed 4 --out rock.png
+cargo run --release -- render --kind hoodoos --seed 77 --out rock.png
 cargo run --release -- render --kind dome --seed 7 --eye 4.3,4,1.8 --look 0,3.6,0
 cargo run --release -- gen --kind dome --seed 7 --voxel 0.15 --obj rock.obj
 cargo run --release -- gen --kind butte --seed 3 --lods 4 --glb butte.glb

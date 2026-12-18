@@ -13,15 +13,17 @@ shot() {
   "$bin" render --voxel "${voxel:-0.06}" --w 1600 --h 1000 --ss 2 --out "$tmp/$name.png" "$@"
 }
 voxel=0.1 shot columns --kind columns --seed 6
-shot arch --kind arch --seed 6
-shot hoodoos --kind hoodoos --seed 4
+shot arch --kind arch --seed 1
+shot hoodoos --kind hoodoos --seed 77
 shot crown --kind hoodoos --seed 11
-shot karst --kind karst --seed 6
+shot karst --kind karst --seed 89
 shot butte --kind butte --seed 4
-shot cuesta --kind cuesta --seed 2
-shot tor --kind tor --seed 0
-for s in 0 1 2; do
-  shot "dome$s" --kind dome --seed "$s"
+shot cuesta --kind cuesta --seed 9
+shot tor --kind tor --seed 42
+i=0
+for s in 12 83 92; do
+  shot "dome$i" --kind dome --seed "$s"
+  i=$((i + 1))
 done
 for k in columns arch hoodoos crown karst; do
   magick "$tmp/$k.png" -quality 90 "$k.jpg"
@@ -38,14 +40,14 @@ while read -r k args; do
   "$bin" render --kind "$k" $args --voxel "$v" --w 3840 --h 2160 --ss 2 --out "$tmp/still-$k.png" </dev/null
   magick "$tmp/still-$k.png" -quality 90 "stills/$k.jpg"
 done <<'SHOTS'
-butte --seed 1 --sun-az 80 --sun-el 22 --cloud 0.6
-cuesta --seed 2 --sun-az -70 --sun-el 14 --cloud 0.85
-tor --seed 0 --az 0 --zoom 0.75 --fov 40 --sun-az 60 --sun-el 16 --cloud 0.4
+butte --seed 15 --sun-az 80 --sun-el 22 --cloud 0.6
+cuesta --seed 9 --sun-az -70 --sun-el 14 --cloud 0.85
+tor --seed 42 --az 0 --zoom 0.75 --fov 40 --sun-az 60 --sun-el 16 --cloud 0.4
 columns --seed 6 --sun-az 70 --sun-el 14 --haze 0.0012 --cloud 0.8
-arch --seed 6 --sun-az 50 --sun-el 16 --haze 0.0005 --cloud 0.6
-hoodoos --seed 4 --sun-az 75 --sun-el 22 --cloud 0.6
-karst --seed 6 --fov 45 --zoom 0.8 --sun-az 70 --sun-el 20 --cloud 0.9
-dome --seed 0 --sun-az 100 --sun-el 10 --cloud 0.5 --haze 0.0012
+arch --seed 1 --sun-az 50 --sun-el 16 --haze 0.0005 --cloud 0.6
+hoodoos --seed 77 --sun-az 75 --sun-el 22 --cloud 0.6
+karst --seed 89 --fov 45 --zoom 0.8 --sun-az 70 --sun-el 20 --cloud 0.9
+dome --seed 12 --sun-az 100 --sun-el 10 --cloud 0.5 --haze 0.0012
 SHOTS
 magick montage $(for k in butte cuesta tor columns arch hoodoos karst dome; do echo "$tmp/still-$k.png"; done) \
   -tile 2x -geometry 1200x675+4+4 -background '#1c1c1c' -quality 88 setting.jpg
@@ -54,22 +56,22 @@ magick "$tmp/hoodoos.png" hoodoos-photo.jpg +append -resize 2400x -quality 88 sp
 
 magick "$tmp/columns.png" valley-photo.jpg +append -resize 2400x -quality 88 valley.jpg
 
-voxel=0.1 shot colonnade --kind columns --seed 1 --zoom 0.45
+voxel=0.1 shot colonnade --kind columns --seed 88 --zoom 0.45
 magick "$tmp/colonnade.png" columns-photo.jpg +append -resize 2400x -quality 88 colonnade.jpg
 
-shot dome-sheets --kind dome --seed 13 --az 125 --zoom 0.45
+shot dome-sheets --kind dome --seed 18 --az 125 --zoom 0.45
 magick "$tmp/dome-sheets.png" dome-photo.jpg +append -resize 2400x -quality 88 sheets.jpg
 
-shot talus-butte --kind butte --seed 1
-shot talus-tor --kind tor --seed 1
+shot talus-butte --kind butte --seed 15
+shot talus-tor --kind tor --seed 75
 magick "$tmp/talus-butte.png" butte-photo.jpg +append -resize 2400x -quality 88 butte.jpg
 magick \( "$tmp/talus-butte.png" butte-photo.jpg +append \) \( "$tmp/talus-tor.png" tor-ground-photo.jpg +append \) -append -resize 2400x -quality 88 talus.jpg
 
-shot lip-butte --kind butte --seed 1 --eye 7.04,3.8,1.27 --look -0.25,8.0,4.72
-shot lip-cuesta --kind cuesta --seed 2 --eye 5.5,3.2,5.5 --look 0,4.3,1.0
+shot lip-butte --kind butte --seed 15 --eye -10.0,4.0,1.5 --look -3.71,7.9,3.92
+shot lip-cuesta --kind cuesta --seed 9 --eye 5.5,3.2,5.5 --look 0,4.3,1.0
 magick "$tmp/lip-butte.png" "$tmp/lip-cuesta.png" lip-photo.jpg +append -resize 2400x -quality 88 lips.jpg
 
-close=(--kind butte --seed 3 --eye 3.77,6.4,2.64 --look 1.88,6.2,1.32 --sun-az -60 --sun-el 32)
+close=(--kind butte --seed 15 --eye 4.44,6.6,4.79 --look 2.59,6.44,3.62 --sun-az -60 --sun-el 32)
 shot detail-off "${close[@]}" --detail 0
 shot detail-on "${close[@]}" --detail 1
 magick "$tmp/detail-off.png" "$tmp/detail-on.png" +append -resize 2400x -quality 90 detail.jpg
@@ -79,12 +81,12 @@ for add in "" dust lichen moss streaks veins; do
   if [ -n "$add" ]; then
     if [ "$layers" = none ]; then layers=$add; else layers=$layers,$add; fi
   fi
-  shot "layers-${add:-bare}" --kind dome --seed 0 --w 1200 --h 800 --layers "$layers"
+  shot "layers-${add:-bare}" --kind dome --seed 12 --w 1200 --h 800 --layers "$layers"
 done
 magick \( "$tmp"/layers-{bare,dust,lichen}.png +append \) \( "$tmp"/layers-{moss,streaks,veins}.png +append \) -append -resize 2400x -quality 88 materials.jpg
 
 for s in 1 2 3 4; do
-  shot "stage$s" --kind hoodoos --seed 4 --stage "$s"
+  shot "stage$s" --kind hoodoos --seed 77 --stage "$s"
 done
 magick "$tmp"/stage[1-4].png +append -resize 2400x -quality 88 stages.jpg
 

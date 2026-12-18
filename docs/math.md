@@ -8,8 +8,8 @@ build-up here is drawn from this repository by [`math/render.sh`](math/render.sh
 amber (darker deeper in), air is blue with a contour every 25 cm, and the surface is the mint line. A short mint line in open air is where the field
 comes near zero without crossing it, or a sliver thinner than the mesher keeps. A build-up is the
 viewer stopped after each of the four stages (`render --stage 1` to `4`) at a 15 cm cell (25 cm for columns), uncoloured
-until the last; the last stands further back because the talus widens the formation. The pictures use butte seed 1, cuesta 0, tor 0,
-hoodoos 4, arch 6, karst 6, dome 0 and columns 6.
+until the last; the last stands further back because the talus widens the formation. The pictures use butte seed 15, cuesta 0, tor 42,
+hoodoos 77, arch 1, karst 89, dome 12 and columns 6.
 
 **Notation.** $f < 0$ is rock. $\mathrm{smin}_k(a,b) = b + (a-b)h - k\,h(1-h)$ with $h = \mathrm{clamp}(\tfrac12 +
 \tfrac{b-a}{2k}, 0, 1)$ is the polynomial smooth minimum, and $\mathrm{smax}_k(a,b) = -\mathrm{smin}_k(-a,-b)$.
@@ -22,9 +22,9 @@ seeded by the seed, or a hash of integer coordinates, so the same seed gives the
 
 ## What a seed decides
 
-A kind's seed $s$ picks its form by $s \bmod 3$ ($s \bmod 4$ for hoodoos, which have four), its palette by $s \bmod 5$
-and its proportion by $s \bmod 7$ from $[1.0, 1.3, 0.8, 1.22, 0.72, 1.12, 0.86]$, so neighbouring seeds never share
-them. Everything else comes from the stream. The proportion $\sigma$ stretches only the height:
+A kind's form, its palette and its proportion $\sigma \sim U(0.72, 1.3)$ (and the columns' bow) are each drawn from a
+SplitMix64 stream of their own, seeded by $s$ mixed with a constant per kind and control, so each varies on its own
+and the same $s$ of two kinds chooses apart. Everything else comes from the seed's main stream. The proportion $\sigma$ stretches only the height:
 
 ```math
 f(p) = \min(\sigma, 1)\; f_{\text{kind}}\!\left(x, \tfrac{y}{\sigma}, z\right)

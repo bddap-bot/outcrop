@@ -2,13 +2,15 @@
 use crate::cover::{Coats, VARNISH};
 use crate::noise::{perlin, ridged};
 #[cfg(not(target_arch = "spirv"))]
-use crate::shape::{by_seed, Rng};
+use crate::shape::{control, Control, Rng};
 use crate::shape::{grain, rect, smax, smin, smoothstep, xz, Strata};
 #[cfg(not(target_arch = "spirv"))]
 use crate::talus::{Debris, TALUS};
 #[cfg(not(target_arch = "spirv"))]
 use crate::words::Heap;
 use crate::words::{words, List, Maybe};
+#[cfg(not(target_arch = "spirv"))]
+use crate::Kind;
 #[cfg(not(target_arch = "spirv"))]
 use crate::{Body, Bound, Surface};
 use crate::{Carve, Stage};
@@ -328,7 +330,7 @@ impl Hoodoos {
         let az = 125f32.to_radians() + r.range(-0.6, 0.6);
         let dir = Vec2::new(az.cos(), az.sin());
         let height = r.range(8.0, 11.0);
-        let (fins, neck) = match by_seed(seed, &FORMS) {
+        let (fins, neck) = match control(Kind::Hoodoos, seed, Control::Form).pick(&FORMS) {
             Form::Row => {
                 let (count, half_width) = (8 + r.below(6) as usize, r.range(0.7, 1.0));
                 (vec![Fin::new(r, heap, &WALL, Vec2::ZERO, dir, count, half_width, height)], r.range(0.38, 0.5))
@@ -350,7 +352,7 @@ impl Hoodoos {
                 (vec![Fin::new(r, heap, &WALL, Vec2::ZERO, dir, 1, half_width, height * tall)], r.range(0.5, 0.6))
             }
         };
-        let palette = by_seed(seed, &PALETTES);
+        let palette = control(Kind::Hoodoos, seed, Control::Palette).pick(&PALETTES);
         let tilt = r.range(0.0, 0.04);
         let strata = Strata::new(r, nseed, tilt, (0.4, 1.1), palette, heap);
         Hoodoos { nseed, fins: heap.list(&fins), strata, neck, cap_color: Vec3::from(palette[1]).lerp(Vec3::splat(0.82), 0.4) }
@@ -536,7 +538,7 @@ mod tests {
     #[test]
     fn some_crowns_have_a_window() {
         let mut open = 0;
-        for seed in (0..48).filter(|&s| matches!(by_seed(s, &FORMS), Form::Crown)) {
+        for seed in (0..48).filter(|&s| matches!(control(Kind::Hoodoos, s, Control::Form).pick(&FORMS), Form::Crown)) {
             let (mut r, nseed) = crate::stream(seed);
             let mut heap = Heap::default();
             let h = Hoodoos::new(seed, nseed, &mut r, &mut heap);
@@ -550,7 +552,7 @@ mod tests {
                 }
             }
         }
-        assert!(open >= 3, "only {open} windows among twelve crowns");
+        assert!(open >= 3, "only {open} windows among the crowns of seeds 0 to 47");
     }
 
     /// Every fin of more than one spire, but a crown's, has a slot cut down to three tenths of its height or lower; every
@@ -569,7 +571,7 @@ mod tests {
                     let q = fin.world(s.along);
                     assert!((0..=20).all(|j| rock(q, 0.5 + (s.height - 2.0) * j as f32 / 20.0) < 0.0), "seed {seed}: a spire is cut away");
                 }
-                if fin.spires.len() == 1 || matches!(by_seed(seed, &FORMS), Form::Crown) {
+                if fin.spires.len() == 1 || matches!(control(Kind::Hoodoos, seed, Control::Form).pick(&FORMS), Form::Crown) {
                     continue;
                 }
                 let deep: Vec<Slot> = fin.slots.iter(w).filter(|s| s.floor <= 0.3 * fin.height).collect();

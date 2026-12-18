@@ -2,13 +2,15 @@
 use crate::cover::{Coats, WATER};
 use crate::noise::{hash, perlin, ridged, unit};
 #[cfg(not(target_arch = "spirv"))]
-use crate::shape::{by_seed, Rng};
+use crate::shape::{control, Control, Rng};
 use crate::shape::{grain, sink, smoothstep, xz};
 #[cfg(not(target_arch = "spirv"))]
 use crate::talus::Debris;
 #[cfg(not(target_arch = "spirv"))]
 use crate::words::Heap;
 use crate::words::{words, List};
+#[cfg(not(target_arch = "spirv"))]
+use crate::Kind;
 #[cfg(not(target_arch = "spirv"))]
 use crate::{Body, Bound, Surface};
 use crate::{Carve, Stage};
@@ -69,7 +71,7 @@ impl Karst {
         let az = r.angle();
         let grain = Vec2::new(az.cos(), az.sin());
         let mut peaks = Vec::new();
-        let (stretch, rounded) = match by_seed(seed, &[Form::Forest, Form::Ridge, Form::Towers]) {
+        let (stretch, rounded) = match control(Kind::Karst, seed, Control::Form).pick(&[Form::Forest, Form::Ridge, Form::Towers]) {
             Form::Forest => {
                 let spread = r.range(3.4, 4.0);
                 for _ in 0..20 + r.below(16) {
@@ -110,7 +112,7 @@ impl Karst {
             stretch,
             rounded,
             scale: [scale.0, scale.1],
-            pale: Vec3::from(by_seed(seed, &PALETTES)) * r.range(0.9, 1.1),
+            pale: Vec3::from(control(Kind::Karst, seed, Control::Palette).pick(&PALETTES)) * r.range(0.9, 1.1),
         }
     }
 }

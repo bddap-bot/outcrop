@@ -63,14 +63,14 @@ pub const GROUND_COLOR: [f32; 3] = [shape::GROUND.x, shape::GROUND.y, shape::GRO
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
-    Butte,
-    Cuesta,
-    Tor,
-    Columns,
-    Arch,
-    Hoodoos,
-    Karst,
-    Dome,
+    Butte = 0,
+    Cuesta = 1,
+    Tor = 2,
+    Columns = 3,
+    Arch = 4,
+    Hoodoos = 5,
+    Karst = 6,
+    Dome = 7,
 }
 
 impl Kind {
@@ -374,9 +374,6 @@ fn stream(seed: u64) -> (Rng, u32) {
     (r, nseed)
 }
 
-// Seeds of a kind step through this one entry at a time, so neighbouring entries are far apart.
-#[cfg(not(target_arch = "spirv"))]
-const PROPORTIONS: [f32; 7] = [1.0, 1.3, 0.8, 1.22, 0.72, 1.12, 0.86];
 // How fresh a fallen block's faces are: it has lain long enough to weather as dark as the cliff it came from.
 #[cfg(not(target_arch = "spirv"))]
 const FALLEN: f32 = 0.05;
@@ -429,7 +426,7 @@ impl Formation {
             Kind::Karst => Box::new(kinds::karst::Karst::new(seed, nseed, &mut r, &mut heap)),
             Kind::Dome => Box::new(kinds::dome::Dome::new(seed, nseed, &mut r, &mut heap)),
         };
-        let proportion = shape::by_seed(seed, &PROPORTIONS);
+        let proportion = shape::control(kind, seed, shape::Control::Proportion).range(0.72, 1.3);
         let (reach, top) = body.extent(&heap.0);
         let unstretched = |p: Vec3| Vec3::new(p.x, p.y / proportion, p.z);
         let talus = body.debris(&heap.0).map(|debris| {
@@ -571,25 +568,5 @@ impl Formation {
         }
         s.color = shape::ground_tint(color, p, dusted);
         (s, cover)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn neighbouring_seeds_of_a_kind_never_share_a_proportion() {
-        for first in 0..PROPORTIONS.len() as u64 {
-            let seeds: Vec<f32> = (first..first + 5).map(|seed| shape::by_seed(seed, &PROPORTIONS)).collect();
-            for (i, a) in seeds.iter().enumerate() {
-                for b in &seeds[i + 1..] {
-                    assert!(a.max(*b) / a.min(*b) > 1.05, "seeds from {first}: proportions {a} and {b}");
-                }
-            }
-            for pair in seeds.windows(2) {
-                assert!(pair[0].max(pair[1]) / pair[0].min(pair[1]) > 1.12, "seeds from {first} side by side: {pair:?}");
-            }
-        }
     }
 }

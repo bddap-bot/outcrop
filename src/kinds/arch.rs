@@ -2,13 +2,15 @@
 use crate::cover::{Coats, VARNISH};
 use crate::noise::{perlin, worley};
 #[cfg(not(target_arch = "spirv"))]
-use crate::shape::{by_seed, Rng};
+use crate::shape::{control, Control, Rng};
 use crate::shape::{grain, rounded_box, smax, smin, smoothstep, warp, Strata};
 #[cfg(not(target_arch = "spirv"))]
 use crate::talus::{Debris, Lump, SWELL};
 #[cfg(not(target_arch = "spirv"))]
 use crate::words::Heap;
 use crate::words::{words, List};
+#[cfg(not(target_arch = "spirv"))]
+use crate::Kind;
 #[cfg(not(target_arch = "spirv"))]
 use crate::{Body, Bound, Surface};
 use crate::{Carve, Stage};
@@ -74,7 +76,7 @@ words! {
 #[cfg(not(target_arch = "spirv"))]
 impl Arch {
     pub fn new(seed: u64, nseed: u32, r: &mut Rng, heap: &mut Heap) -> Self {
-        let form = by_seed(seed, &[Form::Span, Form::Tall, Form::Bridge]);
+        let form = control(Kind::Arch, seed, Control::Form).pick(&[Form::Span, Form::Tall, Form::Bridge]);
         let half = match form {
             Form::Span => Vec3::new(r.range(4.6, 6.6), r.range(2.8, 4.2), r.range(0.9, 1.5)),
             Form::Tall => Vec3::new(r.range(3.4, 4.2), r.range(4.4, 5.4), r.range(1.0, 1.4)),
@@ -104,7 +106,7 @@ impl Arch {
             openings.push(Opening { center, radii: Vec2::new(window, window * r.range(1.0, 1.4)) });
         }
         openings.push(main);
-        let palette = by_seed(seed, &PALETTES);
+        let palette = control(Kind::Arch, seed, Control::Palette).pick(&PALETTES);
         let tilt = r.range(0.0, 0.14);
         let strata = Strata::new(r, nseed, tilt, (0.25, 0.9), palette, heap);
         Arch {

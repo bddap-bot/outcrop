@@ -2,13 +2,15 @@
 use crate::cover::{Coats, WATER};
 use crate::noise::{hash, perlin, unit, voronoi3, worley};
 #[cfg(not(target_arch = "spirv"))]
-use crate::shape::{by_seed, Rng};
+use crate::shape::{control, Control, Rng};
 use crate::shape::{ellipsoid, gradient, grain, rounded_box, smoothstep, warp};
 #[cfg(not(target_arch = "spirv"))]
 use crate::talus::{Debris, SWELL};
 #[cfg(not(target_arch = "spirv"))]
 use crate::words::Heap;
 use crate::words::{words, List};
+#[cfg(not(target_arch = "spirv"))]
+use crate::Kind;
 #[cfg(not(target_arch = "spirv"))]
 use crate::{Body, Bound, Surface};
 use crate::{Carve, Stage};
@@ -100,7 +102,7 @@ words! {
 #[cfg(not(target_arch = "spirv"))]
 impl Dome {
     pub fn new(seed: u64, nseed: u32, r: &mut Rng, heap: &mut Heap) -> Self {
-        let form = by_seed(seed, &[Form::Whaleback, Form::Bornhardt, Form::Knob]);
+        let form = control(Kind::Dome, seed, Control::Form).pick(&[Form::Whaleback, Form::Bornhardt, Form::Knob]);
         let radii = match form {
             Form::Whaleback => Vec3::new(r.range(9.5, 10.5), r.range(3.9, 4.3), r.range(5.0, 6.0)),
             Form::Bornhardt => Vec3::new(r.range(6.6, 7.6), r.range(4.2, 5.0), r.range(6.0, 7.0)),
@@ -112,7 +114,7 @@ impl Dome {
             let a = r.angle();
             joints.push(Joint { normal: Vec3::new(a.cos(), 0.0, a.sin()), offset: r.range(-0.6, 0.6) * radii.x.min(radii.z) });
         }
-        let base = Vec3::from(by_seed(seed, &PALETTES)) * r.range(0.92, 1.06);
+        let base = Vec3::from(control(Kind::Dome, seed, Control::Palette).pick(&PALETTES)) * r.range(0.92, 1.06);
         let thickness = r.range(0.1, 0.15);
         let deepest = DEEPEST * radii.min_element().powi(2) / radii.max_element() / thickness;
         let mut dome = Dome {

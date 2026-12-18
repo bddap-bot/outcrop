@@ -36,9 +36,21 @@ impl Rng {
     }
 }
 
-/// A kind's form and palette are chosen by the seed itself, so that seeds of one kind side by side never share either.
-pub fn by_seed<T: Copy>(seed: u64, items: &[T]) -> T {
-    items[(seed % items.len() as u64) as usize]
+/// What a kind's seed chooses outright, each drawn from a stream of its own for that kind: drawing more for one, or
+/// elsewhere, leaves the rest as they were, and the same seed of two kinds chooses apart.
+#[cfg(not(target_arch = "spirv"))]
+#[derive(Clone, Copy)]
+pub enum Control {
+    Form = 1,
+    Palette = 2,
+    Bow = 3,
+    Proportion = 4,
+}
+
+#[cfg(not(target_arch = "spirv"))]
+pub fn control(kind: crate::Kind, seed: u64, c: Control) -> Rng {
+    let salt = (kind as u64) << 8 | c as u64;
+    Rng(seed.wrapping_mul(0xd1b5_4a32_d192_ed03) ^ salt.wrapping_mul(0x8cb9_2ba7_2f3d_8dd7))
 }
 
 pub fn rect(p: Vec2, half: Vec2, r: f32) -> f32 {

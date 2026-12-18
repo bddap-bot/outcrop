@@ -2,13 +2,15 @@
 use crate::cover::{Coats, WATER};
 use crate::noise::perlin;
 #[cfg(not(target_arch = "spirv"))]
-use crate::shape::{by_seed, Rng};
+use crate::shape::{control, Control, Rng};
 use crate::shape::{grain, rect, rounded_box, smoothstep, warp};
 #[cfg(not(target_arch = "spirv"))]
 use crate::talus::{Debris, SWELL};
 #[cfg(not(target_arch = "spirv"))]
 use crate::words::Heap;
 use crate::words::{words, List};
+#[cfg(not(target_arch = "spirv"))]
+use crate::Kind;
 #[cfg(not(target_arch = "spirv"))]
 use crate::{Body, Bound, Surface};
 use crate::{Carve, Stage};
@@ -133,7 +135,7 @@ impl Tor {
                 at += Vec2::new(r.range(-0.2, 0.2), r.range(-0.15, 0.15)) * w;
             }
         };
-        match by_seed(seed, &[Form::Pair, Form::Broad, Form::Tall]) {
+        match control(Kind::Tor, seed, Control::Form).pick(&[Form::Pair, Form::Broad, Form::Tall]) {
             Form::Pair => {
                 let gap = r.range(0.15, 0.6);
                 let (a, b) = (r.range(1.5, 2.4), r.range(1.2, 2.0));
@@ -155,7 +157,7 @@ impl Tor {
                 }
             }
         }
-        let palette = by_seed(seed, &GRANITE).map(Vec3::from);
+        let palette = control(Kind::Tor, seed, Control::Palette).pick(&GRANITE).map(Vec3::from);
         Tor {
             nseed,
             blocks: heap.list(&blocks),

@@ -2,7 +2,7 @@
 use crate::cover::{Coats, VARNISH};
 use crate::noise::{hash, perlin, ridged, unit};
 #[cfg(not(target_arch = "spirv"))]
-use crate::shape::{by_seed, Rng, PERLIN_MOST, PERLIN_SLOPE};
+use crate::shape::{control, Control, Rng, PERLIN_MOST, PERLIN_SLOPE};
 use crate::shape::{gradient, grain, rect, rounded_box, smoothstep, warp, xz, Strata};
 #[cfg(not(target_arch = "spirv"))]
 use crate::talus::{Debris, TALUS};
@@ -184,7 +184,7 @@ const JOINT_WANDER_FREQ: f32 = 0.22;
 #[cfg(not(target_arch = "spirv"))]
 impl Jointed {
     pub fn new(kind: Kind, seed: u64, nseed: u32, r: &mut Rng, heap: &mut Heap) -> Self {
-        let form = by_seed(seed, &[Form::Plain, Form::Broad, Form::Tall]);
+        let form = control(kind, seed, Control::Form).pick(&[Form::Plain, Form::Broad, Form::Tall]);
         let (mut ridge, mut draft, tilt, thickness, recess, facet_depth, spacing);
         match kind {
             Kind::Cuesta => {
@@ -213,7 +213,7 @@ impl Jointed {
                 (facet_depth, spacing) = (0.25, (1.4, 3.0));
             }
         }
-        let mut strata = Strata::new(r, nseed, tilt, thickness, by_seed(seed, &BEDDED), heap);
+        let mut strata = Strata::new(r, nseed, tilt, thickness, control(kind, seed, Control::Palette).pick(&BEDDED), heap);
         // A cuesta's dip slope runs along its beds, through the middle of one: cut across the beds, or near a parting, it
         // would leave a plate of the bed thinner than a cell.
         if let Some(Ridge { center, half, dip_cut, .. }) = &mut ridge {
