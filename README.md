@@ -62,8 +62,8 @@ height, and there the wall stands as separate posts. Rain runs straight down eve
 vertical gullies; the beds' colours show only faintly under them. Spires differ in width, from squat to thin, and in
 height; where they stand free they bulge at the hard beds and narrow at the soft ones. A cap of harder stone shelters
 most spires; a spire that lost its cap has worn lower and to a point. Some seeds give two fins side by side, some a
-single stepped tower under its cap, and some a crown (seed 11 below): a short fin of stocky spires under caps wider than
-their necks, shoulder to shoulder and grown together below slots cut a third to three fifths of the way down, bulging
+single stepped tower under its cap, and some a crown (seed 11 below): a short fin of stocky spires, unevenly spaced and of uneven heights, under caps of
+different breadths wider than their necks, some fallen, shoulder to shoulder and grown together below slots cut a third to three fifths of the way down, bulging
 and necking with the beds all along the row. Under some slots a window is worn through the row.
 
 ![hoodoos](docs/hoodoos.jpg)
@@ -183,7 +183,9 @@ arch stand in their own bedrock, so they rise from a low swell of weathered grou
 height, at 12° to 18°, with what broke off them strewn past it. The slope falls away from the rock by how far each point of the ground lies from the rock's
 outline, the outline being where the rock stands at any height the slope reaches. Its height rises and falls by up to
 30% around the foot and gathers into cones of rubble about one of the rock's heights apart along the
-foot. From standing height the toe still mostly meets the plain on a level line. Where it meets the plain its fall flattens to a third as steep.
+foot. Below a cliff it does not stop at the plain: low on the slope its fall flattens to a third as steep and runs on
+about as far again, pieces and all, before it gives out in the sand, so the toe wanders with the cones instead of
+meeting the plain on a level line. Loose stones carry on from where it gives out.
 
 The slope is fine debris of the cliff's colours that grades into the plain's sand over the lowest third of its own
 height there (under columns, whose grit is dark basalt, over the lowest tenth), further out in spills of grit. In the
@@ -197,7 +199,7 @@ Pieces also lodge on the rock itself, on ledges and slopes gentler than 37° wit
 skirt is strewn with blocks from its cap. Each piece settles into what it landed on, sunk to its own depth, takes the
 darkened colour of a point on the rock it fell from, without the pale patches where the cliff's weathered skin
 flaked off, and has the shape that
-rock breaks into: angular blocks from bedded rock, slabs from granite, drums of column on their sides or on end. Karst
+rock breaks into: angular blocks from bedded rock, squared to its joints where it has them, slabs from granite, drums of column on their sides or on end. Karst
 stands in its bedrock with nothing fallen.
 
 ![a butte on its talus beside a real one, and a tor beside a real one in its ground](docs/talus.jpg)

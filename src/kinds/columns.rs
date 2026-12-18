@@ -732,8 +732,10 @@ impl Body for Columns {
             scatter: 1.3,
             cones: 0.6,
             lobes: 0.6,
+            apron: 0.0,
             block: None,
             side: 0.0,
+            joint: None,
         })
     }
 }

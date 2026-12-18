@@ -372,8 +372,8 @@ SHOTS = [
             panel(
                 step(3, 2),
                 "+ necks at every soft bed",
-                "w ← w (1 − ν soft(y)(1 − 0.5 cap))",
-                code("src/kinds/hoodoos.rs", "let neck = self.neck * soft * (1.0 - 0.5 * cap);", "let mut width = taper * (1.0 - neck);"),
+                "w ← w (1 − ν soft(y)(1 − 0.5 cap)) (1 + (b − 1) cap)",
+                code("src/kinds/hoodoos.rs", "let neck = self.neck * soft * (1.0 - 0.5 * cap);", "let mut width = taper * (1.0 - neck) * (1.0 + (s.brim - 1.0) * cap);"),
             ),
             panel(
                 step(3, 3),

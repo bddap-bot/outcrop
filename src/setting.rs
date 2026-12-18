@@ -58,7 +58,7 @@ pub fn setting(f: &Formation, rock: &Sampled, standing: f32) -> Mesh {
         }
     }
     let mut mesh = Mesh { vertices, indices };
-    stones(f, &land, f.field.talus.get().map_or(f.field.clear, |t| t.outer()), &mut mesh);
+    stones(f, &land, &mut mesh);
     mesh
 }
 
@@ -269,13 +269,16 @@ impl Near {
 
 /// Loose stones of the formation's rock: most lie near it, a few out across the floor and up the hills, in drifts; and
 /// where the formation is the edge of a larger body of rock, more on the debris slope below its rim.
-fn stones(f: &Formation, land: &Land, debris_end: f32, mesh: &mut Mesh) {
+fn stones(f: &Formation, land: &Land, mesh: &mut Mesh) {
     let mut r = Rng(f.seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x570e);
     let t = f.top();
     lay(f, land, &mut r, &LOOSE, mesh, |r| {
         let far = r.f() < 0.3;
-        let dist = debris_end + if far { r.f().powi(2) * land.standing * 3.0 } else { -0.7 * t * (1.0 - r.f()).ln() };
-        let at = Vec2::from_angle(r.angle()) * dist;
+        let out = if far { r.f().powi(2) * land.standing * 3.0 } else { -0.7 * t * (1.0 - r.f()).ln() };
+        let way = Vec2::from_angle(r.angle());
+        // Counted from where the talus gives out that way, which lies nearer the rock on some sides than others.
+        let dist = out + f.field.talus.get().map_or(f.field.clear, |talus| talus.runout(&f.words, way));
+        let at = way * dist;
         // The pieces that rolled furthest lie on in the runs and on the side the talus's pieces do.
         f.field.talus.get().is_none_or(|talus| r.f() * 1.5 < talus.drift(at, dist)).then_some(at)
     });

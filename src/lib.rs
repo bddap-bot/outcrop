@@ -500,6 +500,11 @@ impl Formation {
         self.body.country_top(Vec2::new(x, z)).map(|h| h * self.field.proportion)
     }
 
+    /// Below this a cliff's talus eases out far over the plain, so a picture leaves it out of the frame's reckoning.
+    pub fn apron_top(&self) -> f32 {
+        self.field.talus.get().map_or(0.0, |t| t.apron_top())
+    }
+
     /// Whether a picture of the formation frames the rock at `p`.
     pub fn shown(&self, p: Vec3) -> bool {
         self.body.shown(Vec2::new(p.x, p.z))

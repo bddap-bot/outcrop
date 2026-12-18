@@ -37,8 +37,8 @@ enum Form {
     Fins,
     /// What is left when a fin has worn down to its stoutest spire.
     Tower,
-    /// A short fin of stocky spires nearly all of a height, shoulder to shoulder, grown together at the waist below
-    /// slots cut about halfway down.
+    /// A short fin of stocky spires of uneven heights and spacing, shoulder to shoulder, grown together at the waist
+    /// below slots cut about halfway down.
     Crown,
 }
 
@@ -57,6 +57,8 @@ struct Habit {
     capped: (f32, f32),
     /// The share of spires that lost their caps.
     bare: f32,
+    /// A cap's width, least and most, as a share of the spire's under it: each cap is its own piece of the hard bed.
+    brim: (f32, f32),
     /// How far a shallow slot cuts down from its lower spire's top, least and most, as a share of that spire.
     notch: (f32, f32),
     /// Whether some slots cut down nearly to the talus, more of them toward the fin's ends.
@@ -75,6 +77,7 @@ const WALL: Habit = Habit {
     girth: (0.8, 1.0),
     capped: (0.8, 1.0),
     bare: 0.25,
+    brim: (1.0, 1.35),
     notch: (0.05, 0.45),
     deep: true,
     slit: (0.05, 0.25),
@@ -82,10 +85,11 @@ const WALL: Habit = Habit {
 };
 #[cfg(not(target_arch = "spirv"))]
 const CROWN: Habit = Habit {
-    stretch: (0.95, 1.1),
-    girth: (1.05, 1.2),
-    capped: (0.96, 1.0),
-    bare: 0.15,
+    stretch: (0.7, 1.45),
+    girth: (1.0, 1.15),
+    capped: (0.88, 1.0),
+    bare: 0.25,
+    brim: (1.0, 1.3),
     notch: (0.3, 0.58),
     deep: false,
     slit: (0.15, 0.3),
@@ -108,6 +112,8 @@ words! {
         /// Half its width along the fin and across it, at its foot, standing free.
         half: Vec2,
         capped: bool,
+        /// Its cap's width as a share of its own.
+        brim: f32,
         phase: f32,
         /// The highest the wall's top climbs on it before it stands free.
         shoulder: f32,
@@ -192,7 +198,8 @@ impl Fin {
                 let capped = count == 1 || r.f() >= habit.bare;
                 let height = profile(height, half_length, along) * if capped { r.range(habit.capped.0, habit.capped.1) } else { r.range(0.6, 0.85) };
                 let half = Vec2::new(w * 0.5 * r.range(habit.girth.0, habit.girth.1), half_width * r.range(0.6, 0.95));
-                Spire { along, span: w * 0.5, height, half, capped, phase: r.range(0.0, 40.0), shoulder: 0.0 }
+                let brim = r.range(habit.brim.0, habit.brim.1);
+                Spire { along, span: w * 0.5, height, half, capped, brim, phase: r.range(0.0, 40.0), shoulder: 0.0 }
             })
             .collect::<Vec<_>>();
         let posts = (habit.deep && count > 1).then(|| r.below(count as u32 - 1) as usize);
@@ -214,7 +221,7 @@ impl Fin {
                     ((low * (1.0 - notch)).max(0.3 * height), narrow * r.range(habit.slit.0, habit.slit.1))
                 };
                 // A window stays clear of the talus banked against the foot.
-                let window = (habit.waisted && r.f() < 0.5)
+                let window = (habit.waisted && r.f() < 0.6)
                     .then(|| {
                         let top = floor - r.range(0.4, 0.7);
                         let radius = Vec2::new(narrow * r.range(0.45, 0.6), r.range(0.7, 1.1).min((top - 0.32 * height) * 0.5));
@@ -379,7 +386,7 @@ impl Hoodoos {
         let cap = Self::cap(s, p.y);
         let taper = if s.capped { 1.0 - 0.2 * t } else { 1.0 - 0.7 * t * t };
         let neck = self.neck * soft * (1.0 - 0.5 * cap);
-        let mut width = taper * (1.0 - neck);
+        let mut width = taper * (1.0 - neck) * (1.0 + (s.brim - 1.0) * cap);
         let rel = Vec2::new(at.x - s.along, at.y);
         // Held off the axis, deep inside the rock, where the direction around it turns faster than distance.
         let around = rel / rel.length().max(0.4 * s.half.min_element() * (0.875 * width).max(0.18));
@@ -495,8 +502,9 @@ impl Body for Hoodoos {
         SLOPE
     }
 
-    fn debris(&self, _: &[u32]) -> Option<Debris> {
-        Some(Debris { height: (0.18, 0.28), ..TALUS })
+    fn debris(&self, w: &[u32]) -> Option<Debris> {
+        // A fin stands between two joints, so its rock breaks square to it.
+        Some(Debris { height: (0.18, 0.28), joint: Some(self.fins.get(w, 0).dir), ..TALUS })
     }
 }
 

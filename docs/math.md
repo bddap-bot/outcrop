@@ -149,7 +149,10 @@ z_{\text{cone}} = H\,w(q) - m\,\phi, \qquad z_{\text{toe}} = H\,w(q) - m\,(\phi 
 
 $w = 1 + 0.3\,N(0.18q) + c\,N(1.2q/h)$, with $h$ the formation's height, makes the height wander around the foot and
 gather into cones about a height apart ($c$ is 0.35 under
-cliffs, 0.3 in a swell and 0.6 under columns); $\ell$ pushes the toe out in lobes, under columns only. The grit grades into the plain's sand
+cliffs, 0.3 in a swell and 0.6 under columns); $\ell = H\,(a/m + 4.5\,\lambda\,N(0.035q))$ pushes the toe and the pieces out: $a$ (1 below
+a butte's, cuesta's or hoodoos' cliff, 0 in a swell or under columns) by a cone's run everywhere, so from about half its
+height the slope flattens to a third as steep and runs on into the plain instead of meeting it in a line; $\lambda$
+(0.6 under columns, else 0) in lobes. The grit grades into the plain's sand
 where $u - (0.8 + 2c)\,\tau\,\mathrm{fbm}(0.35p)$ runs from $1 - \tau$ to $1 + \tau/2$, $u = 1 - z/(H w)$ being how
 far down the slope's own height a point lies and $\tau$ 0.35, or 0.1 under columns. The slab's field is $(y - z + 0.04\,\mathrm{fbm}(2p))/k$, with $k$ the steepest the cone can get
 ($\sqrt{1 + (\sqrt2 m + \text{wander})^2}$, since the interpolated distance transform can steepen to $\sqrt2$).
@@ -164,7 +167,7 @@ $\hat q$ is the unit direction from the axis to the piece, $N_c$ noise of that d
 down the slope than across, so pieces lie in runs under chutes; $N_p$ adds patches; $s$ (0.35 under cliffs, 0.4 in a
 swell) gathers them toward a seeded direction $d$. Within the footprint a piece lodges on the rock instead, where the
 rock's top, found on a 0.5 m grid by marching down the mass's field, is gentler than 37° and some rock within 0.45 of
-the formation's height across stands at least 0.15 of its height higher; it takes $t = 0$ and the top's slope. A block is a rounded box (radius 0.35 of its smallest half), a granite piece a flat slab (0.85), a basalt piece a
+the formation's height across stands at least 0.15 of its height higher; it takes $t = 0$ and the top's slope. A block is a box with edges rounded by 0.12 of its smallest half, turned square to the rock's joints where it has them (a butte's or cuesta's first set, a hoodoo fin's run) give or take 14°, a granite piece a flat slab (0.85), a basalt piece a
 hexagonal prism; each is tilted to the slope's normal, then sunk by a hashed share of its height, and takes the colour
 of a random point on the rock above the foot, darkened to about 0.61–0.83 of it. The field asks only the 3×3 cells around $p$ and floors the answer at
 the least distance any further piece could be, so it does not step as $p$ crosses a cell. The talus field is
@@ -207,7 +210,7 @@ thresholds the shader draws per pixel; each is a habitat times a noise:
 \end{aligned}
 ```
 
-Veins are $\mathrm{round}(V\,U(2,6))$ warped planes, $V$ per kind (none on hoodoos, up to six on limestone and two on granite), each pinching out where a noise falls and swelling between 0.3 and 1.7 of its width along its run, its fill 35% to 75% of the way from the rock's colour to milky white by a slow noise; the vertex stores the signed
+Veins are $\mathrm{round}(V\,U(2,6))$ warped planes, $V$ per kind (none on hoodoos or arches, up to six on limestone and two on granite), each pinching out where a noise falls and swelling between 0.3 and 1.7 of its width along its run, its fill 35% to 75% of the way from the rock's colour to milky white by a slow noise; the vertex stores the signed
 distance in half-widths so the shader can draw a vein a centimetre wide with sharp walls. The thresholds and weights
 are all by eye, against photographs. [`materials.jpg`](materials.jpg) shows the layers added one at a time.
 
@@ -367,13 +370,14 @@ f = \mathrm{smax}_{0.15}\Big(\mathrm{smin}_{0.5}\big(\mathrm{smin}_{0.4}(\text{s
 **A spire** is a rounded rectangle whose half widths shrink with height and beds:
 
 ```math
-w(y) = \underbrace{(1 - 0.2t)}_{\text{capped}}\ \text{or}\ \underbrace{(1 - 0.7t^2)}_{\text{bare}}\ \cdot\ \big(1 - \nu\,\mathrm{soft}(y)(1 - 0.5\,\text{cap})\big)\ \cdot\ (1 + 0.12\,N),\qquad t = y/H_s
+w(y) = \underbrace{(1 - 0.2t)}_{\text{capped}}\ \text{or}\ \underbrace{(1 - 0.7t^2)}_{\text{bare}}\ \cdot\ \big(1 - \nu\,\mathrm{soft}(y)(1 - 0.5\,\text{cap})\big)\ \cdot\ \big(1 + (b - 1)\,\text{cap}\big)\ \cdot\ (1 + 0.12\,N),\qquad t = y/H_s
 ```
 
 $\nu = U(0.38, 0.5)$ (up to 0.6 for a crown or tower) is the neck: a soft bed pulls every spire in at the same height, so they bulge and neck together
 along the row (across slice). A rounded rectangle, not an ellipse, because its distance grows no faster than its half
 widths do. The top is $\mathrm{smax}$ with $y - H_s$ (k 0.35 under a cap, 0.8 for a bare spire, which wears to a
-point). 75% of spires keep a cap (85% in a crown); a capped spire stands at 0.8–1 of the fin, a bare one at 0.6–0.85.
+point). 75% of spires keep a cap; a capped spire stands at 0.8–1 of the fin (0.88–1 in a crown), a bare one at 0.6–0.85.
+Each cap's breadth $b$ is $U(1, 1.35)$ of its spire's width ($U(1, 1.3)$ in a crown).
 Rills are $\mathrm{ridged}(1.1x, 0.05y, 1.1z)$, stretched twenty times in height so they run straight down, cutting in
 by $0.6\,w\,\text{rills}$ except on the cap.
 
@@ -385,12 +389,12 @@ soft beds retreat 1.4 times further than a spire's, since a broad face stands in
 y)$. Most are notches: the floor is the lower spire's top less 5–45% of it. One per fin, and more toward the ends
 ($0.15 + 0.4e^4$), cuts down to 20–30% of the fin, and there the wall stands as separate posts.
 
-The **crown** form is a short fin of stocky spires (girth 1.05–1.2 of their stretch, so they overlap) with slots cut
-30–58% down; below each slot's floor a join term widens each spire toward its neighbour over about two metres, and half
+The **crown** form is a short fin of stocky spires (stretch 0.7–1.45 of the fin's width, girth 1.0–1.15 of their stretch, so
+they touch) with slots cut 30–58% down; below each slot's floor a join term widens each spire toward its neighbour over about two metres, and 60% of
 the slots get a window worn through under them. The **tower** is a single spire. **Fins** are two fins, the back one
 lower. The whole field is multiplied by 0.35, which is a blunt fix: bed relief and taper make it change faster than
 distance, and 0.35 is the factor that keeps it under. A seed changes the form, the number and stretch of spires, which
-keep caps, every slot's depth and width, the neck, and the beds.
+keep caps and how broad each is, every slot's depth and width, the neck, and the beds.
 
 ## Arch
 

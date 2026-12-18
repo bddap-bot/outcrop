@@ -931,11 +931,13 @@ impl Body for Jointed {
 
     fn debris(&self, _: &[u32]) -> Option<Debris> {
         let block = Some((self.joints[0].spacing + self.joints[1].spacing) * 0.5);
+        let n = self.joints[0].normal;
+        let joint = Some(Vec2::new(n.x, n.z).perp());
         Some(if self.ridge.some {
-            Debris { block, ..TALUS }
+            Debris { block, joint, ..TALUS }
         } else {
             // A butte's soft beds are its slope; what falls from the cliff banks over their foot.
-            Debris { height: (0.22, 0.32), scatter: 0.7, block, ..TALUS }
+            Debris { height: (0.22, 0.32), scatter: 0.7, block, joint, ..TALUS }
         })
     }
 
