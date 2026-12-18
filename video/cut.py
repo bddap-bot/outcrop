@@ -10,7 +10,11 @@ import wave
 from functools import cache
 from pathlib import Path
 
-W, H, FPS = 1280, 720, 24
+W, H, FPS = 3840, 2160, 30
+PAGE = 1280
+S = W / PAGE
+# Shot lengths stay on the 1/24 s grid the narration was first cut to, so the film's frame rate moves nothing in time.
+GRID = 24
 LEAD, TAIL, WIPE = 0.25, 0.6, 0.45
 DRAFT = bool(os.environ.get("DRAFT"))
 VOICE = "kokoro", "am_michael"
@@ -306,6 +310,13 @@ def renders(out):
 
     for s in range(8):
         run("arch", s, 0.12, 4, ALL, out / "renders" / f"seed-{s}.png")
+    # The pair docs/render.sh draws for docs/detail.jpg, from its camera, at the film's width in that picture's 16:10.
+    close = re.search(r"^close=\((.*)\)$", Path("docs/render.sh").read_text(), re.M).group(1).split()
+    for on in [0, 1]:
+        path = out / "renders" / f"detail-{on}.png"
+        if not path.exists():
+            args = [viewer, "render", "--voxel", "0.06", "--w", str(w), "--h", str(w * 5 // 8), "--ss", "2", *close]
+            subprocess.run(args + ["--detail", str(on), "--out", str(path)], check=True, stdout=subprocess.DEVNULL)
     for n in range(1, len(SHOTS) + 1):
         kind, seed, voxel = shot_of(n)
         camera, view = SHOTS[n - 1].get("camera", (2, ALL)), SHOTS[n - 1].get("view", [])
@@ -327,7 +338,7 @@ def slices(out, kind, seed, p):
     path = out / "renders" / f"{name}.png"
     if path.exists():
         return
-    env = dict(os.environ, PX=str(px), AT=at or "0,0")
+    env = dict(os.environ, PX=str(px * PAGE / size()[0]), LINE=str(size()[0] / PAGE), AT=at or "0,0")
     if terms is not None:
         env["TERMS"] = str(terms)
     if beds:
@@ -351,8 +362,43 @@ def font(size, serif):
     return ImageFont.truetype(path, size)
 
 
+def scaled(v, k):
+    return v * k if isinstance(v, (int, float)) else tuple(scaled(u, k) for u in v)
+
+
+class Page:
+    """Draws on an image in the units of a page PAGE wide, which the diagrams and captions are laid out on."""
+
+    def __init__(self, im):
+        from PIL import ImageDraw
+
+        self.d, self.k = ImageDraw.Draw(im), im.width / PAGE
+
+    def line(self, xy, fill, width=1):
+        self.d.line(scaled(xy, self.k), fill, round(width * self.k))
+
+    def ellipse(self, xy, fill=None, outline=None, width=1):
+        self.d.ellipse(scaled(xy, self.k), fill, outline, round(width * self.k))
+
+    def rectangle(self, xy, fill=None, outline=None, width=1):
+        self.d.rectangle(scaled(xy, self.k), fill, outline, round(width * self.k))
+
+    def rounded_rectangle(self, xy, radius, fill=None, outline=None, width=1):
+        self.d.rounded_rectangle(scaled(xy, self.k), radius * self.k, fill, outline, round(width * self.k))
+
+    def polygon(self, xy, fill):
+        self.d.polygon(scaled(xy, self.k), fill)
+
+    def text(self, xy, s, color, size, serif, anchor="la", stroke=0, stroke_fill=None):
+        f = font(round(size * self.k), serif)
+        self.d.text(scaled(xy, self.k), s, color, f, anchor, stroke_width=round(stroke * self.k), stroke_fill=stroke_fill)
+
+    def textlength(self, s, size, serif=False):
+        return self.d.textlength(s, font(round(size * self.k), serif)) / self.k
+
+
 def label(d, x, y, s, size=33, color=white, serif=False, anchor="lm"):
-    d.text((x, y), s, color, font(size, serif), anchor=anchor)
+    d.text((x, y), s, color, size, serif, anchor)
 
 
 def dot(d, x, y, r, c):
@@ -453,33 +499,31 @@ def image(path, w=W, h=H):
 def push(name, u, zoom=0.17):
     from PIL import Image
 
-    src = image(f"docs/stills/{name}.jpg", 1536, 864)
-    w = 1536 / (1 + zoom * ease(u))
+    src = image(f"docs/stills/{name}.jpg")
+    w = W / (1 + zoom * ease(u))
     h = w * 9 / 16
-    box = ((1536 - w) / 2, (864 - h) / 2, (1536 + w) / 2, (864 + h) / 2)
+    box = ((W - w) / 2, (H - h) / 2, (W + w) / 2, (H + h) / 2)
     return src.resize((W, H), Image.Resampling.BILINEAR, box)
 
 
 def badge(im, text, top=False):
-    from PIL import ImageDraw
-
-    d = ImageDraw.Draw(im)
+    d = Page(im)
     size = 26 if top else 30
-    width = d.textlength(text, font(size, False))
+    width = d.textlength(text, size)
     y = 40 if top else 626
     d.rectangle((54, y - 30, 98 + width, y + 30), night)
     label(d, 76, y, text, size, mint if top else white)
 
 
 def seeds():
-    from PIL import Image, ImageDraw
+    from PIL import Image
 
     im = Image.new("RGB", (W, H), night)
-    d = ImageDraw.Draw(im)
+    d = Page(im)
     for s in range(8):
-        tile = image(f"{OUT}/renders/seed-{s}.png", 316, 178)
+        tile = image(f"{OUT}/renders/seed-{s}.png", round(316 * S), round(178 * S))
         x, y = 4 + (s % 4) * 318, 150 + (s // 4) * 250
-        im.paste(tile, (x, y))
+        im.paste(tile, (round(x * S), round(y * S)))
         label(d, x + 8, y + 196, f"seed {s}", 22, white)
         label(d, x + 8, y + 224, f"form {s % 3}   colours {s % 5}   ×{PROPORTION[s % 7]}", 19, gold)
     label(d, 74, 80, "seed  mod 3  ·  mod 5  ·  mod 7", 30, mint)
@@ -490,16 +534,14 @@ OUT = "cut"
 
 
 def panel_image(n, p, u):
-    from PIL import Image, ImageDraw
+    from PIL import Image
 
     kind, seed, _ = shot_of(n)
     if isinstance(p, str):
         if p == "hole":
             im = push("arch", u)
             if u < 0.3:
-                ImageDraw.Draw(im).text(
-                    (64, 67), "How much is a hole worth?", white, font(55, True), stroke_width=3, stroke_fill=night
-                )
+                Page(im).text((64, 67), "How much is a hole worth?", white, 55, True, stroke=3, stroke_fill=night)
             return im
         if p == "push":
             im = push("arch", u, 0.6)
@@ -509,19 +551,15 @@ def panel_image(n, p, u):
             return seeds()
         if p == "detail":
             half = Image.new("RGB", (W, H), night)
-            full = Image.open("docs/detail.jpg").convert("RGB")
-            w = full.width // 2
-            y = (full.height - w * 9 // 16) // 2
-            left, right = [
-                full.crop((w * i, y, w * (i + 1), full.height - y)).resize((W, H), Image.Resampling.LANCZOS) for i in range(2)
-            ]
+            left, right = [image(f"{OUT}/renders/detail-{on}.png", W, W * 5 // 8).crop(
+                (0, (W * 5 // 8 - H) // 2, W, (W * 5 // 8 + H) // 2)) for on in [0, 1]]
             x = round(W * ease(u, 0.35, 0.6))
             half.paste(right)
             half.paste(left.crop((x, 0, W, H)), (x, 0))
             badge(half, "6 cm grid   /   same mesh, per-pixel detail")
             return half
         im = Image.new("RGB", (W, H), night)
-        d = ImageDraw.Draw(im)
+        d = Page(im)
         {
             "distance": lambda: distance(d, u),
             "union": lambda: union(d, u, False),
@@ -555,7 +593,7 @@ def timeline(n, starts):
 
 
 def frame(n, t, starts, length):
-    from PIL import Image, ImageDraw
+    from PIL import ImageDraw
 
     spans = timeline(n, starts)
     i = max(j for j, s in enumerate(spans) if s[0] <= t or j == 0)
@@ -570,7 +608,7 @@ def frame(n, t, starts, length):
         im = im.copy()
         im.paste(old.crop((x, 0, W, H)), (x, 0))
         if x < W:
-            ImageDraw.Draw(im).line((x, 0, x, H), mint, 4)
+            ImageDraw.Draw(im).line((x, 0, x, H), mint, round(4 * S))
     if n > 1:
         im = im.copy()
         badge(im, titles[n - 1].upper(), top=True)
@@ -584,13 +622,13 @@ def durations(out):
     for n in range(1, len(lines) + 1):
         with wave.open(str(out / f"{n}.wav"), "rb") as src:
             rate = src.getframerate()
-            length[n] = math.ceil((src.getnframes() / rate + LEAD + TAIL) * FPS) / FPS
+            length[n] = math.ceil((src.getnframes() / rate + LEAD + TAIL) * GRID) / GRID
     return {int(k): v for k, v in starts.items()}, length, rate
 
 
 def contact(out):
     """One frame per sentence, a little after it starts, beside the sentence: the draft's check."""
-    from PIL import Image, ImageDraw
+    from PIL import Image
 
     starts, length, _ = durations(out)
     rows = []
@@ -601,11 +639,11 @@ def contact(out):
             im = frame(n, at, starts[n], length[n]).resize((480, 270))
             row = Image.new("RGB", (1280, 280), "#1c1c1c")
             row.paste(im, (5, 5))
-            d = ImageDraw.Draw(row)
+            d = Page(row)
             words, text, y = sentence.split(), "", 20
             label(d, 500, y, f"{n:02}.{k + 1}", 20, mint)
             for word in words:
-                if d.textlength(text + " " + word, font(20, False)) > 740:
+                if d.textlength(text + " " + word, 20) > 740:
                     label(d, 560, y, text, 20)
                     text, y = word, y + 28
                 else:
@@ -621,32 +659,30 @@ def contact(out):
 
 def film(out):
     starts, length, rate = durations(out)
+    begin = {n: sum(length[m] for m in range(1, n)) for n in range(1, len(lines) + 2)}
     with wave.open(str(out / "mix.wav"), "wb") as mix:
         mix.setparams((1, 2, rate, 0, "NONE", ""))
-        total = 0
         for n in range(1, len(lines) + 1):
             with wave.open(str(out / f"{n}.wav"), "rb") as src:
-                frames = round(length[n] * FPS)
-                total += frames
                 lead = bytes(2 * round(LEAD * rate))
                 clip = src.readframes(src.getnframes())
-                samples = round(total * rate / FPS) - mix.tell()
+                samples = round(begin[n + 1] * rate) - mix.tell()
                 mix.writeframes(lead + clip + bytes(2 * samples - len(clip) - len(lead)))
     cmd = ["ffmpeg", "-loglevel", "error", "-y"]
     for n in range(1, len(lines) + 1):
         if (out / f"{n}.mp4").exists():
             continue
-        frames = round(length[n] * FPS)
-        print(n, frames, flush=True)
+        first, end = round(begin[n] * FPS), round(begin[n + 1] * FPS)
+        print(n, end - first, flush=True)
         enc = subprocess.Popen(
             cmd
             + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-"]
-            + ["-pix_fmt", "yuv420p", "-c:v", "libx264", "-threads", "6", "-crf", "21", "-preset", "slow"]
+            + ["-pix_fmt", "yuv420p", "-c:v", "libx264", "-threads", "6", "-crf", "23", "-preset", "slow"]
             + [str(out / f"{n}.mp4")],
             stdin=subprocess.PIPE,
         )
-        for j in range(frames):
-            enc.stdin.write(frame(n, j / FPS, starts[n], length[n]).tobytes())
+        for j in range(first, end):
+            enc.stdin.write(frame(n, j / FPS - begin[n], starts[n], length[n]).tobytes())
         enc.stdin.close()
         if enc.wait():
             raise RuntimeError(n)

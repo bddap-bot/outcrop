@@ -5,7 +5,8 @@
 //! slice <kind> <seed> <stage> <out.png> h <height> <half width> [centre x] [centre z]
 //!
 //! An azimuth is degrees from +x toward +z, `long` for the rock's long axis a metre up, `across` for square to it, or `dip` for the way its beds
-//! dip. `PX` sets the pixel's size in metres, and `AT=x,z` moves the vertical plane's middle off the axis.
+//! dip. `PX` sets the pixel's size in metres, `LINE` multiplies the width of its lines, and `AT=x,z` moves the vertical
+//! plane's middle off the axis.
 
 use glam::Vec3;
 use outcrop::{Formation, Kind, Stage};
@@ -26,6 +27,7 @@ fn main() {
         .expect("stage 1 to 4")
         .up_to(std::env::var("TERMS").map_or(u32::MAX, |s| s.parse().expect("TERMS a count")));
     let px: f32 = std::env::var("PX").map_or(0.02, |s| s.parse().expect("PX in metres"));
+    let line_weight: f32 = std::env::var("LINE").map_or(1.0, |s| s.parse().expect("LINE a width"));
     let (w, h, at): (usize, usize, Plane) = match a[5].as_str() {
         "v" => {
             let az = match a[6].as_str() {
@@ -60,7 +62,7 @@ fn main() {
         for x in 0..w {
             let d = field[y * w + x];
             let grad = |dx: usize, dy: usize| (field[(y + dy).min(h - 1) * w + (x + dx).min(w - 1)] - d).abs();
-            let step = grad(1, 0).max(grad(0, 1)).max(1e-4);
+            let step = grad(1, 0).max(grad(0, 1)).max(1e-4) * line_weight;
             // With BEDS set, stone is striped by its bed's softness, soft beds dark.
             let soft = if beds { f.softness(at(x as f32 * px, y as f32 * px)).unwrap_or(0.0) } else { 0.0 };
             let base = if d < 0.0 { STONE.map(|c| c * (1.0 - 0.55 * soft)) } else { AIR };

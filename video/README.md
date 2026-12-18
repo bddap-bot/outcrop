@@ -13,7 +13,7 @@ python3 video/cut.py kokoro-v1.0.onnx voices-v1.0.bin cut
 
 With VelvetVoice, the one argument before the output directory is a directory for its downloaded weights. `OUTCROP` and `SLICE` name the two programs when they are not in `target/release`. `DRAFT=1` renders at half size and writes contact sheets, one frame per sentence beside it, instead of the film.
 
-The result is `cut/explainer-part1.mp4` at 1280 × 720 and 24 frames per second.
+The result is `cut/explainer-part1.mp4` at 3840 × 2160 and 30 frames per second. The diagrams and captions are laid out on a 1280 × 720 page and drawn at the film's size, and each shot's length stays on the 1/24 s grid the narration was first cut to.
 
 Build dependencies and credits
 
@@ -22,7 +22,7 @@ Build dependencies and credits
 - For the VelvetVoice narrator: [VelvetVoice](https://github.com/ysharma3501/VelvetVoice) at commit `905dd332` (code under Apache 2.0), preset voice `anna`, run with PyTorch on the CPU. Its small bundle `tts_backbone/velvet_small.pt` (SHA-256 `3c78da91e0905255b636d37ebad48955c543c8d163fd673e9404294e344c209c`) comes from [YatharthS/VelvetVoice](https://huggingface.co/YatharthS/VelvetVoice) at revision `6f00ac82` under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It packs Kyutai's [Pocket TTS](https://huggingface.co/kyutai/pocket-tts) weights (CC BY 4.0) and the [LavaSR](https://huggingface.co/YatharthS/LavaSR) enhancer (Apache 2.0), and decodes through [MioCodec](https://github.com/Aratako/MioCodec) (MIT). It needs the same `cuesta` respelling. Narration made with it carries this attribution.
 - Original diagrams, script, synthesized narration, music and rock renders under the [project licence](../LICENSE). No photographs.
 
-The diagrams use the smooth minimum from `src/shape.rs` and a simplified section through a block's corner. Every rock is rendered by the cut itself; only the push into the arch comes from `docs/stills/` and the detail comparison from `docs/detail.jpg`, which `docs/render.sh` regenerates after a change to the generator.
+The diagrams use the smooth minimum from `src/shape.rs` and a simplified section through a block's corner. Every rock is rendered by the cut itself, the detail comparison from the camera `docs/render.sh` uses for `docs/detail.jpg`; only the push into the arch comes from `docs/stills/`, which `docs/render.sh` regenerates after a change to the generator.
 
 ## Second half
 
@@ -38,13 +38,13 @@ The script makes the music with `music.py` and keeps each move's clip in the out
 
 ## The whole film
 
-`video/join.py` joins the two halves into one film at 3840 × 2160 and 30 frames per second, the size and rate of the second half: the first half is scaled up from 1280 × 720 with a Lanczos filter, each of its frames held for one or two frames of the film, its mono narration put on both channels, and its picture faded to black over the silence after its last word. Nothing in either half is rendered or cut again.
+`video/join.py` joins the two halves into one film at 3840 × 2160 and 30 frames per second, the size and rate both halves are made at: the first half's mono narration is put on both channels and its picture faded to black over the silence after its last word. Nothing in either half is rendered or cut again.
 
 ```sh
 python3 video/join.py outcrop-explainer.mp4
 ```
 
-The film runs 10 minutes 8 seconds and comes to 259 MB. The first half alone, scaled to 4K, needs about 75 MB, so the film does not fit under the 100 MB the repository's host accepts; it is attached to the [explainer release](https://github.com/bddap-bot/outcrop/releases/tag/explainer) instead, and the two halves in `docs/` stay its source.
+The film runs 10 minutes 8 seconds and comes to 293 MB. The first half alone comes to 95 MB at 4K, so the film does not fit under the 100 MB the repository's host accepts; it is attached to the [explainer release](https://github.com/bddap-bot/outcrop/releases/tag/explainer) instead, and the two halves in `docs/` stay its source.
 
 ## Music
 
