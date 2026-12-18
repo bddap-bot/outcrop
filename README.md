@@ -317,10 +317,16 @@ cells around it, and where no piece in them is nearer than the least distance a 
 the field takes that distance instead, so the field does not step as the point moves into the next cell. The test below
 checks this only for the pieces around butte, cuesta and tor.
 
-The test `jointed_fields_have_no_steps` draws, for seeds 0 and 1 at the structure and finished (weathering) stages, at
-least 40,000 points per kind and stage within 15 cm of the exposed surface (above the ground, talus included), and
-finds none whose field differs by more than 2 cm from a point 2 mm away, or by more than 6 cm from one 12 mm (a fifth
-of a cell) away. Being a sample, it bounds how often a step can occur rather than proving there is none.
+Every kind's field states the most it changes per metre, proven from its construction or measured, and the mesher
+skips space by that bound: a block of cells whose corner values are all too large, at that bound, for the field to reach
+zero inside it is filled in from its corners without asking the field. The bounds and the steepest a dense sampling
+found are in [`docs/bounds.tsv`](docs/bounds.tsv). The test `every_field_keeps_its_bound` draws 30,000 points where
+the field's value is under 3 for each kind, seed 0 to 2 and stage, and finds none where the field changes faster than
+its bound, by central differences over 2 mm or to points 2 mm and 12 mm away, so a step between samples shows too. The
+test `skipping_blocks_by_the_bound_loses_no_surface` meshes the same rocks at 15 cm cells (30 cm for columns) with
+blocks skipped and with the field asked at every node, and finds the two meshes the same to the bit. Being a sample, a
+measured bound bounds how often a steeper place can occur rather than proving there is none; a skipped block whose
+corners differ in sign is still contoured, from its corners.
 
 Butte seed 4 from two places, cuesta seed 2, tor seed 0, columns seed 6 and dome seed 0 at `--voxel 0.06`: left at
 commit `637d536`, right at the commit that added this picture. The fields of the jointed kinds, columns and dome changed

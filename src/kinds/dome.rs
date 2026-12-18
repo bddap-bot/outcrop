@@ -10,7 +10,7 @@ use crate::talus::{Debris, SWELL};
 use crate::words::Heap;
 use crate::words::{words, List};
 #[cfg(not(target_arch = "spirv"))]
-use crate::{Body, Surface};
+use crate::{Body, Bound, Surface};
 use crate::{Carve, Stage};
 use glam::{Mat3, Vec3};
 #[cfg(target_arch = "spirv")]
@@ -31,6 +31,10 @@ const STRAY: f32 = 2.0;
 // How fast the field grows across a broken edge, per metre along the surface. Under 1: deep under a curved flank a metre
 // along the surface is less than a metre through the rock.
 const EDGE: f32 = 0.6;
+// How far a broken edge's field reaches either way, in metres. Past it the edge, extrapolated from the stripping, would
+// change faster than distance. Wider than every value the rock's shape uses: a slab's top over the sheets (`THICKEST`
+// times the thickest slab sheet, 0.53 m, over the bevel's lean) and the joints, pits and grain added on top (0.4 m).
+const HOLD: f32 = 0.8;
 // The steepest the stripping is taken to change, in sheets per metre, so a sheet's edge lies at least
 // `EDGE / STEEPEST` metres off per sheet of stripping beyond it.
 const STEEPEST: f32 = 4.0;
@@ -187,18 +191,16 @@ impl Dome {
         let g = gradient(|q| self.mass(q), p, 0.05);
         let s = p - g.normalize_or_zero() * m;
         let e = self.stripping(s);
-        // Below this window a sheet's edge lies at least 1.4 sheets of stripping off (`stray` reaches 4% past `STRAY`),
-        // further than its bevel reaches, so leaving it out changes the field only away from the surface; above it
-        // sheets are whole.
-        let first = ((e - STRAY - 1.0).floor().max(0.0) as usize).min(SHEETS);
-        let last = ((e + STRAY).ceil().max(0.0) as usize).min(SHEETS);
-        let mut d = m + self.thickness * last as f32;
-        let mut bared = last;
-        for k in first..last {
+        let mut d = m + self.thickness * SHEETS as f32;
+        let mut bared = SHEETS;
+        // Across a stencil wider than the creases in `stray`: a slope measured inside one turns fast, and `past`, divided
+        // by it, would change faster than distance.
+        let rise = gradient(|q| self.stripping(q), s, 0.4);
+        for k in 0..SHEETS {
             let face = m + self.thickness * k as f32;
-            let beyond = |q: Vec3| self.stripping(q) + self.stray(q, k) - k as f32 - 0.5;
-            let slope = gradient(beyond, s, 0.05).length() / 0.2;
-            let past = EDGE * beyond(s) / slope.clamp(0.5, STEEPEST);
+            let beyond = e + self.stray(s, k) - k as f32 - 0.5;
+            let slope = (rise + gradient(|q| self.stray(q, k), s, 0.4)).length() / 1.6;
+            let past = (EDGE * beyond / slope.clamp(0.5, STEEPEST)).clamp(-HOLD, HOLD);
             let shell = face.max((past + BEVEL * face.max(-self.thickness)) / (1.0 + BEVEL * BEVEL).sqrt());
             if shell < d {
                 bared = k;
@@ -275,6 +277,11 @@ impl Carve for Dome {
 
 #[cfg(not(target_arch = "spirv"))]
 impl Body for Dome {
+    fn steepest(&self) -> Bound {
+        // Measured: a sheet's broken edge, scaled by `SLOPE`, leans across its face.
+        Bound::Measured(2.2)
+    }
+
     fn surface(&self, w: &[u32], p: Vec3) -> Surface {
         let (_, lag) = self.field(w, p, Stage::Weathering);
         let c = self.base * (0.88 + 0.2 * perlin(p * 0.5, self.nseed ^ 17));

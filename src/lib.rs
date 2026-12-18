@@ -223,6 +223,8 @@ trait Body: Carve + Put + Send + Sync {
     fn extent(&self, w: &[u32]) -> (f32, f32);
     /// What it sheds at its foot; nothing for rock that stands in its own bedrock with no cliff to fall from.
     fn debris(&self, w: &[u32]) -> Option<Debris>;
+    /// The most the field changes per metre, at every stage.
+    fn steepest(&self) -> Bound;
     /// The least the field grows per metre away from the rock. Under 1 for kinds that scale a steep field down: there
     /// it is the growth above level rock, while steep walls still grow at about 1.
     fn scale(&self, _: Stage) -> f32 {
@@ -245,6 +247,38 @@ trait Body: Carve + Put + Send + Sync {
     /// Works out once, for every point between `lo` and `hi` (as the body sees them, unstretched), what the field would
     /// otherwise work out sample by sample, into `heap`.
     fn prepare(&mut self, _: &mut words::Heap, _: Vec3, _: Vec3, _: Batch) {}
+}
+
+/// The most a field changes per metre: proven from its construction, or measured, the most a dense sampling of it found
+/// with room to spare. What skips space by a field's value reads it from here.
+#[cfg(not(target_arch = "spirv"))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Bound {
+    Proven(f32),
+    Measured(f32),
+}
+
+#[cfg(not(target_arch = "spirv"))]
+impl Bound {
+    pub fn per_metre(self) -> f32 {
+        match self {
+            Bound::Proven(b) | Bound::Measured(b) => b,
+        }
+    }
+
+    pub fn proven(self) -> bool {
+        matches!(self, Bound::Proven(_))
+    }
+
+    /// The bound of the lesser or the greater of two fields.
+    fn max(self, other: Bound) -> Bound {
+        let b = self.per_metre().max(other.per_metre());
+        if self.proven() && other.proven() {
+            Bound::Proven(b)
+        } else {
+            Bound::Measured(b)
+        }
+    }
 }
 
 /// Runs a shader entry over many items at once on the GPU, if there is one: the entry, the words it reads, its input,
@@ -452,6 +486,15 @@ impl Formation {
 
     pub fn bounds(&self) -> (Vec3, Vec3) {
         self.bounds
+    }
+
+    /// The most `eval` changes per metre, at every stage: the greatest of the body's, the talus's and the ground plane's
+    /// bounds, since the field is the least or greatest of them. Stretching the body's height divides its vertical slope,
+    /// and where it squashes the height the field is scaled back by the same factor, so the stretch keeps the body's bound.
+    pub fn steepest(&self) -> Bound {
+        let ground = Bound::Proven(1.0);
+        let rock = self.body.steepest().max(ground);
+        self.field.talus.get().map_or(rock, |t| rock.max(t.steepest()))
     }
 
     /// The top of the country rock the formation is cut from, at `x`, `z`, for a kind that is the edge of something

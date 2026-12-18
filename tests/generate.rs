@@ -261,99 +261,85 @@ fn obj_round_trips_the_mesh() {
     assert_eq!(largest, Some(mesh.vertices.len()));
 }
 
-// Where a pair starts, the offset to its other point, and how far the field jumps between them.
-type Step = (Vec3, Vec3, f32);
-
-// A field that steps, or eases a step over a sliver of a cell, puts its surface wherever the grid happens to sample it,
-// so cracks, seams and walls serrate. Pairs of points within 15 cm of the exposed surface of the jointed kinds (above
-// the ground, talus included), seeds 0 and 1, 2 mm apart and a fifth of the default 6 cm cell apart, are drawn from a fixed sequence
-// until each chunk keeps its share: a step of 2 cm shows in the first, and a 12 cm one eased over a fifth of a cell in
-// the second.
+/// Each family's field, at every stage, changes by no more than its stated bound per metre wherever its value is under
+/// `NEAR`, as far out as the mesher reads it at the cells the tests mesh at: across 2 mm about each point drawn, by
+/// central differences, and to points 2 mm and 12 mm away in a random direction, which a step between samples cannot
+/// hide from. Writes the table to `docs/bounds.tsv`.
 #[test]
-fn jointed_fields_have_no_steps() {
+fn every_field_keeps_its_bound() {
     use rayon::prelude::*;
-    const BAND: f32 = 0.15;
-    const PAIRS: [(f32, f32); 2] = [(0.002, 0.02), (0.012, 0.06)];
-    const LEAST: usize = 40_000;
-    const CHUNKS: u64 = 64;
-    const SEEDS: u64 = 2;
-    const KEEP: usize = LEAST.div_ceil((SEEDS * CHUNKS) as usize);
-    const DRAWS: u64 = 60_000;
-    const COARSE: f32 = 0.2;
-    // The field grows by at most about 3 per metre, so the band lies within this field value of the surface.
-    const STEEPEST: f32 = 3.0;
+    const SEEDS: u64 = 3;
+    const POINTS: usize = 30_000;
+    const NEAR: f32 = 3.0;
+    // Cells are kept by a slope at least this steep, not by the bound under test, so a bound set too low cannot hide
+    // the cells that break it.
+    const SEARCH: f32 = 6.0;
+    const CELL: f32 = 0.5;
+    const DRAWS: u64 = 4_000_000;
+    const BATCH: u64 = 100_000;
+    // A float's rounding in a difference over 2 mm, at the size of these fields' values.
+    const ROUNDING: f32 = 0.01;
     let unit = |h: u64| {
         let h = (h ^ (h >> 33)).wrapping_mul(0xff51_afd7_ed55_8ccd);
         let h = (h ^ (h >> 33)).wrapping_mul(0xc4ce_b9fe_1a85_ec53);
         ((h ^ (h >> 33)) >> 40) as f32 / (1u64 << 24) as f32
     };
+    let mut table = String::from("# Written by the test every_field_keeps_its_bound: each family's bound on |grad f| per metre, whether it is proven\n# or measured, and the steepest the test found where |f| < 3 over seeds 0 to 2 at every stage.\nkind\tbound\tmark\tsteepest\n");
     let mut failures = Vec::new();
-    for kind in [Kind::Butte, Kind::Cuesta, Kind::Tor] {
-        for stage in [Stage::Structure, Stage::Weathering] {
-            let mut pairs = 0;
-            let mut steps: [Vec<(u64, Step)>; 2] = Default::default();
-            for seed in 0..SEEDS {
-                let f = Formation::of_kind(kind, seed);
-                let (lo, hi) = f.bounds();
-                let n = ((hi - lo) / COARSE).ceil().as_uvec3();
+    for kind in Kind::ALL {
+        let mut steepest = 0.0f32;
+        let mut bound = None;
+        for seed in 0..SEEDS {
+            let f = Formation::of_kind(kind, seed);
+            let b = f.steepest();
+            assert!(bound.is_none_or(|o| o == b), "{kind:?}: one bound for every seed");
+            bound = Some(b);
+            let most = b.per_metre();
+            let (lo, hi) = f.bounds();
+            let n = ((hi - lo) / CELL).ceil().as_uvec3();
+            for stage in Stage::ALL {
                 let cells: Vec<Vec3> = (0..n.x * n.y * n.z)
                     .into_par_iter()
-                    .filter_map(|i| {
-                        let corner = lo + Vec3::new((i % n.x) as f32, (i / n.x % n.y) as f32, (i / (n.x * n.y)) as f32) * COARSE;
-                        let near = f.eval(corner + Vec3::splat(COARSE * 0.5), stage).abs() < STEEPEST * (BAND + COARSE);
-                        (corner.y + COARSE > 0.0 && near).then_some(corner)
-                    })
+                    .map(|i| lo + Vec3::new((i % n.x) as f32, (i / n.x % n.y) as f32, (i / (n.x * n.y)) as f32) * CELL)
+                    .filter(|&c| f.eval(c + Vec3::splat(CELL * 0.5), stage).abs() < most.max(SEARCH) * CELL * 3f32.sqrt() * 0.5 + NEAR)
                     .collect();
-                let found: Vec<(usize, Vec<(usize, Step)>)> = (0..CHUNKS)
-                    .into_par_iter()
-                    .map(|chunk| {
-                        let (mut kept, mut found) = (0, Vec::new());
-                        for i in 0..DRAWS {
-                            if kept == KEEP {
-                                break;
-                            }
-                            let h = |k: u64| unit((seed << 48) ^ (chunk << 40) ^ (i << 4) ^ k);
-                            let cell = cells[((h(0) * cells.len() as f32) as usize).min(cells.len() - 1)];
-                            let p = cell + Vec3::new(h(1), h(2), h(3)) * COARSE;
-                            if p.y <= 0.0 {
-                                continue;
-                            }
-                            let v = f.eval(p, stage);
-                            if v.abs() > STEEPEST * BAND {
-                                continue;
-                            }
-                            let g = Vec3::AXES.map(|a| f.eval(p + a * 0.001, stage) - f.eval(p - a * 0.001, stage));
-                            if v.abs() > BAND * Vec3::from(g).length() / 0.002 {
-                                continue;
-                            }
-                            kept += 1;
-                            let z = h(4) * 2.0 - 1.0;
-                            let a = h(5) * std::f32::consts::TAU;
-                            let dir = Vec3::new((1.0 - z * z).sqrt() * a.cos(), z, (1.0 - z * z).sqrt() * a.sin());
-                            for (k, (apart, most)) in PAIRS.into_iter().enumerate() {
-                                let jump = (f.eval(p + dir * apart, stage) - v).abs();
-                                if jump > most {
-                                    found.push((k, (p, dir * apart, jump)));
-                                }
-                            }
-                        }
-                        (kept, found)
+                let draw = |i: u64| {
+                    let h = |k: u64| unit((seed << 56) ^ ((stage.number() as u64) << 52) ^ (i << 4) ^ k);
+                    let p = cells[((h(0) * cells.len() as f32) as usize).min(cells.len() - 1)] + Vec3::new(h(1), h(2), h(3)) * CELL;
+                    let v = f.eval(p, stage);
+                    (v.abs() < NEAR).then(|| {
+                        let g = Vec3::AXES.map(|a| f.eval(p + a * 0.001, stage) - f.eval(p - a * 0.001, stage));
+                        let z = h(4) * 2.0 - 1.0;
+                        let a = h(5) * std::f32::consts::TAU;
+                        let dir = Vec3::new((1.0 - z * z).sqrt() * a.cos(), z, (1.0 - z * z).sqrt() * a.sin());
+                        let apart = |d: f32| (f.eval(p + dir * d, stage) - v).abs() / d;
+                        (p, (Vec3::from(g).length() / 0.002).max(apart(0.002)).max(apart(0.012)))
                     })
-                    .collect();
-                for (kept, found) in found {
-                    pairs += kept;
-                    for (k, step) in found {
-                        steps[k].push((seed, step));
-                    }
+                };
+                let mut found: Vec<(Vec3, f32)> = Vec::new();
+                let mut next = 0;
+                while found.len() < POINTS && next < DRAWS {
+                    found.extend((next..next + BATCH).into_par_iter().filter_map(draw).collect::<Vec<_>>());
+                    next += BATCH;
+                }
+                found.truncate(POINTS);
+                let worst = found.iter().copied().fold((Vec3::ZERO, 0.0f32), |w, x| if x.1 > w.1 { x } else { w });
+                steepest = steepest.max(worst.1);
+                if found.len() < POINTS {
+                    failures.push(format!("{kind:?} seed {seed} {stage:?}: only {} points where |f| < {NEAR}", found.len()));
+                }
+                if worst.1 > most + ROUNDING {
+                    failures.push(format!("{kind:?} seed {seed} {stage:?}: {} per metre at {}, over its bound {most}", worst.1, worst.0));
                 }
             }
-            println!("{kind:?} {stage:?}: {} steps 2 mm apart and {} 12 mm apart over {pairs} pairs", steps[0].len(), steps[1].len());
-            if pairs < LEAST || steps.iter().any(|s| !s.is_empty()) {
-                failures.push(format!("{kind:?} {stage:?}: {pairs} pairs, steps {steps:?}"));
-            }
         }
+        let b = bound.unwrap();
+        let mark = if b.proven() { "proven" } else { "measured" };
+        println!("{}: bound {} {mark}, steepest found {steepest:.3}", kind.name(), b.per_metre());
+        table += &format!("{}\t{}\t{mark}\t{steepest:.3}\n", kind.name(), b.per_metre());
     }
     assert!(failures.is_empty(), "{failures:#?}");
+    std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/bounds.tsv"), table).unwrap();
 }
 
 fn layered(kind: Kind, layers: Layers) -> Mesh {

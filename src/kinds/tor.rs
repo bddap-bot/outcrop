@@ -10,7 +10,7 @@ use crate::talus::{Debris, SWELL};
 use crate::words::Heap;
 use crate::words::{words, List};
 #[cfg(not(target_arch = "spirv"))]
-use crate::{Body, Surface};
+use crate::{Body, Bound, Surface};
 use crate::{Carve, Stage};
 use glam::{Mat3, Vec2, Vec3};
 #[cfg(target_arch = "spirv")]
@@ -250,6 +250,11 @@ impl Carve for Tor {
 
 #[cfg(not(target_arch = "spirv"))]
 impl Body for Tor {
+    fn steepest(&self) -> Bound {
+        // Measured: the weathered swell rises across a block's face.
+        Bound::Measured(1.7)
+    }
+
     fn surface(&self, _: &[u32], p: Vec3) -> Surface {
         let color = self.color * (0.9 + 0.2 * perlin(p * 0.7, self.nseed ^ 17));
         Surface { color, lamination: 0.0, grain: 0.7, cracks: 0.1, fresh: 0.0 }

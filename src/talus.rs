@@ -299,7 +299,7 @@ words! {
         spread: f32,
         coarsest: f32,
         /// The most the slab's field grows per metre before it is scaled down to grow no faster than distance.
-        steepest: f32,
+        unscaled: f32,
         fines: Vec3,
         /// Every piece of each size, laid out once: the field asks for each many thousands of times.
         laid: [Laid; SIZES],
@@ -430,7 +430,7 @@ impl Talus {
             slope,
             spread,
             coarsest,
-            steepest,
+            unscaled: steepest,
             fines,
             laid: [empty; SIZES],
         };
@@ -460,10 +460,17 @@ impl Talus {
         DUSTED * self.toe / TOE
     }
 
+    /// The slope and each piece are divided by the sum of their terms' slopes, and the smooth union of them averages
+    /// their gradients.
+    #[cfg(not(target_arch = "spirv"))]
+    pub fn steepest(&self) -> crate::Bound {
+        crate::Bound::Proven(1.0)
+    }
+
     /// The least the field grows per metre away from it.
     #[cfg(not(target_arch = "spirv"))]
     pub fn scale(&self) -> f32 {
-        1.0 / self.steepest
+        1.0 / self.unscaled
     }
 
     // Where the steep cone meets the plain it eases out into a gentler toe, as fans of fine debris do. Under the plain
@@ -502,7 +509,7 @@ impl Talus {
         let q = Vec2::new(p.x, p.z);
         let wall = (self.footprint.at(w, q) - self.edge()) / core::f32::consts::SQRT_2;
         let lumps = if stage.has(Stage::Weathering, LUMPY) { LUMPS * fbm(p * LUMP_FREQ, 2, self.nseed ^ 0x7a3) } else { 0.0 };
-        ((p.y - self.surface(w, q, stage) + lumps) / self.steepest).max(wall)
+        ((p.y - self.surface(w, q, stage) + lumps) / self.unscaled).max(wall)
     }
 
     // How far past the foot the slope may reach: past the last pieces, where the cone, even where it gathers highest, has

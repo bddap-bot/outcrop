@@ -10,7 +10,7 @@ use crate::talus::{Debris, Lump, SWELL};
 use crate::words::Heap;
 use crate::words::{words, List};
 #[cfg(not(target_arch = "spirv"))]
-use crate::{Body, Surface};
+use crate::{Body, Bound, Surface};
 use crate::{Carve, Stage};
 use glam::{Mat3, Vec2, Vec3};
 #[cfg(target_arch = "spirv")]
@@ -168,6 +168,12 @@ impl Carve for Arch {
 
 #[cfg(not(target_arch = "spirv"))]
 impl Body for Arch {
+    fn steepest(&self) -> Bound {
+        // Measured: on the flat top and underside the beds' recesses and the cavities in the soft beds deepen along the
+        // same normal as the mass, together far less steep than their sum.
+        Bound::Measured(4.2)
+    }
+
     fn surface(&self, w: &[u32], p: Vec3) -> Surface {
         Surface { color: self.strata.banded(w, p), lamination: 0.9, grain: 0.35, cracks: 0.12, fresh: 0.0 }
     }

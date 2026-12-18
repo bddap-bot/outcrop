@@ -214,10 +214,13 @@ are all by eye, against photographs. [`materials.jpg`](materials.jpg) shows the 
 ### The mesh pass
 
 **Sampling.** The field is evaluated on a grid every 4 cells; a 4×4×4 block is sampled at full resolution only if one
-of its corners lies within $\sqrt3 \cdot 2 \cdot 1.6\,\text{cell} + 8\,\text{cm}$ of the surface, and elsewhere is
-interpolated. That skip is sound only if $|\nabla f| \le 1$, so every kind keeps its field growing no faster than
-distance: hoodoos multiply theirs by 0.35, a dome by 0.4, karst by $1/(1 + \text{steepest slope})$, columns by
-one over the worst stretch of their warp. Slower than distance is safe.
+of its corners has $|f| < L \cdot 2\sqrt3\,\text{cell}$, and elsewhere is interpolated. Every point of a block lies
+within $2\sqrt3$ cells of a corner, so where $|\nabla f| \le L$ no surface lies in a block skipped. $L$ is the kind's
+bound ([`bounds.tsv`](bounds.tsv)), the greater of its body's, its talus's and the ground's 1: proven where the
+construction bounds it, measured where summing each term's steepest slope would give a far looser bound than sampling
+finds. A skipped block whose corners differ in sign is still contoured, from its corners. Hoodoos multiply their field
+by 0.35, a dome by 0.4, karst by $1/(1 + \text{steepest slope})$, and columns divide theirs by the sum of their terms'
+slopes, which keeps $L$ at 1 for columns and at most 2.2 for these others; a lower $L$ meshes faster.
 
 **Cleaning to the grid.** A node whose two neighbours along an axis are both on the other side is flipped (a crack or a
 sheet thinner than a cell would mesh as holes or flakes). Rock tapering sharper than 55°, found by chords through the
@@ -447,7 +450,8 @@ h \leftarrow \min\big(h,\ 0.25h + 7\,\max(0, d_\text{cleft} - 0.04)\big)
 A cleft drops the surface to a quarter of its height within a few centimetres of the joint, and the floor rises at
 slope 7 away from it: walls nearly vertical. Flutes multiply $h$ by $0.72 + 0.28\,\mathrm{ridged}(3.4q)/0.75$, sharp
 crests a third of a metre apart running down every blade (right; plan view below). Level grooves come from the strata
-stage, $0.02\,(1 - S(0, 0.08, \mathrm{frac}(1.3y + 0.2N)))\,S(0.1, 0.5, y)$, one every 0.77 m: their even spacing is a
+stage, $0.02\,\max\big(1 - S(0, 0.08, u),\ S(0.96, 1, u)\big)\,S(0.1, 0.5, y)$ with $u = \mathrm{frac}(1.3y + 0.2N)$, one every 0.77 m,
+each floor rising over 3 cm out of the band above it so the field has no step where $u$ wraps: their even spacing is a
 known weakness. They fade out over a band that starts 0.07 to 0.13 m and ends 0.36 to 0.65 m above the ground, by seed, where the rock flattens into it: a groove there would
 cut the foot's edge into teeth standing on the sand.
 Karst stands in its bedrock with no talus. A seed changes the form, the peaks' places, heights and widths, the grain,
@@ -475,16 +479,18 @@ e(s) = c + (F - c)\,S\Big(0.8, 0, \frac{s_y - c_y}{r_y}\Big) + 4N(0.09s) + 2N(0.
 $c = U(0, 1.5)$ sheets gone on the crown, $F = U(3.5, 6)$ on the flanks: an outer sheet mostly ends upslope of the one
 beneath it, its broken edge facing down like a slate's. Sheet $k$ ends where $e + \text{stray}_k(s) - k - \tfrac12$
 crosses zero, $\text{stray}_k$ being its own noise of up to two sheets, so the sheets break in separate arcs rather
-than contour lines. With $\beta = e + \text{stray}_k - k - \tfrac12$ and its surface slope $|\nabla\beta|$, each sheet
-contributes
+than contour lines. With $\beta = e + \text{stray}_k - k - \tfrac12$ and its surface slope $|\nabla\beta|$, measured across
+0.4 m so it turns slowly where $\text{stray}_k$ creases, each sheet contributes
 
 ```math
-\text{shell}_k = \max\Big(m + kt,\ \frac{0.6\,\beta/\mathrm{clamp}(|\nabla\beta|, 0.5, 4) + 0.5\max(m + kt, -t)}{\sqrt{1.25}}\Big)
+\text{shell}_k = \max\Big(m + kt,\ \frac{\mathrm{clamp}\big(0.6\,\beta/\mathrm{clamp}(|\nabla\beta|, 0.5, 4), -0.8, 0.8\big) + 0.5\max(m + kt, -t)}{\sqrt{1.25}}\Big)
 ```
 
-and the rock is $\min_k \text{shell}_k$ over the few sheets whose edges are near. The first term is the sheet's face;
+and the rock is $\min_k \text{shell}_k$ over all sixteen. The first term is the sheet's face;
 the second is its broken edge, carried inward along the normal so it stands across the sheet, and leaning back by
-$\arctan 0.5 = 27°$, because a square edge leaves a crease at its foot that meshes as a row of teeth.
+$\arctan 0.5 = 27°$, because a square edge leaves a crease at its foot that meshes as a row of teeth. The edge's
+term is held within ±0.8 m: further off it is the stripping extrapolated, which changes faster than distance, and the
+rock's shape never uses it there.
 
 At the structure stage a thicker outer sheet lies on the crown, broken into slabs. Cross joints are the
 walls of the Voronoi cells of $s/1.7$ in the dome's turned frame, so slabs run about 1.7 m across; with $a$ the cell of
@@ -529,7 +535,7 @@ The lean $\vec\ell$ is 0.05–0.11, along the face and back into it (columns lea
 fallen). A column's shaft is
 
 ```math
-f_\text{col} = \max\big(0.04 + \iota + \nu - \tilde e,\ \ y - T_\text{tilted} - \text{crown}\big)
+f_\text{col} = \max\big(0.04 + \sigma - \tilde e,\ \ y - T_\text{tilted} - \text{crown}\big)
 ```
 
 The gap 0.04 m opens the cracks between columns. $\tilde e = \mathrm{smin}_r(e\,\omega,\ e_2\,\omega)$ wears the
@@ -537,8 +543,10 @@ edges round: $e_2$ is the distance to the second nearest edge, and $r = \omega\,
 hashed per column, so each edge is set back by up to $r/4$, unevenly up its length; in the pictures the edges read only
 slightly softened, with dark slots between columns. Cross joints fall at uneven heights, $(k + 0.45(2u_k - 1))\lambda -
 o$ with $\lambda$ hashed per column between the drum spacings, each tilted up to 0.14 off level so no joint lines up
-with its neighbour's. $\nu = \max(0, 0.09 - 0.6\,d_\text{joint})$ notches each joint, and $\iota$ (up to 0.12 m) sets
-each drum back from the ones above and below. The top rises or sinks from the rim as a low pyramid on the cell (the
+with its neighbour's. Each drum $m$ is set back by $\iota_m$ (up to 0.12 m) and notched at its joints by
+$\max(0, 0.09 - 0.6\,d_\text{joint})$; past its joints its set-back runs on falling 0.6 per metre, and
+$\sigma = \max_m(\cdot)$ over the drum and two either side, so a drum set back further than the next meets it in a bevel
+rather than a step. The top rises or sinks from the rim as a low pyramid on the cell (the
 crown term: at the centre it sinks up to 2.4 cm or rises up to 3.6 cm), so the rim is the only crease.
 
 The flow's top is one surface: $T = T_0 + \text{fall}\cdot u + \text{swell}(u) - 2\,\mathrm{ease}(\text{margin}, 4) +
@@ -551,13 +559,16 @@ broken: its top drops to the cross joint below. Inland the tops differ only by u
 The columns appear at the strata stage, which for this kind is where the cooling cracks open; the structure stage adds
 the cross joints and the lost drums. Below the lower of two neighbouring tops the crack between them closes, $0.14 + 0.168\,\omega$ m down (22–26 cm),
 so it shows only at the tops and where a column stands beside air: at the face (top slice) and where the flow's top
-dips through the plane behind it (plan).
+dips through the plane behind it (plan). Each crack's fill is reckoned alike from both its cells: it reaches as far
+from its edge as a crack opens, and stops 4 cm short of every other edge, measured by half how much further than the
+nearest site the next nearest lies, so the field agrees across every edge.
 
 Over the colonnade lies the entablature, 20–45% as thick, its face set back past every column that may have lost
 drums, broken into thinner Voronoi columns (0.8 the width) that bend over a shorter run, with cross fractures every 1.5–3.5 of their
 widths. A thin turf crowns it, deepening back from the edge. In the slice across the face the
 entablature stands as a shell over closed slits; whether those enclosed gaps cost meshing time is not yet measured. The field is divided by the worst stretch of the warp,
-lean and tilts so it stays under distance; that division is what makes columns the slowest kind to mesh. The valley
+lean, tilts and the edges' wandering rounding (at weathering, plus the slopes of the grain and roughness) so it stays
+under distance; that division is what makes columns the slowest kind to mesh. The valley
 side the face is cut in runs on past the picture as land rather than rock (`country_top`), and the talus is drums of
 four sizes. A seed changes the face's direction and bow, the width, lean, drum spacing, which columns lost drums, the
 entablature's thickness, and the climate (dry or wet coats).

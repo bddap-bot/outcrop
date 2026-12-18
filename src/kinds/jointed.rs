@@ -10,7 +10,7 @@ use crate::talus::{Debris, TALUS};
 use crate::words::Heap;
 use crate::words::{words, List, Maybe, Words};
 #[cfg(not(target_arch = "spirv"))]
-use crate::{Batch, Body, Kind, Surface};
+use crate::{Batch, Body, Bound, Kind, Surface};
 use crate::{Carve, Stage};
 use glam::{Mat2, Mat3, Vec2, Vec3};
 #[cfg(not(target_arch = "spirv"))]
@@ -885,6 +885,12 @@ impl Carve for Jointed {
 
 #[cfg(not(target_arch = "spirv"))]
 impl Body for Jointed {
+    fn steepest(&self) -> Bound {
+        // Measured: a soft bed's recess deepens along the beds' normal where the mass already slopes that way, and the
+        // cracks and weathering add their own slopes to it, together far less steep than their sum.
+        Bound::Measured(5.25)
+    }
+
     fn surface(&self, w: &[u32], p: Vec3) -> Surface {
         let layer = self.strata.layer_at(w, self.strata.coord(p)).0;
         let soft = self.strata.softness(w, layer);

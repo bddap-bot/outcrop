@@ -1,14 +1,14 @@
 #[cfg(not(target_arch = "spirv"))]
 use crate::cover::{Coats, WATER};
-use crate::noise::{fbm, hash, perlin, unit, voronoi, Cell};
+use crate::noise::{fbm, hash, perlin, site, unit, voronoi, Cell};
 #[cfg(not(target_arch = "spirv"))]
 use crate::shape::{by_seed, Rng};
-use crate::shape::{grain, sink, smin, smoothstep, xz, PERLIN_SLOPE};
+use crate::shape::{grain, sink, smin, smoothstep, xz, PERLIN_MOST, PERLIN_SLOPE};
 #[cfg(not(target_arch = "spirv"))]
 use crate::talus::{Debris, Lump};
 use crate::words::words;
 #[cfg(not(target_arch = "spirv"))]
-use crate::{Body, Surface, FRONT};
+use crate::{Body, Bound, Surface, FRONT};
 use crate::{Carve, Stage};
 use glam::{Vec2, Vec3};
 #[cfg(target_arch = "spirv")]
@@ -57,6 +57,7 @@ const CRACK_FLOOR: f32 = 0.14;
 const DRUM_INSET: f32 = 0.12;
 // The smooth minimum's reach at a column's edges, as shares of its width; an edge is set back a quarter of it.
 const WORN: (f32, f32) = (0.08, 0.45);
+const WORN_FREQ: f32 = 1.7;
 // How deep a cross joint's notch is at the joint, and how fast it closes away from it.
 const NOTCH: f32 = 0.09;
 const NOTCH_SLOPE: f32 = 0.6;
@@ -141,8 +142,11 @@ const SOIL_PROUD: f32 = 0.1;
 const SOIL_EDGE_ROOT: f32 = 0.3;
 #[cfg(not(target_arch = "spirv"))]
 const SOIL_COLOR: Vec3 = Vec3::new(0.30, 0.26, 0.19);
+const GRAIN: f32 = 0.01;
 const ROUGH: f32 = 0.02;
 const ROUGH_FREQ: f32 = 1.6;
+// Two octaves of noise slope up to half again one's.
+const ROUGH_SLOPE: f32 = ROUGH * ROUGH_FREQ * PERLIN_SLOPE * 1.5;
 
 struct Plan {
     behind: f32,
@@ -190,12 +194,11 @@ words! {
 
 struct Column {
     cell: Cell,
+    warped: Vec2,
     top: Option<f32>,
     /// The top where this point stands under it, on the column's tilted joints.
     tilted: Option<f32>,
-    neighbour_top: Option<f32>,
-    /// How far this drum's side is set back from its neighbours'.
-    inset: f32,
+    set: f32,
     /// Metres from the nearest cross joint, along the column's tilted height.
     joint: f32,
 }
@@ -349,18 +352,26 @@ impl Columns {
         let cell = voronoi(warped, JITTER, self.nseed);
         let top = self.top_of(cell.id, cell.site, stage);
         let mut tilted = top;
-        let neighbour_top = self.top_of(cell.neighbour, cell.neighbour_site, stage);
-        let (mut inset, mut joint) = (0.0, f32::MAX);
+        let (mut set, mut joint) = (0.0f32, f32::MAX);
         if stage.has(Stage::Structure, 0) {
             // Heights along the column are measured on its tilted joints, so its top is tilted with them.
             let off = (warped - cell.site) * self.width;
             let y = p.y + self.tilt(cell.id).dot(off);
             let k = self.joint_below(cell.id, y);
             joint = (y - self.joint(cell.id, k)).min(self.joint(cell.id, k + 1) - y);
-            inset = DRUM_INSET * unit(hash(cell.id[0], cell.id[1], k, self.nseed ^ 0x5e9));
+            // A cross joint is a shallow notch round the column, its lips chipped back. Each drum's notched set-back
+            // runs on past its joints at the notch's slope, so a drum set back further than the one beside it meets it
+            // in a bevel, not a step. Two drums span over 1.1 of the least spacing, so the two either side cover every bevel
+            // that reaches this one.
+            for m in k - 2..k + 3 {
+                let inside = (y - self.joint(cell.id, m)).min(self.joint(cell.id, m + 1) - y);
+                let notch = NOTCH - NOTCH_SLOPE * inside.abs();
+                let inset = DRUM_INSET * unit(hash(cell.id[0], cell.id[1], m, self.nseed ^ 0x5e9));
+                set = set.max(inset + if inside < 0.0 { notch } else { notch.max(0.0) });
+            }
             tilted = top.map(|t| t + p.y - y);
         }
-        Column { cell, top, tilted, neighbour_top, inset, joint }
+        Column { cell, warped, top, tilted, set, joint }
     }
 
     /// The colonnade and the entablature over it, in the colonnade's units: divided by `warp`, a distance.
@@ -390,7 +401,9 @@ impl Columns {
         let (cell, joint) = self.hackle(p);
         let notch = (0.6 * NOTCH - NOTCH_SLOPE * joint).max(0.0);
         let stretch = 1.0 + HACKLE_BEND * HACKLE_FREQ * PERLIN_SLOPE * core::f32::consts::SQRT_2;
-        mass.max((0.75 * GAP + notch - cell.edge * self.width * HACKLE) / (stretch + NOTCH_SLOPE))
+        // The neighbouring thin column, notched at heights of its own, stands at least past the shared edge.
+        let e = cell.edge * self.width * HACKLE;
+        mass.max((0.75 * GAP + (notch - e).min(e)) / (stretch + NOTCH_SLOPE))
     }
 
     /// A lower bound on the distance from `p` forward to the entablature's face, negative behind it. The face wanders
@@ -423,28 +436,65 @@ impl Columns {
     // distances to the two nearest edges keeps the field a distance bound at the cells' 120° corners.
     fn worn(&self, p: Vec3, c: &Column) -> f32 {
         let h = hash(c.cell.id[0], c.cell.id[1], 37, self.nseed);
-        let r = self.width * (WORN.0 + (WORN.1 - WORN.0) * unit(h)) * (0.75 + 0.5 * perlin(p * 1.7, self.nseed ^ 79)).max(0.2);
+        let r = self.width * (WORN.0 + (WORN.1 - WORN.0) * unit(h)) * (0.75 + 0.5 * perlin(p * WORN_FREQ, self.nseed ^ 79)).max(0.2);
         smin(c.cell.edge * self.width, c.cell.edge2 * self.width, r)
     }
 
+    // Only this cell's column is built; across its edge the field agrees with the neighbour's because there both
+    // columns stand back past `others`, which is the same from either side, and each crack's fill is too.
     fn colonnade(&self, p: Vec3, stage: Stage, at: &Plan) -> f32 {
         let c = self.column(p, stage);
         let e = c.cell.edge * self.width;
-        let (Some(top), Some(tilted)) = (c.top, c.tilted) else { return (e + GAP).max(self.clearance(p, at)) };
-        // The top rises or sinks from its rim in flat facets that meet in ridges or valleys, a pyramid on the cell, so
-        // the rim is the only crease around it. A cell's centre is about half a cell from its nearest edge.
-        let crown = CROWN * (unit(hash(c.cell.id[0], c.cell.id[1], 2, self.nseed)) - 0.4) * c.cell.edge / 0.5;
-        // A cross joint is a shallow notch round the column, its lips chipped back.
-        let notch = (NOTCH - NOTCH_SLOPE * c.joint).max(0.0);
-        let shaft = (GAP + c.inset + notch - self.worn(p, &c)).max(p.y - tilted - crown);
-        // The crack closes below the lower top on both sides alike, untilted, and below any tilted rim. Beside an empty
-        // cell it stays open to the ground.
+        // Another cell's column, whichever is tallest, stands at least past this cell's nearest edge, below the flow's
+        // highest top, and as far as any column is.
+        let mut d = (e + GAP).max(p.y - self.top_max()).max(self.clearance(p, at));
+        if let Some(tilted) = c.tilted {
+            // The top rises or sinks from its rim in flat facets that meet in ridges or valleys, a pyramid on the cell,
+            // so the rim is the only crease around it. A cell's centre is about half a cell from its nearest edge.
+            let crown = CROWN * (unit(hash(c.cell.id[0], c.cell.id[1], 2, self.nseed)) - 0.4) * c.cell.edge / 0.5;
+            d = d.min((GAP + c.set - self.worn(p, &c)).max(p.y - tilted - crown));
+        }
+        self.cracks(p, stage, &c, d)
+    }
+
+    /// `d` with the closed parts of the cracks round this cell added. The crack between two columns closes below the
+    /// lower of their tops, untilted, and below any tilted rim; beside an empty cell it stays open. Each crack's fill
+    /// reaches as far either side of its edge as a crack can be open, and stops short of every other edge by how much
+    /// further than the nearest site the next nearest lies, which reads the same from either cell.
+    fn cracks(&self, p: Vec3, stage: Stage, c: &Column, mut d: f32) -> f32 {
+        let Some(top) = c.top else { return d };
         let floor = CRACK_FLOOR + JOINT_TILT * self.width * CELL_REACH;
-        let fill = p.y - (c.neighbour_top.map_or(0.0, |n| top.min(n).max(0.0)) - floor);
-        // Another cell's column, whichever is tallest, stands at least past this cell's nearest edge and below the
-        // flow's highest top.
-        let others = (e + GAP).max(p.y - self.top_max());
-        shaft.min(fill).min(others)
+        // An open crack's side is set back by the gap, the set and the rounding, whose reach is under 1.5 of its mean.
+        let open = GAP + DRUM_INSET + NOTCH + 0.25 * WORN.1 * 1.5 * self.width;
+        let (a, id) = (c.cell.site, c.cell.id);
+        let near = a.distance(c.warped);
+        let (mut first, mut second, mut nearest) = (f32::MAX, f32::MAX, id);
+        for k in 0..25 {
+            let (i, j) = (id[0] + k % 5 - 2, id[1] + k / 5 - 2);
+            if i != id[0] || j != id[1] {
+                let further = site(i, j, JITTER, self.nseed).distance(c.warped) - near;
+                if further < first {
+                    (second, first, nearest) = (first, further, [i, j]);
+                } else if further < second {
+                    second = further;
+                }
+            }
+        }
+        for k in 0..25 {
+            let (i, j) = (id[0] + k % 5 - 2, id[1] + k / 5 - 2);
+            if i != id[0] || j != id[1] {
+                let b = site(i, j, JITTER, self.nseed);
+                let across = ((a + b) * 0.5 - c.warped).dot((b - a).normalize()) * self.width;
+                let other = if i == nearest[0] && j == nearest[1] { second } else { first };
+                let beside = (across - open).max(GAP - 0.5 * other * self.width);
+                if beside < d {
+                    if let Some(n) = self.top_of([i, j], b, stage) {
+                        d = d.min((p.y - (top.min(n).max(0.0) - floor)).max(beside));
+                    }
+                }
+            }
+        }
+        d
     }
 
     /// A lower bound on the distance from `p` to the flow's columns, from how far it lies in front of the face or past
@@ -509,24 +559,39 @@ impl Columns {
 
     /// The highest a column's rim can reach.
     fn top_max(&self) -> f32 {
-        self.top + self.fall.abs() * self.shown + 2.0 * RIM_SWELL * self.top + UNDULATION + JOINT_TILT * self.width * CELL_REACH + CROWN
+        self.top
+            + self.fall.abs() * self.shown
+            + (2.0 * RIM_SWELL * self.top + UNDULATION) * PERLIN_MOST
+            + JOINT_TILT * self.width * CELL_REACH
+            + CROWN
     }
 
     /// The most the columns' field grows per metre: the warp's stretch, which the voronoi edge does not know of, and the
-    /// slopes of the tilted joints, their notches and the crowned tops.
+    /// slopes of the tilted joints, their notches, the wandering rounding of the edges and the crowned tops.
     fn warp(&self) -> f32 {
         let stretch = 1.0 + self.lean.length() + BEND * BEND_FREQ * PERLIN_SLOPE * core::f32::consts::SQRT_2;
+        // A smooth minimum moves by up to a quarter of what its reach does.
+        let rounding = 0.25 * self.width * WORN.1 * 0.5 * WORN_FREQ * PERLIN_SLOPE;
         // The side and the top of a column meet in a max, so its field grows as fast as the steeper of the two.
-        let side = stretch + NOTCH_SLOPE * (1.0 + JOINT_TILT * stretch);
+        let side = stretch + rounding + NOTCH_SLOPE * (1.0 + JOINT_TILT * stretch);
         side.max(stretch * (1.0 + JOINT_TILT) + CROWN * 2.0 / self.width)
+    }
+
+    /// What the columns' field is divided by: `warp`, and at weathering the slopes of its grain and roughness, each two
+    /// octaves of noise.
+    fn divisor(&self, stage: Stage) -> f32 {
+        if stage < Stage::Weathering {
+            return self.warp();
+        }
+        self.warp() + (GRAIN * 3.0 * PERLIN_SLOPE * 1.5 + ROUGH_SLOPE)
     }
 
     fn scale(&self, stage: Stage) -> f32 {
         let columns = if stage < Stage::Strata {
             1.0 / self.face_steepest().max(1.0 + self.flow_steepest())
         } else {
-            let rough = 1.0 + ROUGH * ROUGH_FREQ * PERLIN_SLOPE * 1.5;
-            1.0 / (self.warp() * rough)
+            let rough = 1.0 + ROUGH_SLOPE;
+            1.0 / (self.divisor(stage) * rough)
         };
         columns.min(1.0 / self.soil_steepest())
     }
@@ -548,18 +613,23 @@ impl Carve for Columns {
         }
         let mut d = self.solid(p, stage, &at);
         if stage >= Stage::Weathering {
-            d += 0.01 * grain(p, self.nseed) + ROUGH * fbm(p * ROUGH_FREQ, 2, self.nseed ^ 0x2f);
+            d += GRAIN * grain(p, self.nseed) + ROUGH * fbm(p * ROUGH_FREQ, 2, self.nseed ^ 0x2f);
         }
-        soil.min(d / self.warp())
+        soil.min(d / self.divisor(stage))
     }
 }
 
 #[cfg(not(target_arch = "spirv"))]
 impl Body for Columns {
+    fn steepest(&self) -> Bound {
+        // The field is divided by the sum of its terms' slopes (`divisor`), and across a cell's edge both cells' fields agree.
+        Bound::Proven(1.0)
+    }
+
     fn surface(&self, _: &[u32], p: Vec3) -> Surface {
         let c = self.column(p, Stage::Weathering);
         let at = self.plan(xz(p));
-        if self.soil(p, &at) < self.solid(p, Stage::Weathering, &at) / self.warp() {
+        if self.soil(p, &at) < self.solid(p, Stage::Weathering, &at) / self.divisor(Stage::Weathering) {
             let color = SOIL_COLOR.lerp(self.base, 0.3) * (0.8 + 0.25 * perlin(p * 0.7, self.nseed ^ 19));
             return Surface { color, lamination: 0.0, grain: 1.0, cracks: 0.0, fresh: 0.1 };
         }

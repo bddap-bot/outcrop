@@ -10,7 +10,7 @@ use crate::talus::{Debris, TALUS};
 use crate::words::Heap;
 use crate::words::{words, List, Maybe};
 #[cfg(not(target_arch = "spirv"))]
-use crate::{Body, Surface};
+use crate::{Body, Bound, Surface};
 use crate::{Carve, Stage};
 use glam::{Vec2, Vec3};
 #[cfg(target_arch = "spirv")]
@@ -379,7 +379,8 @@ impl Hoodoos {
         let neck = self.neck * soft * (1.0 - 0.5 * cap);
         let mut width = taper * (1.0 - neck);
         let rel = Vec2::new(at.x - s.along, at.y);
-        let around = rel.normalize_or_zero();
+        // Held off the axis, deep inside the rock, where the direction around it turns faster than distance.
+        let around = rel / rel.length().max(0.4 * s.half.min_element() * (0.875 * width).max(0.18));
         width *= 1.0 + 0.12 * perlin(Vec3::new(around.x * 1.3 + s.phase, p.y * 0.3, around.y * 1.3), self.nseed ^ 13);
         let width = width.max(0.18);
         let half = Vec2::new(s.half.x * width + join * s.span * (0.5 + 0.6 * width), s.half.y * width);
@@ -450,6 +451,11 @@ impl Carve for Hoodoos {
 
 #[cfg(not(target_arch = "spirv"))]
 impl Body for Hoodoos {
+    fn steepest(&self) -> Bound {
+        // Measured: `SLOPE` scales a field whose terms' slopes sum to several times what they reach together.
+        Bound::Measured(1.2)
+    }
+
     fn surface(&self, w: &[u32], p: Vec3) -> Surface {
         let c = self.strata.banded(w, p).lerp(self.strata.plain(w, p), 0.5);
         let mut cap = 0.0f32;

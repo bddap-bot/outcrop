@@ -105,7 +105,7 @@ ARCH, JOINTED, SHAPE = "src/kinds/arch.rs", "src/kinds/jointed.rs", "src/shape.r
 RECESS = code(JOINTED, "let recess = self.strata.blended(w, self.strata.coord(p), |_| 0.12,")
 WARPED = code(JOINTED, "let warped = if stage.has(Stage::Mass, 2)")
 CRACK = code(JOINTED, "let floor = self.solid(w, p - normal * at, stage, ask) + depth;", "(open.max((wall.gap - at.abs())")
-REACH = code("src/mesh.rs", "let reach = 0.5 * BLOCK as f32", "lo < reach")
+REACH = code("src/mesh.rs", "let reach = steepest * 0.5 * BLOCK as f32", "lo < reach")
 CELLS = code("src/kinds/tor.rs", "let shut = if split { r.range(0.03, 0.09) } else { 0.0 };")
 BOUNDS = Path("docs/bounds.tsv")
 
@@ -415,8 +415,8 @@ SHOTS = [
             panel(
                 step(2, ALL),
                 "+ level grooves",
-                "f += 0.02 (1 − S(0, 0.08, frac(1.3y + 0.2N))) S(0.1, 0.5, y)",
-                code("src/kinds/karst.rs", "let band = (p.y * 1.3 + 0.2 * perlin(", "d += 0.02 * (1.0 - smoothstep(0.0, 0.08, band)) * smoothstep(0.1, 0.5, p.y);"),
+                "f += 0.02 max(1 − S(0, 0.08, u), S(0.96, 1, u)) S(0.1, 0.5, y)",
+                code("src/kinds/karst.rs", "let band = (p.y * 1.3 + 0.2 * perlin(", "d += 0.02 * groove * smoothstep(0.1, 0.5, p.y);"),
             ),
             panel(
                 step(3, 1),
@@ -449,13 +449,13 @@ SHOTS = [
                 cut("dome-sheets", "v", "long", 1.5, 0.5, 3.5, 0, 7, stage=2, px=0.005),
                 "the flank: sheets stripped in arcs",
                 "β_k = e + stray_k − k − ½",
-                code("src/kinds/dome.rs", "let beyond = |q: Vec3| self.stripping(q) + self.stray(q, k) - k as f32 - 0.5;"),
+                code("src/kinds/dome.rs", "let beyond = e + self.stray(s, k) - k as f32 - 0.5;"),
             ),
             panel(
                 cut("dome-sheets", "v", "long", 1.5, 0.5, 3.5, 0, 7, stage=2, px=0.005),
                 "each edge bevelled back 27°, for the mesher",
                 "shell_k = max(m + kt, (0.6β/|∇β| + 0.5 max(m + kt, −t)) / √1.25)",
-                code("src/kinds/dome.rs", "const EDGE: f32 = 0.6;", "const BEVEL: f32 = 0.5;", "let past = EDGE * beyond(s)", "let shell = face.max("),
+                code("src/kinds/dome.rs", "const EDGE: f32 = 0.6;", "const BEVEL: f32 = 0.5;", "let past = (EDGE * beyond / slope.clamp(0.5, STEEPEST)).clamp(-HOLD, HOLD);", "let shell = face.max("),
             ),
             None,
             panel(
@@ -480,7 +480,7 @@ SHOTS = [
         voxel=0.2,
         view=["--zoom", "0.8"],
         panels=[
-            panel(FINISHED, "finished", "f = min(soil, solid / warp)", code("src/kinds/columns.rs", "soil.min(d / self.warp())")),
+            panel(FINISHED, "finished", "f = min(soil, solid / warp)", code("src/kinds/columns.rs", "soil.min(d / self.divisor(stage))")),
             panel(
                 cut("columns-plan", "h", 4, 4, 7.5, 4.75, stage=3, px=0.01),
                 "plan at 4 m: a Voronoi diagram",
@@ -492,13 +492,13 @@ SHOTS = [
                 step(2, ALL),
                 "+ a column on every cell, to one top",
                 "f_col = max(0.04 + ι + ν − ẽ, y − T − crown)\nẽ = smin_r(eω, e₂ω)",
-                code("src/kinds/columns.rs", "const GAP: f32 = 0.04;", "smin(c.cell.edge * self.width, c.cell.edge2 * self.width, r)", "let shaft = (GAP + c.inset + notch - self.worn(p, &c))"),
+                code("src/kinds/columns.rs", "const GAP: f32 = 0.04;", "smin(c.cell.edge * self.width, c.cell.edge2 * self.width, r)", "d = d.min((GAP + c.set - self.worn(p, &c))"),
             ),
             panel(
                 step(3, 1),
                 "+ tilted cross joints",
                 "y′ = y + tilt · off,  ν = max(0, 0.09 − 0.6 d_joint)",
-                code("src/kinds/columns.rs", "let y = p.y + self.tilt(cell.id).dot(off);", "let notch = (NOTCH - NOTCH_SLOPE * c.joint).max(0.0);", "const NOTCH: f32 = 0.09;", "const NOTCH_SLOPE: f32 = 0.6;"),
+                code("src/kinds/columns.rs", "let y = p.y + self.tilt(cell.id).dot(off);", "let notch = NOTCH - NOTCH_SLOPE * inside.abs();", "const NOTCH: f32 = 0.09;", "const NOTCH_SLOPE: f32 = 0.6;"),
             ),
             panel(
                 step(3, 2),
@@ -506,7 +506,7 @@ SHOTS = [
                 "top ← joint below (T − lost · λ)",
                 code("src/kinds/columns.rs", "let lost = 1.0 + (self.most_lost * unit(h.rotate_left(9))).floor();", "Some(self.joint(id, self.joint_below(id, flow - lost * self.drum(id).0)))"),
             ),
-            panel(step(3, ALL), "+ the entablature, thin and crooked", "max(mass, (0.75 · 0.04 + ν − 0.8 e ω) / stretch)", code("src/kinds/columns.rs", "mass.max((0.75 * GAP + notch - cell.edge * self.width * HACKLE)", "const HACKLE: f32 = 0.8;")),
+            panel(step(3, ALL), "+ the entablature, thin and crooked", "max(mass, (0.75 · 0.04 + min(ν − 0.8 e ω, 0.8 e ω)) / stretch)", code("src/kinds/columns.rs", "mass.max((0.75 * GAP + (notch - e).min(e))", "const HACKLE: f32 = 0.8;")),
             panel(FINISHED, "÷ the warp's worst stretch", "1 + |ℓ| + bend · slope · √2", code("src/kinds/columns.rs", "let stretch = 1.0 + self.lean.length() + BEND")),
         ],
     ),
@@ -529,9 +529,9 @@ SHOTS = [
     ),
     dict(
         panels=[
-            panel(diagram("corner"), "exact samples near the surface only", "exact where |f| < 1.6 · √3 · 2h + 0.08 m", REACH),
+            panel(diagram("corner"), "exact samples near the surface only", "exact where |f| < L · √3 · 2h", REACH),
             None,
-            panel(diagram("corner"), "each family's bound", bounds, code("src/lib.rs", "pub fn scale(&self, stage: Stage) -> f32 {", "let rock = body.carve(w, self.unstretched(p), stage)")),
+            panel(diagram("corner"), "each family's bound", bounds, code("src/lib.rs", "pub fn steepest(&self) -> Bound {", "self.field.talus.get().map_or(rock, |t| rock.max(t.steepest()))")),
             None,
             panel(
                 diagram("corner"),
@@ -612,7 +612,7 @@ SHOTS = [
     ),
     dict(
         panels=[
-            panel(diagram("push"), "one sample rules out a whole block", "|∇f| ≤ 1  ⇒  no surface within |f(p)| of p", REACH),
+            panel(diagram("push"), "one sample rules out a whole block", "|∇f| ≤ L  ⇒  no surface within |f(p)| / L of p", REACH),
             None,
             None,
         ]

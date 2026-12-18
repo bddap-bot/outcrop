@@ -10,7 +10,7 @@ use crate::talus::Debris;
 use crate::words::Heap;
 use crate::words::{words, List};
 #[cfg(not(target_arch = "spirv"))]
-use crate::{Body, Surface};
+use crate::{Body, Bound, Surface};
 use crate::{Carve, Stage};
 use glam::{Vec2, Vec3};
 #[cfg(target_arch = "spirv")]
@@ -179,7 +179,9 @@ impl Carve for Karst {
             // A groove that crosses flat rock at the ground would cut its edge into teeth.
             let band = (p.y * 1.3 + 0.2 * perlin(p * 0.4, self.nseed ^ 3)) % 1.0;
             let band = if band < 0.0 { band + 1.0 } else { band };
-            d += 0.02 * (1.0 - smoothstep(0.0, 0.08, band)) * smoothstep(0.1, 0.5, p.y);
+            // The groove's floor rises out of the band above it, so the field does not step where the band wraps.
+            let groove = (1.0 - smoothstep(0.0, 0.08, band)).max(smoothstep(0.96, 1.0, band));
+            d += 0.02 * groove * smoothstep(0.1, 0.5, p.y);
         }
         if stage.has(Stage::Weathering, 1) {
             d += 0.012 * grain(p, self.nseed);
@@ -190,6 +192,11 @@ impl Carve for Karst {
 
 #[cfg(not(target_arch = "spirv"))]
 impl Body for Karst {
+    fn steepest(&self) -> Bound {
+        // Measured: the grooves' slope adds to the height map's where they cross its steepest flanks.
+        Bound::Measured(1.65)
+    }
+
     fn surface(&self, w: &[u32], p: Vec3) -> Surface {
         let (h, cleft) = self.height(w, xz(p), Stage::Weathering);
         let mut c = self.pale * (0.8 + 0.25 * perlin(p * 0.6, self.nseed ^ 17));

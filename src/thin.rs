@@ -126,6 +126,7 @@ mod tests {
             Vec3::new(-1.2, -0.1, -1.2),
             Vec3::new(1.2, 2.3, 1.2),
             CELL,
+            1.0,
             &mut Timings::default(),
         );
         Mesh { vertices: positions.iter().map(|p| Vertex { pos: p.to_array(), ..bytemuck::Zeroable::zeroed() }).collect(), indices }

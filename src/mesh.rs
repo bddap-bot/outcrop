@@ -134,7 +134,7 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage, sampler: Sampler) -> (M
     let mut t = Timings::default();
     let (lo, hi) = f.bounds();
     let bulk = Bulk::of(sampler, f, stage);
-    let (positions, indices, sampled) = contour(&|p| f.eval(p, stage), bulk, lo, hi, voxel, &mut t);
+    let (positions, indices, sampled) = contour(&|p| f.eval(p, stage), bulk, lo, hi, voxel, f.steepest().per_metre(), &mut t);
 
     let t2 = std::time::Instant::now();
     let shaded = shade(f, stage, bulk, &sampled, &positions, voxel * 0.5);
@@ -238,14 +238,16 @@ struct Grid {
     field: Vec<f32>,
     /// Nodes within a block of the surface, sorted.
     surface: Vec<usize>,
-    /// Nodes of blocks away from the surface whose corners still differ in sign, which only a field steeper than one per
-    /// metre makes; every other block away from it is interpolated from corners of one sign, so holds no crossing. Unsorted,
-    /// and a node may repeat.
+    /// Nodes of blocks away from the surface whose corners still differ in sign, which only a field steeper than its
+    /// bound makes: a measured bound is the most a sample found, and a seed no sample saw may exceed it. Their crossings
+    /// are found on the interpolated field. Unsorted, and a node may repeat.
     mixed: Vec<usize>,
 }
 
-/// The field sampled on the grid: exactly near the surface, interpolated from a coarser grid elsewhere.
-fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), bulk: Bulk, lo: Vec3, hi: Vec3, voxel: f32, t: &mut Timings) -> Grid {
+/// The field sampled on the grid: exactly near the surface, interpolated from a coarser grid elsewhere. A block is away
+/// from the surface where its corners' values rule out a crossing inside it, given that the field changes by at most
+/// `steepest` per metre.
+fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), bulk: Bulk, lo: Vec3, hi: Vec3, voxel: f32, steepest: f32, t: &mut Timings) -> Grid {
     let t0 = std::time::Instant::now();
     let size = hi - lo;
     let cells = (size / voxel).ceil().as_uvec3();
@@ -273,7 +275,8 @@ fn sample(eval: &(impl Fn(Vec3) -> f32 + Sync), bulk: Bulk, lo: Vec3, hi: Vec3, 
         .collect();
     let coarse = at_nodes(&coarse_nodes);
     let cidx = |x: usize, y: usize, z: usize| (z * cn[1] + y) * cn[0] + x;
-    let reach = 0.5 * BLOCK as f32 * voxel * 3f32.sqrt() * 1.6 + 0.08;
+    // Every point of a block lies within half its diagonal of a corner.
+    let reach = steepest * 0.5 * BLOCK as f32 * voxel * 3f32.sqrt();
     let near: Vec<bool> = (0..nb[0] * nb[1] * nb[2])
         .into_par_iter()
         .map(|i| {
@@ -388,10 +391,11 @@ pub(crate) fn contour(
     lo: Vec3,
     hi: Vec3,
     voxel: f32,
+    steepest: f32,
     t: &mut Timings,
 ) -> (Vec<Vec3>, Vec<u32>, Sampled) {
     let many = |points: &[Vec3]| bulk.at(eval, points);
-    let mut grid = sample(eval, bulk, lo, hi, voxel, t);
+    let mut grid = sample(eval, bulk, lo, hi, voxel, steepest, t);
     let t1 = std::time::Instant::now();
     let (breaks, changed, boundary) = break_rock(eval, &many, lo, voxel, &mut grid);
     let Grid { n, field, mixed, .. } = grid;
@@ -1172,6 +1176,41 @@ pub fn write_obj(mesh: &Mesh, path: &std::path::Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    /// Skipping the blocks a field's bound rules out loses no surface: every kind's mesh, seeds 0 to 2 at every stage,
+    /// is the same to the bit as the one made from the field sampled exactly at every node.
+    #[test]
+    fn skipping_blocks_by_the_bound_loses_no_surface() {
+        use crate::Kind;
+        let mut differ = Vec::new();
+        for kind in Kind::ALL {
+            for seed in 0..3 {
+                let f = Formation::of_kind(kind, seed);
+                let (lo, hi) = f.bounds();
+                let voxel = if kind == Kind::Columns { 0.3 } else { 0.15 };
+                for stage in Stage::ALL {
+                    let mesh = |steepest: f32| {
+                        let mut t = Timings::default();
+                        let (positions, indices, _) =
+                            contour(&|p| f.eval(p, stage), Bulk::Cpu(core::marker::PhantomData), lo, hi, voxel, steepest, &mut t);
+                        (positions, indices, t.samples)
+                    };
+                    let (skipped, every) = (mesh(f.steepest().per_metre()), mesh(f32::INFINITY));
+                    println!(
+                        "{kind:?} seed {seed} {stage:?}: {} of {} samples, {} and {} vertices",
+                        skipped.2,
+                        every.2,
+                        skipped.0.len(),
+                        every.0.len()
+                    );
+                    if skipped.0 != every.0 || skipped.1 != every.1 {
+                        differ.push(format!("{kind:?} seed {seed} {stage:?}: {} vertices against {}", skipped.0.len(), every.0.len()));
+                    }
+                }
+            }
+        }
+        assert!(differ.is_empty(), "{differ:#?}");
+    }
+
     fn block(y: f32) -> [Vec3; 4] {
         [Vec3::new(0.0, y, 0.0), Vec3::new(1.0, y, 0.0), Vec3::new(0.0, y, 1.0), Vec3::new(2.0, y + 0.5, 2.0)]
     }
@@ -1252,6 +1291,7 @@ mod tests {
             Vec3::new(-1.2, -0.1, -1.2),
             Vec3::new(1.2, 1.6, 1.2),
             cell,
+            1.0,
             &mut Timings::default(),
         );
         let top = |inside: &dyn Fn(Vec3) -> f32| positions.iter().filter(|&&p| inside(p) < 2.0 * cell).map(|p| p.y).fold(f32::MIN, f32::max);
@@ -1347,7 +1387,7 @@ mod tests {
             let c = Vec3::new(0.013, 0.071, -0.029);
             let field = |p: Vec3| (p - c).dot(n1).max((p - c).dot(n2)).max((p - c).length() - 2.0);
             let (positions, indices, _) =
-                contour(&field, Bulk::Cpu(core::marker::PhantomData), Vec3::splat(-2.5), Vec3::splat(2.5), voxel, &mut Timings::default());
+                contour(&field, Bulk::Cpu(core::marker::PhantomData), Vec3::splat(-2.5), Vec3::splat(2.5), voxel, 1.0, &mut Timings::default());
             let (mut depth, mut width) = (0.0f32, 0.0f32);
             for k in -4..=4 {
                 let on = c + along * (k as f32 * 0.11);

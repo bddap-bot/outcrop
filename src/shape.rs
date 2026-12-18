@@ -99,7 +99,6 @@ const COORD_NOISE_FREQ: f32 = 0.35;
 // The steepest `perlin` gets: twice the fade's slope at a cell's middle, 1.875.
 pub const PERLIN_SLOPE: f32 = 3.75;
 // The most `perlin` reaches either way, whatever its hashes: its corners' gradients all leaning toward one point.
-#[cfg(not(target_arch = "spirv"))]
 pub const PERLIN_MOST: f32 = 1.04;
 
 words! {
