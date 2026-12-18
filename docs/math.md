@@ -161,7 +161,7 @@ far down the slope's own height a point lies and $\tau$ 0.35, or 0.1 under colum
 (the mean of a butte's or cuesta's two sets, a tor's median block width, a dome's slab spacing), otherwise 0.3× the
 formation's height (clamped to 1.4–3 m; for drums, 4.4 column widths). Each
 size has at most one piece per cell of its own size, jittered ±0.35 cell. A piece exists with a probability that falls
-with $t = (\phi - \ell)/\max(\text{spread}, 1.5\,\text{cell})$ (the biggest near the foot, the small ones further out)
+with $t = (\phi - \ell)/\max((1 + 0.6a)\,\text{spread}, 1.5\,\text{cell})$ (the biggest near the foot, the small ones further out)
 times a drift $(0.2 + 1.3\,\mathrm{smoothstep}(-0.25, 0.3, N_c + 0.25 N_p))\,(1 - s + s\,\tfrac{1 + \hat q\cdot d}{2})$:
 $\hat q$ is the unit direction from the axis to the piece, $N_c$ noise of that direction and of $\phi$, six times longer
 down the slope than across, so pieces lie in runs under chutes; $N_p$ adds patches; $s$ (0.35 under cliffs, 0.4 in a

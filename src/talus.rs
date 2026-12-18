@@ -377,7 +377,11 @@ impl Talus {
             _ => (tallest * COARSEST.0).clamp(COARSEST.1, COARSEST.2),
         };
         let spread = (height / slope).max(tallest * 0.6) * debris.scatter;
-        let outer = reach + spread * 1.3 + height * ((debris.cones + debris.apron * (1.0 + FANS)) / slope + debris.lobes * LOBE) + coarsest + 1.0;
+        let outer = reach
+            + spread * (1.3 + debris.apron)
+            + height * ((debris.cones + debris.apron * (1.0 + FANS)) / slope + debris.lobes * LOBE)
+            + coarsest
+            + 1.0;
         let n = (2.0 * outer / CELL).ceil() as usize + 1;
         let origin = Vec2::splat(-outer);
         let node = |i: usize, j: usize| origin + Vec2::new(i as f32, j as f32) * CELL;
@@ -624,7 +628,8 @@ impl Talus {
     // How far out the pieces of a size thin over: a size's pieces lie over at least a cell and a half of their own,
     // however narrow the slope.
     fn run(&self, size: f32) -> f32 {
-        self.spread.max(1.5 * size)
+        // Past an apron's toe they roll on over the open sand, so they thin out over a longer run.
+        (self.spread * (1.0 + 0.6 * self.apron)).max(1.5 * size)
     }
 
     /// How thickly pieces lie at `q`, `foot` metres out from the rock: in runs down the slope under the chutes that feed
