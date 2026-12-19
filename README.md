@@ -9,21 +9,20 @@ normals, colour and ambient occlusion, plus the parameters a shader needs to dra
 ## Kinds
 
 A seed picks one of eight kinds, or you name one with `--kind`. Each has its own way of forming, and each comes in
-three forms (a dome, for example, as a whaleback, a round bornhardt or a rounded knob; hoodoos have four, and
-columns bow out, run straight or bow back instead), five palettes and a height scaled by 0.72 to 1.3 (see [Variety](#variety)).
+three forms (hoodoos and domes four; columns bow out, run straight or bow back), five palettes and a height scaled by 0.72 to 1.3 (see [Variety](#variety)).
 
 ### columns
 
-One lava flow that cracked into long, narrow polygonal columns of uneven width as it cooled, all leaning a few degrees
-the same way and all ending at the flow's one top. A valley has cut the flow, and the colonnade is the face of the
+One lava flow that cracked into long polygonal columns of uneven width as it cooled, 0.4 to 1.3 m across by seed, all leaning
+the same way, from a couple of degrees to over fifteen, and all ending at the flow's one top. A valley has cut the flow, and the colonnade is the face of the
 cut: a ragged plane through the columns. Cross joints at uneven spacing, each tilted a little off level and notched
 into the column, break every column into drums set back from each other, so no joint runs on into the next column. A
 few columns at the edge have lost one to three drums, in runs, and the drums lie in the rubble at the foot. Over the
-colonnade lies the flow's entablature, a fifth to nearly half as thick, which cooled faster into thin columns broken
+colonnade lies the flow's entablature, a tenth to half of the flow's 6.5 to 13.5 m, which cooled faster into thin columns broken
 across; its face is set back a few metres from the colonnade's edge, and a thin turf of the plateau's soil crowns it at
 the edge, however far the face wanders, deepening back from it.
 
-The face is one valley side. A picture frames 24 to 32 m of it, and the same face of the same columns runs on 18 to 24
+The face is one valley side. A picture frames 16 to 32 m of it, and the same face of the same columns runs on 18 to 24
 m past that each way, out of the picture, bending as the valley does, its rim rising and falling by metres. Its talus
 of drums runs along the whole foot as one apron of dark rock grit down to the sand; drums of four sizes, from long
 prisms to chips, lie across it and scatter past its toe onto the sand. Far along, the valley side's own slope of rubble
@@ -115,16 +114,18 @@ its edges and stop inside it, and loses some corners, though from standing heigh
 ### dome
 
 Granite that swelled as the rock above it wore away and shed curved sheets parallel to its surface (exfoliation).
-A dome is wider than it is tall, and its skin is sixteen sheets, each 10 to 15 cm thick. How many have come off
+A dome is a long whaleback, a round bornhardt, a rounded knob or a sugarloaf taller than it is wide; sunk deep, it
+meets the sand at a shallow angle, and sunk little its flanks stand steep from it. Up to two lesser domes grow out of
+its flanks, joined to it by saddles. Its skin is sixteen sheets, each 10 to 15 cm thick. How many have come off
 follows broad lobes, fewer on the crown than down the flanks, so an outer sheet mostly ends upslope of the one beneath
 it, its broken edge facing down the slope like a slate's; where each sheet ends wanders on its own, so they break into
 separate pieces whose edges step in low arcs over the dome. Along the crest lies a thicker outer sheet,
 broken by cross joints into slabs about 1.7 m across and 13 to 53 cm thick, each its own thickness; the joints
 between them stand open, and where the sheet has gone whole slabs are missing, so its edge steps
-along the joints. Left to right: a
-whaleback, a round bornhardt and a narrower rounded knob.
+along the joints. Left to right, seeds 18, 26 and 28: a
+whaleback, a dome with a lesser one grown from its flank, and a sugarloaf.
 
-![whaleback, bornhardt and knob](docs/dome.jpg)
+![a whaleback, a dome with a lesser one on its flank, and a sugarloaf](docs/dome.jpg)
 
 ![a dome of sheets beside a real one](docs/sheets.jpg)
 
@@ -389,7 +390,7 @@ on it; `--cpu` samples it on the CPU instead.
 
 ```
 cargo run --release -- render --kind hoodoos --seed 77 --out rock.png
-cargo run --release -- render --kind dome --seed 7 --eye 4.3,4,1.8 --look 0,3.6,0
+cargo run --release -- render --kind dome --seed 27 --eye 10,3,4 --look 0,2.5,0
 cargo run --release -- gen --kind dome --seed 7 --voxel 0.15 --obj rock.obj
 cargo run --release -- gen --kind butte --seed 3 --lods 4 --glb butte.glb
 ```

@@ -463,7 +463,7 @@ SHOTS = [
     ),
     dict(
         kind="dome",
-        seed=12,
+        seed=27,
         panels=[
             panel(step(1, ALL), "an ellipsoid", "k₀ = ‖q/r‖,  k₁ = ‖q/r²‖\nf = k₀(k₀ − 1)/k₁", code(SHAPE, "let (k0, k1) = ((q / radii).length()", "k0 * (k0 - 1.0) / k1")),
             panel(

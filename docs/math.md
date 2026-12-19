@@ -9,7 +9,7 @@ amber (darker deeper in), air is blue with a contour every 25 cm, and the surfac
 comes near zero without crossing it, or a sliver thinner than the mesher keeps. A build-up is the
 viewer stopped after each of the four stages (`render --stage 1` to `4`) at a 15 cm cell (25 cm for columns), uncoloured
 until the last; the last stands further back because the talus widens the formation. The pictures use butte seed 15, cuesta 0, tor 42,
-hoodoos 77, arch 1, karst 89, dome 12 and columns 6.
+hoodoos 77, arch 1, karst 89, dome 27 and columns 6.
 
 **Notation.** $f < 0$ is rock. $\mathrm{smin}_k(a,b) = b + (a-b)h - k\,h(1-h)$ with $h = \mathrm{clamp}(\tfrac12 +
 \tfrac{b-a}{2k}, 0, 1)$ is the polynomial smooth minimum, and $\mathrm{smax}_k(a,b) = -\mathrm{smin}_k(-a,-b)$.
@@ -469,9 +469,13 @@ the joint spacings and which joints open.
 
 ![a dome's flank close up](math/dome-sheets.jpg)
 
-A dome is an ellipsoid (radii about 10 × 4 × 5.5 m for a whaleback, 7 × 4.6 × 6.5 m for a bornhardt, 5.5 × 5 × 5.3 m for a knob)
-sunk 12–22% of its height into the ground and warped by 0.7 m at 0.12 cycles/m. The distance is the usual bound
-$k_0(k_0 - 1)/k_1$ with $k_0 = \|q/r\|$, $k_1 = \|q/r^2\|$, exact on the surface.
+A dome is an ellipsoid (radii about 10 × 4.2 × 5.5 m for a whaleback, 7 × 4.6 × 6.5 m for a bornhardt, 5.5 × 5 × 5.3 m
+for a knob, 5 × 6.6 × 4.7 m for a sugarloaf) sunk into the ground by a share of its height (25–45% for a whaleback,
+10–25% for a bornhardt, 12–22% for a knob, 5–15% for a sugarloaf) and warped by 0.7 m at 0.12 cycles/m. The distance
+is the usual bound $k_0(k_0 - 1)/k_1$ with $k_0 = \|q/r\|$, $k_1 = \|q/r^2\|$, exact on the surface. Up to two lesser
+ellipsoids join it by a smooth minimum of reach 1.6 m, each 0.6–0.95 of the way out along its own direction, standing
+0.4–0.8 of its height, 0.5–0.8 of its width and at least 3 m in every radius, curved gently enough to hold the
+sheets that come off it.
 
 Its skin is sixteen sheets of thickness $t = U(0.1, 0.15)$ m: sheet $k$'s outer face is $m(p) + kt$. How many have come
 off is decided on the surface, at $s = p - \hat\nabla m\,m(p)$, the point's foot on the ellipsoid:
@@ -516,7 +520,7 @@ boxes 0.6–1.6 × 0.6–1.4 m and 70–120% of $T$ thick on the face bared belo
 turned at random about its normal and tipped 0.02–0.1 rad. Then one to three
 vertical joints groove it ($+0.22\,S(0.9, 0, |\text{distance to plane}|)$), weathering pits pock its upper half
 ($+0.16$ near Worley points above 55% of its height), and the whole is multiplied by 0.4 to keep it under distance. A
-sheet bared deeper than the stripping around it is fresh and shows paler rock. A seed changes the form, the turn,
+sheet bared deeper than the stripping around it is fresh and shows paler rock. A seed changes the form, how deep it is sunk, its lobes, the turn,
 the sheet thickness, how much is stripped where, every sheet's edge, the slabs, and the joints.
 
 ## Columns
@@ -528,14 +532,14 @@ the sheet thickness, how much is stripped where, every sheet's edge, the slabs, 
 ![columns in plan](math/columns-plan.jpg)
 
 Columns are one cooled lava flow cut by a valley. In plan, a point is warped by the columns' lean and a slow bend and
-divided by the column width $\omega = U(0.45, 0.7)$ m; the column is its Voronoi cell on a hexagonal lattice jittered
+divided by the column width $\omega = U(0.4, 1.3)$ m; the column is its Voronoi cell on a hexagonal lattice jittered
 by 0.42 of a cell, which gives irregular polygons of uneven width, and $e$ is the distance to the cell's nearest edge:
 
 ```math
 q' = \frac{(x,z) + \vec\ell\,y + 0.4\,(N_1, N_2)(0.11p)}{\omega}
 ```
 
-The lean $\vec\ell$ is 0.05–0.11, along the face and back into it (columns leaning out over the valley would have
+The lean $\vec\ell$ is 0.03–0.3, along the face and back into it (columns leaning out over the valley would have
 fallen). A column's shaft is
 
 ```math
@@ -567,7 +571,7 @@ dips through the plane behind it (plan). Each crack's fill is reckoned alike fro
 from its edge as a crack opens, and stops 4 cm short of every other edge, measured by half how much further than the
 nearest site the next nearest lies, so the field agrees across every edge.
 
-Over the colonnade lies the entablature, 20–45% as thick, its face set back past every column that may have lost
+The flow is 6.5–13.5 m thick, and its upper 10–50% is the entablature, its face set back past every column that may have lost
 drums, broken into thinner Voronoi columns (0.8 the width) that bend over a shorter run, with cross fractures every 1.5–3.5 of their
 widths. A thin turf crowns it, deepening back from the edge. In the slice across the face the
 entablature stands as a shell over closed slits; whether those enclosed gaps cost meshing time is not yet measured. The field is divided by the worst stretch of the warp,
@@ -575,4 +579,4 @@ lean, tilts and the edges' wandering rounding (at weathering, plus the slopes of
 under distance; that division is what makes columns the slowest kind to mesh. The valley
 side the face is cut in runs on past the picture as land rather than rock (`country_top`), and the talus is drums of
 four sizes. A seed changes the face's direction and bow, the width, lean, drum spacing, which columns lost drums, the
-entablature's thickness, and the climate (dry or wet coats).
+flow's and the entablature's thickness, and the climate (dry or wet coats).

@@ -123,10 +123,13 @@ const VALLEY_WANDER: f32 = 0.8;
 #[cfg(not(target_arch = "spirv"))]
 const VALLEY_RUN: f32 = 60.0;
 // Over the colonnade lies the flow's entablature, rock that cooled faster and broke into thin, crooked columns that fan
-// and curve. Its thickness is a share of the colonnade's height drawn from this range, its top undulates by up to this
-// much about this often, and its face, set back past every column that may have lost drums, wanders by up to this.
+// and curve. The flow is as thick as `FLOW`, the entablature a share of it drawn from `ENTABLATURE`; its top undulates
+// by up to this much about this often, and its face, set back past every column that may have lost drums, wanders by
+// up to this.
 #[cfg(not(target_arch = "spirv"))]
-const ENTABLATURE: (f32, f32) = (0.2, 0.45);
+const FLOW: (f32, f32) = (6.5, 13.5);
+#[cfg(not(target_arch = "spirv"))]
+const ENTABLATURE: (f32, f32) = (0.1, 0.5);
 const ENT_UNDULATION: f32 = 0.4;
 const ENT_UNDULATION_FREQ: f32 = 0.15;
 const ENT_RAGGED: f32 = 0.6;
@@ -212,10 +215,12 @@ impl Columns {
         // it in even shade.
         let facing = FRONT.to_radians() + r.range(0.1, 0.55);
         let out = Vec2::new(facing.cos(), facing.sin());
-        let width = r.range(0.45, 0.7);
+        let width = r.range(0.4, 1.3);
         let low = width * r.range(0.9, 1.4);
-        let top = r.range(8.0, 11.0);
-        let shown = r.range(12.0, 16.0);
+        let flow = r.range(FLOW.0, FLOW.1);
+        let ent = flow * r.range(ENTABLATURE.0, ENTABLATURE.1);
+        let top = flow - ent;
+        let shown = r.range(8.0, 16.0);
         let mut c = Columns {
             nseed,
             out,
@@ -230,7 +235,7 @@ impl Columns {
             // Columns grow square to the surfaces the flow cooled from, which are seldom level: they lean along the face
             // and back into it, since columns leaning out over the valley would have fallen. A column's axis tilts
             // against `lean`, which shifts the plan by height.
-            lean: (out.perp() * if r.f() < 0.5 { -1.0 } else { 1.0 } + out * r.range(0.0, 0.4)).normalize() * r.range(0.05, 0.11),
+            lean: (out.perp() * if r.f() < 0.5 { -1.0 } else { 1.0 } + out * r.range(0.0, 0.4)).normalize() * r.range(0.03, 0.3),
             spacing: Vec2::new(low, low * r.range(1.6, 2.2)),
             most_lost: r.range(1.5, 3.0),
             step_band: width * r.range(1.2, 1.8),
@@ -238,9 +243,12 @@ impl Columns {
             wet: r.f(),
             shift: 0.0,
             valley_talus: r.range(VALLEY_TALUS.0, VALLEY_TALUS.1),
-            ent: top * r.range(ENTABLATURE.0, ENTABLATURE.1),
+            ent,
         };
         // The plan is centred on the axis, so the bounds hold no more empty ground in front than behind.
+        // The flow runs back at full thickness to near where the soil starts, so the land behind the face rises
+        // against rock.
+        c.depth = c.depth.max(c.soil_edge() - 1.0);
         let (along, back) = c.reach();
         c.shift = 0.5 * (back + c.front(along));
         c
@@ -843,8 +851,9 @@ mod tests {
                     let q = at(u, 0.0);
                     let h = c.country_top(q).unwrap();
                     assert!(h > 0.6 * c.top, "seed {seed}: the valley side stands {h} m at {u} along");
-                    let toe = c.country_top(q + c.out * 3.5 * c.top).unwrap();
-                    assert!(toe < 1e-3, "seed {seed}: the valley side still stands {toe} m {} m out", 3.5 * c.top);
+                    let out = 3.0 * (c.top + c.ent);
+                    let toe = c.country_top(q + c.out * out).unwrap();
+                    assert!(toe < 1e-3, "seed {seed}: the valley side still stands {toe} m {out} m out");
                 }
             }
         }

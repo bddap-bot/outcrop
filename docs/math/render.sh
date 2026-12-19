@@ -76,20 +76,20 @@ cut karst-p3 0.01 karst 89 3 h 2 4.5
 cut karst-p4 0.01 karst 89 4 h 2 4.5
 row karst-plan.jpg 600 "plan at 2 m: blades and clefts" karst-p3 "+ flutes" karst-p4
 
-cut dome-1 0.03 dome 12 1 v long 12 -0.5 5
-cut dome-2 0.03 dome 12 2 v long 12 -0.5 5
+cut dome-1 0.03 dome 27 1 v long 12 -0.5 5
+cut dome-2 0.03 dome 27 2 v long 12 -0.5 5
 row dome.jpg 900 "an ellipsoid" dome-1 "+ sixteen sheets, stripped" dome-2
-cut dome-z1 0.005 dome 12 1 v long 1.5 0.5 3.5 0 7
-cut dome-z2 0.005 dome 12 2 v long 1.5 0.5 3.5 0 7
-cut dome-z4 0.005 dome 12 4 v long 1.5 0.5 3.5 0 7
+cut dome-z1 0.005 dome 27 1 v long 1.5 0.5 3.5 0 7
+cut dome-z2 0.005 dome 27 2 v long 1.5 0.5 3.5 0 7
+cut dome-z4 0.005 dome 27 4 v long 1.5 0.5 3.5 0 7
 row dome-sheets.jpg 450 "the flank" dome-z1 "+ sheets" dome-z2 "+ joints, pits, grain" dome-z4
 
 cut columns-p1 0.01 columns 6 1 h 4 4 -1.33 0.06
 cut columns-p3 0.01 columns 6 3 h 4 4 -1.33 0.06
 row columns-plan.jpg 600 "plan at 4 m, behind the face" columns-p1 "+ columns: cells and cracks" columns-p3
-at=7.47,4.71 cut columns-a1 0.025 columns 6 1 v 28 5 -0.5 14
-at=7.47,4.71 cut columns-a3 0.025 columns 6 3 v 28 5 -0.5 14
-at=7.47,4.71 cut columns-a4 0.025 columns 6 4 v 28 5 -0.5 14
+at=4.43,4.05 cut columns-a1 0.025 columns 6 1 v 42 7 -0.5 13
+at=4.43,4.05 cut columns-a3 0.025 columns 6 3 v 42 7 -0.5 13
+at=4.43,4.05 cut columns-a4 0.025 columns 6 4 v 42 7 -0.5 13
 row columns.jpg 450 "across the face: the flow" columns-a1 "+ columns, joints, entablature" columns-a3 "+ talus" columns-a4
 
 build butte 15 0.15
@@ -98,5 +98,5 @@ build tor 42 0.15
 build hoodoos 77 0.15
 build arch 1 0.15
 build karst 89 0.15
-build dome 12 0.15
+build dome 27 0.15
 build columns 6 0.25

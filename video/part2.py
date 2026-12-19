@@ -27,7 +27,7 @@ MOVES = [
     dict(kind="arch", seed=1, az=25, to_az=45, zoom=0.75, to_zoom=0.5, sun=(50, 12), cloud=0.6, haze=0.0006),
     dict(kind="hoodoos", seed=77, az=85, to_az=62, zoom=0.5, to_zoom=0.4, height=1.2, sun=(75, 18), cloud=0.6),
     dict(kind="karst", seed=89, az=25, to_az=50, zoom=0.6, to_zoom=0.45, fov=45, sun=(70, 18), cloud=0.9),
-    dict(kind="dome", seed=12, az=40, to_az=55, zoom=0.7, to_zoom=0.5, height=1.7, to_height=6, sun=(100, 9), cloud=0.5, haze=0.0012),
+    dict(kind="dome", seed=26, az=40, to_az=55, zoom=0.7, to_zoom=0.5, height=1.7, to_height=6, sun=(100, 9), cloud=0.5, haze=0.0012),
     dict(kind="hoodoos", seed=11, az=10, to_az=-10, zoom=0.45, to_zoom=0.33, height=1.2, to_height=3, sun=(70, 14), cloud=0.7),
     dict(kind="columns", seed=6, az=55, to_az=70, zoom=0.55, to_zoom=0.45, height=1.7, to_height=6, voxel=0.1, sun=(70, 12), cloud=0.8, haze=0.0012),
     dict(kind="butte", seed=4, az=55, to_az=30, zoom=0.45, to_zoom=0.3, sun=(80, 20), cloud=0.6),

@@ -3,7 +3,7 @@ use crate::cover::{Coats, WATER};
 use crate::noise::{hash, perlin, unit, voronoi3, worley};
 #[cfg(not(target_arch = "spirv"))]
 use crate::shape::{control, Control, Rng};
-use crate::shape::{ellipsoid, gradient, grain, rounded_box, smoothstep, warp};
+use crate::shape::{ellipsoid, gradient, grain, rounded_box, smin, smoothstep, warp};
 #[cfg(not(target_arch = "spirv"))]
 use crate::talus::{Debris, SWELL};
 #[cfg(not(target_arch = "spirv"))]
@@ -14,6 +14,8 @@ use crate::Kind;
 #[cfg(not(target_arch = "spirv"))]
 use crate::{Body, Bound, Surface};
 use crate::{Carve, Stage};
+#[cfg(not(target_arch = "spirv"))]
+use glam::Vec2;
 use glam::{Mat3, Vec3};
 #[cfg(target_arch = "spirv")]
 #[allow(unused_imports)]
@@ -54,6 +56,8 @@ const LEAN: f32 = 0.2;
 // The thinnest and thickest slab, as shares of the crown sheet's thickness.
 const THINNEST: f32 = 0.6;
 const THICKEST: f32 = 1.4;
+// How far the smooth union of a dome's lobes reaches, in metres: the saddle between two.
+const SADDLE: f32 = 1.6;
 
 #[cfg(not(target_arch = "spirv"))]
 #[derive(Clone, Copy)]
@@ -61,6 +65,7 @@ enum Form {
     Whaleback,
     Bornhardt,
     Knob,
+    Sugarloaf,
 }
 
 words! {
@@ -69,6 +74,14 @@ words! {
         center: Vec3,
         rot: Mat3,
         half: Vec3,
+    }
+}
+
+words! {
+    /// A lesser dome grown into the main one's flank, centred `at` from it in its frame.
+    struct Lobe {
+        at: Vec3,
+        radii: Vec3,
     }
 }
 
@@ -85,6 +98,8 @@ words! {
         rot: Mat3,
         center: Vec3,
         radii: Vec3,
+        lobe_count: u32,
+        lobes: [Lobe; 2],
         thickness: f32,
         crown: f32,
         flank: f32,
@@ -102,13 +117,29 @@ words! {
 #[cfg(not(target_arch = "spirv"))]
 impl Dome {
     pub fn new(seed: u64, nseed: u32, r: &mut Rng, heap: &mut Heap) -> Self {
-        let form = control(Kind::Dome, seed, Control::Form).pick(&[Form::Whaleback, Form::Bornhardt, Form::Knob]);
-        let radii = match form {
-            Form::Whaleback => Vec3::new(r.range(9.5, 10.5), r.range(3.9, 4.3), r.range(5.0, 6.0)),
-            Form::Bornhardt => Vec3::new(r.range(6.6, 7.6), r.range(4.2, 5.0), r.range(6.0, 7.0)),
-            Form::Knob => Vec3::new(r.range(5.2, 5.8), r.range(4.8, 5.4), r.range(5.0, 5.6)),
+        let mut shape = control(Kind::Dome, seed, Control::Form);
+        let form = shape.pick(&[Form::Whaleback, Form::Bornhardt, Form::Knob, Form::Sugarloaf]);
+        // How far below the ground its centre lies, as a share of its height: deep, a low cap meeting the sand at a
+        // shallow angle; shallow, flanks that stand steep from the ground.
+        let (radii, sunk) = match form {
+            Form::Whaleback => (Vec3::new(r.range(9.5, 10.5), r.range(3.9, 4.6), r.range(5.0, 6.0)), r.range(0.25, 0.45)),
+            Form::Bornhardt => (Vec3::new(r.range(6.6, 7.6), r.range(4.2, 5.0), r.range(6.0, 7.0)), r.range(0.1, 0.25)),
+            Form::Knob => (Vec3::new(r.range(5.2, 5.8), r.range(4.8, 5.4), r.range(5.0, 5.6)), r.range(0.12, 0.22)),
+            Form::Sugarloaf => (Vec3::new(r.range(4.6, 5.4), r.range(6.0, 7.2), r.range(4.4, 5.0)), r.range(0.05, 0.15)),
         };
-        let center = Vec3::new(0.0, -radii.y * r.range(0.12, 0.22), 0.0);
+        let center = Vec3::new(0.0, -radii.y * sunk, 0.0);
+        let lobe_count = shape.below(3);
+        let first = r.angle();
+        let lobes = [0, 1].map(|i| {
+            let az = first + i as f32 * r.range(1.6, 3.4);
+            let reach = 1.0 / ((az.cos() / radii.x).powi(2) + (az.sin() / radii.z).powi(2)).sqrt();
+            let top = (radii.y + center.y) * r.range(0.4, 0.8);
+            let wide = Vec2::new(radii.x, radii.z) * r.range(0.5, 0.8);
+            // A share of each lobe lies under the ground. Under 3 m across its curve would cap how deep sheets come off.
+            let radii = Vec3::new(wide.x, top / (1.0 - r.range(0.15, 0.35)), wide.y).max(Vec3::splat(3.0));
+            let out = reach * r.range(0.6, 0.95);
+            Lobe { at: Vec3::new(az.cos() * out, top - radii.y - center.y, az.sin() * out), radii }
+        });
         let mut joints = Vec::new();
         for _ in 0..1 + r.below(3) {
             let a = r.angle();
@@ -116,12 +147,16 @@ impl Dome {
         }
         let base = Vec3::from(control(Kind::Dome, seed, Control::Palette).pick(&PALETTES)) * r.range(0.92, 1.06);
         let thickness = r.range(0.1, 0.15);
-        let deepest = DEEPEST * radii.min_element().powi(2) / radii.max_element() / thickness;
+        let curve = |k: Vec3| k.min_element().powi(2) / k.max_element();
+        let tightest = lobes[..lobe_count as usize].iter().fold(curve(radii), |t, l| t.min(curve(l.radii)));
+        let deepest = DEEPEST * tightest / thickness;
         let mut dome = Dome {
             nseed,
             rot: Mat3::from_rotation_y(r.angle()),
             center,
             radii,
+            lobe_count,
+            lobes,
             thickness,
             crown: r.range(0.0, 1.5),
             flank: r.range(FLANK.0, FLANK.1).min(deepest - 1.5),
@@ -163,7 +198,18 @@ impl Dome {
     }
 
     fn mass(&self, p: Vec3) -> f32 {
-        ellipsoid(self.local(p), self.radii)
+        let q = self.local(p);
+        let mut d = ellipsoid(q, self.radii);
+        for i in 0..self.lobe_count as usize {
+            d = smin(d, ellipsoid(q - self.lobes[i].at, self.lobes[i].radii), SADDLE);
+        }
+        d
+    }
+
+    #[cfg(not(target_arch = "spirv"))]
+    /// The main dome and its lobes.
+    fn masses(&self) -> impl Iterator<Item = Lobe> + '_ {
+        core::iter::once(Lobe { at: Vec3::ZERO, radii: self.radii }).chain(self.lobes[..self.lobe_count as usize].iter().copied())
     }
 
     /// How many sheets have come off at a point of the surface: few on the crown, more down the steepening flanks, so
@@ -306,11 +352,13 @@ impl Body for Dome {
     }
 
     fn extent(&self, _: &[u32]) -> (f32, f32) {
-        (self.radii.x.max(self.radii.z) + WARP + 2.2, self.center.y + self.radii.y + WARP + 0.7)
+        let side = self.masses().map(|l| Vec2::new(l.at.x, l.at.z).length() + l.radii.x.max(l.radii.z)).fold(0.0, f32::max);
+        let top = self.masses().map(|l| l.at.y + l.radii.y).fold(0.0, f32::max);
+        (side + WARP + 2.2, self.center.y + top + WARP + 0.7)
     }
 
     fn scale(&self, _: Stage) -> f32 {
-        SLOPE * self.radii.min_element() / self.radii.max_element()
+        SLOPE * self.masses().map(|l| l.radii.min_element() / l.radii.max_element()).fold(1.0, f32::min)
     }
 
     fn debris(&self, _: &[u32]) -> Option<Debris> {

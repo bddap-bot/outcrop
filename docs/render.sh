@@ -21,7 +21,7 @@ shot butte --kind butte --seed 4
 shot cuesta --kind cuesta --seed 9
 shot tor --kind tor --seed 42
 i=0
-for s in 12 83 92; do
+for s in 18 26 28; do
   shot "dome$i" --kind dome --seed "$s"
   i=$((i + 1))
 done
@@ -47,7 +47,7 @@ columns --seed 6 --sun-az 70 --sun-el 14 --haze 0.0012 --cloud 0.8
 arch --seed 1 --sun-az 50 --sun-el 16 --haze 0.0005 --cloud 0.6
 hoodoos --seed 77 --sun-az 75 --sun-el 22 --cloud 0.6
 karst --seed 89 --fov 45 --zoom 0.8 --sun-az 70 --sun-el 20 --cloud 0.9
-dome --seed 12 --sun-az 100 --sun-el 10 --cloud 0.5 --haze 0.0012
+dome --seed 27 --sun-az 100 --sun-el 10 --cloud 0.5 --haze 0.0012
 SHOTS
 magick montage $(for k in butte cuesta tor columns arch hoodoos karst dome; do echo "$tmp/still-$k.png"; done) \
   -tile 2x -geometry 1200x675+4+4 -background '#1c1c1c' -quality 88 setting.jpg
@@ -81,7 +81,7 @@ for add in "" dust lichen moss streaks veins; do
   if [ -n "$add" ]; then
     if [ "$layers" = none ]; then layers=$add; else layers=$layers,$add; fi
   fi
-  shot "layers-${add:-bare}" --kind dome --seed 12 --w 1200 --h 800 --layers "$layers"
+  shot "layers-${add:-bare}" --kind dome --seed 17 --w 1200 --h 800 --layers "$layers"
 done
 magick \( "$tmp"/layers-{bare,dust,lichen}.png +append \) \( "$tmp"/layers-{moss,streaks,veins}.png +append \) -append -resize 2400x -quality 88 materials.jpg
 
