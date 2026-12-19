@@ -33,7 +33,7 @@ fn relief(p: vec3<f32>, bed: f32, m: vec4<f32>, fp: f32) -> f32 {
     var h = 0.0;
     var f = 9.0;
     var a = 0.011;
-    for (var i = 0; i < 6; i++) {
+    for (var i = 0; i < 8; i++) {
         h += a * m.z * keep(f, fp) * (vnoise(p * f + f32(i) * 17.3) - 0.5);
         f *= 2.17;
         a *= 0.6;
@@ -59,7 +59,7 @@ struct Detail {
 
 // footprint is the width of a pixel at this fragment, in metres.
 fn detail(p: vec3<f32>, geo: vec3<f32>, m: vec4<f32>, bed_normal: vec3<f32>, footprint: f32) -> Detail {
-    let e = max(0.002, footprint);
+    let e = max(0.0004, footprint);
     let k = array<vec3<f32>, 4>(vec3(1., -1., -1.), vec3(-1., -1., 1.), vec3(-1., 1., -1.), vec3(1., 1., 1.));
     var g = vec3<f32>(0.0);
     var mean = 0.0;
@@ -74,8 +74,9 @@ fn detail(p: vec3<f32>, geo: vec3<f32>, m: vec4<f32>, bed_normal: vec3<f32>, foo
     out.albedo = clamp(1.04 + mean * 42.0, 0.62, 1.25);
     out.albedo *= 1.0 + m.y * keep(31.0, footprint) * 0.22 * (vnoise1(wavy(m.x, p) * 31.0 + 40.0) - 0.5);
     out.albedo *= 1.0 + keep(60.0, footprint) * 0.18 * (vnoise(p * 60.0) - 0.5);
-    // Grains of different minerals, a millimetre or two across, keep a close face matte.
+    // Grains of different minerals, a couple of millimetres across and smaller, keep a close face matte.
     out.albedo *= 1.0 + keep(150.0, footprint) * 0.35 * m.z * (vnoise(p * 150.0) - 0.5);
+    out.albedo *= 1.0 + keep(600.0, footprint) * 0.3 * m.z * (hash3(floor(p * 600.0)) - 0.5);
     return out;
 }
 

@@ -1,5 +1,5 @@
 use glam::{Vec2, Vec3};
-use outcrop::{generate, setting, unwrap, Formation, Mesh, Sampled, Sampler, Stage, Vertex};
+use outcrop::{generate, setting, unburied, unwrap, Formation, Mesh, Sampled, Sampler, Stage, Vertex};
 use std::io::Write;
 use std::path::Path;
 use wgpu::util::DeviceExt;
@@ -8,6 +8,8 @@ const BAKE: &str = include_str!("bake.wgsl");
 const MAP: u32 = 8192;
 /// What the rock's maps hold per metre of its surface: a pixel's width at 4K across a 25 m view.
 const ROCK_TEXELS: f32 = 160.0;
+/// What a patch's maps hold: a pixel's width at 4K across a view about two metres wide.
+const PATCH_TEXELS: f32 = 1600.0;
 /// The land in rings around the formation's axis: out to each radius, the map it is baked into and the reach of its
 /// charts, so the ground near the rock gets the finest texels.
 const LAND: [(&str, f32, u32, f32); 3] =
@@ -43,9 +45,11 @@ pub fn export(
         let c = t.iter().map(|&i| Vec3::from(land.vertices[i as usize].pos)).sum::<Vec3>() / 3.0;
         LAND.iter().position(|l| Vec2::new(c.x, c.z).length() < l.1).unwrap()
     };
-    let strips = strips(rock);
-    let mut pieces: Vec<(String, String)> =
-        strips.iter().enumerate().map(|(k, strip)| (format!("rock-{k}"), baker.piece(dir, &format!("rock-{k}"), strip, MAP, 2.0))).collect();
+    let mut pieces: Vec<(String, String)> = strips(rock, ROCK_TEXELS)
+        .iter()
+        .enumerate()
+        .map(|(k, strip)| (format!("rock-{k}"), baker.piece(dir, &format!("rock-{k}"), strip, MAP, 2.0)))
+        .collect();
     for (k, &(name, _, size, reach)) in LAND.iter().enumerate() {
         let part = Mesh { vertices: land.vertices.clone(), indices: land.indices.chunks(3).filter(|t| ring(t) == k).flatten().copied().collect() };
         pieces.push((name.to_string(), baker.piece(dir, name, &part, size, reach)));
@@ -55,10 +59,12 @@ pub fn export(
         let (lo, hi) = (Vec3::new(p.lo.x, floor, p.lo.y), Vec3::new(p.hi.x, p.top, p.hi.y));
         let (mesh, _, t) = generate(f, p.voxel, stage, sampler, Some((lo, hi)));
         println!("patch {k}: {} tris at {} m, field {:.0} ms", mesh.triangles(), p.voxel, t.field_ms);
-        let name = format!("patch-{k}");
-        let mut entry = baker.piece(dir, &name, &mesh, MAP, 0.5);
-        entry.push_str(&format!(r#", "box": [{}, {}, {}, {}, {}, {}], "voxel": {}"#, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, p.voxel));
-        pieces.push((name, entry));
+        for (j, strip) in strips(&unburied(&mesh, floor + p.voxel), PATCH_TEXELS).iter().enumerate() {
+            let name = format!("patch-{k}-{j}");
+            let mut entry = baker.piece(dir, &name, strip, MAP, 0.5);
+            entry.push_str(&format!(r#", "box": [{}, {}, {}, {}, {}, {}], "voxel": {}"#, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, p.voxel));
+            pieces.push((name, entry));
+        }
     }
     let (lo, hi) = f.bounds();
     let bed = f.bed_normal();
@@ -81,8 +87,8 @@ pub fn export(
     std::fs::write(dir.join("scene.json"), json).unwrap();
 }
 
-/// The rock cut across x into strips of equal area, as many as its maps need to reach `ROCK_TEXELS`.
-fn strips(rock: &Mesh) -> Vec<Mesh> {
+/// The rock cut across x into strips of equal area, as many as its maps need to hold `texels` per metre.
+fn strips(rock: &Mesh, texels: f32) -> Vec<Mesh> {
     let tris: Vec<(f32, f32)> = rock
         .indices
         .chunks(3)
@@ -93,7 +99,7 @@ fn strips(rock: &Mesh) -> Vec<Mesh> {
         .collect();
     let area: f32 = tris.iter().map(|t| t.1).sum();
     // Charts and their gutters fill about half a map.
-    let count = (area * ROCK_TEXELS * ROCK_TEXELS / (0.5 * (MAP * MAP) as f32)).ceil().max(1.0) as usize;
+    let count = (area * texels * texels / (0.5 * (MAP * MAP) as f32)).ceil().max(1.0) as usize;
     let mut order: Vec<usize> = (0..tris.len()).collect();
     order.sort_by(|&a, &b| tris[a].0.total_cmp(&tris[b].0));
     let mut out = vec![Vec::new(); count];

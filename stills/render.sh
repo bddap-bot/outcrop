@@ -14,6 +14,9 @@ mkdir -p "$work/scenes" "$work/assets" "$work/batches" "$work/out"
 in_shell() { nix-shell "$here/shell.nix" --run "$1"; }
 query() { in_shell "cd '$here' && python3 -c \"import shots; $1\""; }
 
+# What is cached (scenes, batches) is kept under a key of everything that shapes it, so a change starts it afresh.
+crate=$(cat "$repo"/src/*.rs "$repo"/src/*.wgsl "$repo"/src/kinds/*.rs | sha256sum | cut -c1-12)
+
 mapfile -t names < <(if [ $# -gt 0 ]; then printf '%s\n' "$@"; else query 'print(*shots.SHOTS, sep=chr(10))'; fi)
 
 (cd "$repo" && nix-shell --run 'cargo build --release')
@@ -21,9 +24,9 @@ bin=${CARGO_TARGET_DIR:-$repo/target}/release/outcrop
 
 for name in "${names[@]}"; do
   scene=$(query "print(shots.SHOTS['$name']['formation'])")
-  if [ ! -f "$work/scenes/$scene/scene.json" ]; then
+  if [ ! -f "$work/scenes/$scene-$crate/scene.json" ]; then
     args=$(query "print(shots.SCENES['$scene'])")
-    (cd "$repo" && nix-shell --run "$bin scene $args --out '$work/scenes/$scene'")
+    (cd "$repo" && nix-shell --run "$bin scene $args --out '$work/scenes/$scene-$crate'")
   fi
 done
 in_shell "python3 -I '$here/assets.py' '$work/assets'"
@@ -31,13 +34,12 @@ in_shell "python3 -I '$here/assets.py' '$work/assets'"
 for name in "${names[@]}"; do
   scene=$(query "print(shots.SHOTS['$name']['formation'])")
   batches=${BATCHES:-$(query "print(shots.SHOTS['$name'].get('batches', 4))")}
-  # Batches are kept under a key of everything that shapes them, so a change starts the still afresh.
-  key=$( (query "print(repr(shots.SHOTS['$name']), shots.SCENES['$scene'])"; cat "$here"/build.py "$here"/props.py) | sha256sum | cut -c1-12)
+  key=$( (echo "$crate"; query "print(repr(shots.SHOTS['$name']), shots.SCENES['$scene'])"; cat "$here"/build.py "$here"/props.py) | sha256sum | cut -c1-12)
   dir="$work/batches/$name@$scale-$key"
   mkdir -p "$dir"
   for ((k = 0; k < batches; k++)); do
     [ -f "$dir/$k.exr" ] && continue
-    in_shell "blender -b --factory-startup --python-exit-code 1 -P '$here/build.py' -- '$name' '$work/scenes/$scene' '$work/assets' $k '$dir/part.exr' --scale $scale" >"$dir/$k.log" 2>&1
+    in_shell "blender -b --factory-startup --python-exit-code 1 -P '$here/build.py' -- '$name' '$work/scenes/$scene-$crate' '$work/assets' $k '$dir/part.exr' --scale $scale" >"$dir/$k.log" 2>&1
     mv "$dir/part.exr" "$dir/$k.exr"
   done
   files=$(for ((k = 0; k < batches; k++)); do printf "'%s' " "$dir/$k.exr"; done)

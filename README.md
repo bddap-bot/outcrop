@@ -341,8 +341,8 @@ since, so their blocks and cracks are laid out differently:
 ## Fine detail
 
 The mesh stops at its cell size, 6 cm in these pictures. Below that the detail is computed per
-pixel, in the fragment shader, from noise in the same world space: grain down to a couple of
-millimetres, laminae that follow the bedding, pock marks and hairline cracks. It shades as relief
+pixel, in the fragment shader, from noise in the same world space: grain down to a fraction of a
+millimetre, laminae that follow the bedding, pock marks and hairline cracks. It shades as relief
 (a perturbed normal and darkened hollows), costs no triangles, and each octave fades out before it
 gets smaller than a pixel, so distant rock does not shimmer. A butte's cliff face from about two metres, left the mesh
 alone, right with the detail on:
@@ -527,7 +527,8 @@ field. Four are close views of fine detail; the others stand people, a tent, tre
 `outcrop scene` writes what an offline renderer needs and nothing it must work out again: the formation's mesh, cut
 into strips that each get maps of their own, so the rock carries about 160 texels per metre; the land in three rings
 around the formation's axis, finest near it; and for a close view a patch, a box of ground in which the rock is meshed
-again at a centimetre or so and mapped at about a millimetre. Each piece is a PLY mesh with a colour map and a normal
+again at a centimetre or so, cut into strips like the rock, and mapped at about 0.6 mm, about a pixel's width at
+full size in the close views. Each piece is a PLY mesh with a colour map and a normal
 map in world space, both baked from `DETAIL_WGSL`'s `material` (the same function the viewer shades each pixel with)
 by drawing the mesh into its own unwrapped charts on the GPU, so grain, laminae, cracks, lichen, moss and veins reach
 the path tracer from the one definition.

@@ -611,7 +611,7 @@ SHOTS = [
                 step(4, ALL, "--layers", "streaks", "--detail", "1"),
                 "+ per-pixel relief",
                 "h = Σᵢ 0.011 · 0.6ⁱ γ κᵢ (v(9 · 2.17ⁱ p) − ½) + laminae − cracks",
-                code("src/detail.wgsl", "for (var i = 0; i < 6; i++) {", "let line = min(abs(vnoise(q * 1.7 + 3.0) - 0.5)"),
+                code("src/detail.wgsl", "for (var i = 0; i < 8; i++) {", "let line = min(abs(vnoise(q * 1.7 + 3.0) - 0.5)"),
             ),
             panel(
                 step(4, ALL, "--layers", "streaks", "--detail", "1"),
