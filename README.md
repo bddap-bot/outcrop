@@ -519,6 +519,13 @@ tall, each pixel drawn four times as wide:
 
 ## Path-traced stills
 
+![nine stills, path traced](docs/stills/path-traced.jpg)
+
+Left to right, top to bottom: columns seed 6, butte seed 15, arch seed 1, hoodoos seed 77 and dome seed 12, each
+with people, a tent, plants or birds for scale; then close views of the columns' joints, lichen on tor seed 42, the
+arch's banded sandstone and the butte's cliff face. They show the formations as they stood at commit `7c7aa2a`; the
+domes and columns have changed since.
+
 The [stills release](https://github.com/bddap-bot/outcrop/releases/tag/stills) holds nine pictures at 3840×2160,
 path traced: sunlight and sky light from a physical sky model, global illumination, air that thins with height and
 scatters forward around a low sun, a high deck of broken cloud that throws its shadows across the land, and depth of
