@@ -370,13 +370,17 @@ f = \mathrm{smax}_{0.15}\Big(\mathrm{smin}_{0.5}\big(\mathrm{smin}_{0.4}(\text{s
 **A spire** is a rounded rectangle whose half widths shrink with height and beds:
 
 ```math
-w(y) = \underbrace{(1 - 0.2t)}_{\text{capped}}\ \text{or}\ \underbrace{(1 - 0.7t^2)}_{\text{bare}}\ \cdot\ \big(1 - \nu\,\mathrm{soft}(y)(1 - 0.5\,\text{cap})\big)\ \cdot\ \big(1 + (b - 1)\,\text{cap}\big)\ \cdot\ (1 + 0.12\,N),\qquad t = y/H_s
+w(y) = \underbrace{(1 - 0.2t)}_{\text{capped}}\ \text{or}\ \underbrace{(1 - 0.7t^2)}_{\text{before caps}}\ \cdot\ \big(1 - \nu\,\mathrm{soft}(y)(1 - 0.5\,\text{cap})\big)\ \cdot\ \big(1 + (b - 1)\,\text{cap}\big)\ \cdot\ (1 + 0.12\,N),\qquad t = y/H_s
 ```
 
 $\nu = U(0.38, 0.5)$ (up to 0.6 for a crown or tower) is the neck: a soft bed pulls every spire in at the same height, so they bulge and neck together
 along the row (across slice). A rounded rectangle, not an ellipse, because its distance grows no faster than its half
-widths do. The top is $\mathrm{smax}$ with $y - H_s$ (k 0.35 under a cap, 0.8 for a bare spire, which wears to a
-point). 75% of spires keep a cap; a capped spire stands at 0.8–1 of the fin (0.88–1 in a crown), a bare one at 0.6–0.85.
+widths do. The top is $\mathrm{smax}$ with $y - H_s$ (k 0.35 under a cap, 0.8 before the caps form). Once the caps form, a spire that
+lost its cap is a worn stub: its width is $\max(1 - 0.7t^2,\ 1 - 0.3t)\,\max\big(0.3,\ 1 - (1 + 0.4o)\,\nu\,\mathrm{soft}(y) - 0.15\,o\,\pi\big)\,(1 + 0.12\,N)$,
+where the parting $\pi$ is 1 on a contact between beds (where their colours meet) and fades out 0.2 m from it, and
+$o = S(0.25H_s, 0.45H_s, y)$ is how far it stands in the open, about where its talus gives way, so above that it
+stands as a stack of its beds; its top, $0.6N$ uneven, is rounded by $\mathrm{smax}$ with k $\max(0.3,\ 0.7\,h_{\min})$, $h_{\min}$ its
+lesser half width in metres. 75% of spires keep a cap; a capped spire stands at 0.8–1 of the fin (0.88–1 in a crown), a worn one at 0.6–0.85.
 Each cap's breadth $b$ is $U(1, 1.35)$ of its spire's width ($U(1, 1.3)$ in a crown).
 Rills are $\mathrm{ridged}(1.1x, 0.05y, 1.1z)$, stretched twenty times in height so they run straight down, cutting in
 by $0.6\,w\,\text{rills}$ except on the cap.

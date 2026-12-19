@@ -396,15 +396,15 @@ SHOTS = [
             panel(
                 step(3, 1),
                 "spires: rounded rectangles, narrowing upward",
-                "w(y) = 1 − 0.2t capped,  1 − 0.7t² bare\nt = y / H_s",
-                code("src/kinds/hoodoos.rs", "let taper = if s.capped { 1.0 - 0.2 * t } else { 1.0 - 0.7 * t * t };", "let side = rect(rel, half, 0.8 * half.min_element());"),
+                "w(y) = 1 − 0.2t capped,  1 − 0.7t² before caps\nt = y / H_s",
+                code("src/kinds/hoodoos.rs", "let (taper, cap, worn) = match top {", "let side = rect(rel, half, 0.8 * half.min_element());"),
             ),
             None,
             panel(
                 step(3, 2),
                 "+ necks at every soft bed",
                 "w ← w (1 − ν soft(y)(1 − 0.5 cap)) (1 + (b − 1) cap)",
-                code("src/kinds/hoodoos.rs", "let neck = self.neck * soft * (1.0 - 0.5 * cap);", "let mut width = taper * (1.0 - neck) * (1.0 + (s.brim - 1.0) * cap);"),
+                code("src/kinds/hoodoos.rs", "let neck = self.neck * soft * (1.0 - 0.5 * cap)", "let mut width = taper * (1.0 - neck - fret).max(0.3) * (1.0 + (s.brim - 1.0) * cap);"),
             ),
             panel(
                 step(3, 3),
@@ -421,8 +421,8 @@ SHOTS = [
             panel(
                 step(3, ALL),
                 "+ caps",
-                "top: smax₀.₃₅ capped, smax₀.₈ bare\ncap = S(H_s − 1, H_s − 0.6, y)",
-                code("src/kinds/hoodoos.rs", "smoothstep(s.height - 1.0, s.height - 0.6, y)", "s.capped &= stage.has(Stage::Structure, 4);", "p.y - top, if s.capped { 0.35 } else { 0.8 })"),
+                "cap = S(H_s − 1, H_s − 0.6, y),  top smax₀.₃₅\nworn: w = max(1 − 0.7t², 1 − 0.3t) max(0.3, 1 − (1 + 0.4o)ν soft − 0.15oπ)\no = S(0.25H_s, 0.45H_s, y)",
+                code("src/kinds/hoodoos.rs", "smoothstep(s.height - 1.0, s.height - 0.6, y)", "let fret = if worn > 0.0", "let (top, k) = match top {"),
             ),
             panel(step(4, ALL), "finished, coloured", "f ← 0.35 f  (found by trial, for the mesher)", code("src/kinds/hoodoos.rs", "const SLOPE: f32 = 0.35;", "d * SLOPE")),
         ],

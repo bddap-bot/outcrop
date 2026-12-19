@@ -1,7 +1,9 @@
 use crate::cover::NO_VEIN;
 use crate::noise::{fbm, ridged};
 use crate::shape::{smoothstep, Rng};
+use crate::talus::{Lump, Talus};
 use crate::{Formation, Mesh, Sampled, Stage, Vertex};
+use core::f32::consts::{FRAC_PI_2, FRAC_PI_3};
 use glam::{Mat3, Vec2, Vec3};
 use rayon::prelude::*;
 
@@ -290,7 +292,11 @@ impl Near {
 fn stones(f: &Formation, land: &Land, mesh: &mut Mesh) {
     let mut r = Rng(f.seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x570e);
     let t = f.top();
-    lay(f, land, &mut r, &LOOSE, mesh, |r| {
+    let strays = f.field.talus.get().map(|talus| {
+        let (lump, colors) = talus.strays(&f.words);
+        Strays { talus, lump, colors }
+    });
+    lay(f, land, &mut r, &LOOSE, strays.as_ref().filter(|s| !s.colors.is_empty()), mesh, |r| {
         let far = r.f() < 0.3;
         let out = if far { r.f().powi(2) * land.standing * 3.0 } else { -0.7 * t * (1.0 - r.f()).ln() };
         let way = Vec2::from_angle(r.angle());
@@ -303,7 +309,9 @@ fn stones(f: &Formation, land: &Land, mesh: &mut Mesh) {
     if f.country_top(0.0, 0.0).is_none() {
         return;
     }
-    lay(f, land, &mut r, &RUBBLE, mesh, |r| {
+    // A stream of its own, so the loose stones' draws leave the rubble where it lies.
+    let mut r = Rng(f.seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x2b1e);
+    lay(f, land, &mut r, &RUBBLE, None, mesh, |r| {
         // As many at each distance out, so they lie thickest near the formation.
         let at = Vec2::from_angle(r.angle()) * SLOPE_REACH * r.f();
         let h = land.ground(at.x, at.y).1?;
@@ -328,12 +336,28 @@ struct Stones {
     dust: (f32, f32),
 }
 
+/// What rolled out over the plain from a formation's talus: how its rock breaks, and its biggest pieces' colours.
+struct Strays<'a> {
+    talus: &'a Talus,
+    lump: Lump,
+    colors: Vec<Vec3>,
+}
+
 const LOOSE: Stones = Stones { count: STONES, levels: 3, size: 0.03, least: 0.06, most: 0.9, sharp: (16.0, 32.0), dust: (0.1, 0.35) };
 // A slope's rubble is many small pieces, fresh from the rim and too often moved to gather dust; coarser spheres serve,
 // since most are far off.
 const RUBBLE: Stones = Stones { count: 5000, levels: 2, size: 0.012, least: 0.06, most: 0.4, sharp: (25.0, 40.0), dust: (0.0, 0.1) };
 
-fn lay(f: &Formation, land: &Land, r: &mut Rng, stones: &Stones, mesh: &mut Mesh, mut pick: impl FnMut(&mut Rng) -> Option<Vec2>) {
+/// Lays `stones`, each one of `strays`' pieces where there are any, at the places `pick` gives.
+fn lay(
+    f: &Formation,
+    land: &Land,
+    r: &mut Rng,
+    stones: &Stones,
+    strays: Option<&Strays>,
+    mesh: &mut Mesh,
+    mut pick: impl FnMut(&mut Rng) -> Option<Vec2>,
+) {
     let (sphere, faces) = icosphere(stones.levels);
     let t = f.top();
     let mut laid = 0;
@@ -354,17 +378,33 @@ fn lay(f: &Formation, land: &Land, r: &mut Rng, stones: &Stones, mesh: &mut Mesh
             continue;
         }
         laid += 1;
-        let planes: Vec<(Vec3, f32)> = (0..14)
-            .map(|_| {
-                let n = Vec3::new(r.range(-1.0, 1.0), r.range(-1.0, 1.0), r.range(-1.0, 1.0)).normalize_or(Vec3::Y);
-                (n, r.range(0.78, 1.0))
-            })
-            .chain([(Vec3::NEG_Y, 0.55)])
-            .collect();
-        let sharp = r.range(stones.sharp.0, stones.sharp.1);
-        let squash = Vec3::new(1.0, r.range(0.45, 0.8), r.range(0.6, 1.0)) * size;
+        let stray = strays.map(|s| (s, s.colors[r.below(s.colors.len() as u32) as usize]));
+        let square = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z, Vec3::Y, Vec3::NEG_Y].map(|n| (n, 1.0));
+        // A piece keeps the faces it broke along, with an edge or a corner knocked off where it fell; a drum lies on
+        // its side. Only chunks roll this far: a flat slab slides and stops on the slope.
+        let chunk = |r: &mut Rng| Vec3::new(1.0, r.range(0.45, 0.8), r.range(0.6, 1.0));
+        let (planes, sharp, squash, lie): (Vec<(Vec3, f32)>, f32, Vec3, Mat3) = match stray {
+            Some((s, _)) => {
+                let (faces, sharp, lie) = match s.lump {
+                    Lump::Block => (square.to_vec(), r.range(40.0, 60.0), Mat3::IDENTITY),
+                    Lump::Boulder => (square.to_vec(), r.range(6.0, 10.0), Mat3::IDENTITY),
+                    Lump::Prism(_) => {
+                        let sides = (0..6).map(|k| (Vec3::new(((k as f32 + 0.5) * FRAC_PI_3).cos(), 0.0, ((k as f32 + 0.5) * FRAC_PI_3).sin()), 1.0));
+                        (sides.chain([(Vec3::Y, 1.4), (Vec3::NEG_Y, 1.4)]).collect(), r.range(40.0, 60.0), Mat3::from_rotation_x(FRAC_PI_2))
+                    }
+                };
+                let knocked = oblique(r, 3).into_iter().map(|(n, d)| (n, d * 1.4));
+                (faces.into_iter().chain(knocked).collect(), sharp, chunk(r), lie)
+            }
+            None => {
+                let planes = oblique(r, 14).into_iter().chain([(Vec3::NEG_Y, 0.55)]).collect();
+                (planes, r.range(stones.sharp.0, stones.sharp.1), chunk(r), Mat3::IDENTITY)
+            }
+        };
+        let squash = squash * size;
         let turn = Mat3::from_rotation_y(r.angle());
-        let sink = Vec3::Y * squash.y * r.range(0.15, 0.45);
+        let height = (lie * squash).y.abs();
+        let sink = Vec3::Y * height * r.range(0.15, 0.45);
         let tilt = Mat3::from_rotation_x(r.range(-0.25, 0.25)) * Mat3::from_rotation_z(r.range(-0.25, 0.25));
         let dust = r.range(stones.dust.0, stones.dust.1);
         let color = (f.rock_color_at(r.range(0.1, 0.9)) * WEATHERED * r.range(0.75, 1.0)).lerp(crate::shape::ground_at(at), dust);
@@ -375,7 +415,7 @@ fn lay(f: &Formation, land: &Land, r: &mut Rng, stones: &Stones, mesh: &mut Mesh
             .map(|&v| {
                 let inv: f32 = planes.iter().map(|(n, d)| (v.dot(*n).max(0.0) / d).powf(sharp)).sum::<f32>().powf(1.0 / sharp);
                 let rad = (1.0 / inv.max(0.6)) * (1.0 + 0.1 * fbm(v * 3.0, 3, nseed));
-                at + turn * tilt * (v * rad * squash) - sink
+                at + turn * tilt * lie * (v * rad * squash) - sink
             })
             .collect();
         let mut normals = vec![Vec3::ZERO; pos.len()];
@@ -389,17 +429,28 @@ fn lay(f: &Formation, land: &Land, r: &mut Rng, stones: &Stones, mesh: &mut Mesh
         for (p, n) in pos.iter().zip(normals) {
             let n = n.normalize_or(Vec3::Y);
             let ground = land.height(p.x, p.z);
-            let ao = (0.55 + 0.45 * smoothstep(-0.6, 0.7, n.y)) * (0.6 + 0.4 * smoothstep(0.0, 0.3 * squash.y, p.y - ground));
+            let ao = (0.55 + 0.45 * smoothstep(-0.6, 0.7, n.y)) * (0.6 + 0.4 * smoothstep(0.0, 0.3 * height, p.y - ground));
+            let (color, cover) = stray.map_or((color, [-1.0, -1.0, -1.0, NO_VEIN]), |(s, c)| f.stray(s.talus, c, *p, n));
             mesh.vertices.push(Vertex {
                 pos: p.to_array(),
                 normal: n.to_array(),
                 color: [color.x, color.y, color.z, ao],
                 detail: [p.y, 0.0, 1.0, 0.6],
-                cover: [-1.0, -1.0, -1.0, NO_VEIN],
+                cover,
             });
         }
         mesh.indices.extend(faces.iter().map(|&i| base + i));
     }
+}
+
+/// `n` planes cutting a stone, each a direction and how far out it cuts.
+fn oblique(r: &mut Rng, n: usize) -> Vec<(Vec3, f32)> {
+    (0..n)
+        .map(|_| {
+            let n = Vec3::new(r.range(-1.0, 1.0), r.range(-1.0, 1.0), r.range(-1.0, 1.0)).normalize_or(Vec3::Y);
+            (n, r.range(0.78, 1.0))
+        })
+        .collect()
 }
 
 /// A unit sphere subdivided from an icosahedron `levels` times, wound outward.
@@ -502,7 +553,7 @@ mod tests {
             let land = Land::new(&f, 3.0 * f.top(), open(&f));
             let mut mesh = Mesh { vertices: Vec::new(), indices: Vec::new() };
             let mut r = Rng(1);
-            lay(&f, &land, &mut r, &LOOSE, &mut mesh, |r| {
+            lay(&f, &land, &mut r, &LOOSE, None, &mut mesh, |r| {
                 Some(Vec2::from_angle(r.angle()) * f.field.talus.get().map_or(f.field.clear, |t| t.outer()) * r.range(1.0, 2.0))
             });
             let laid = mesh.vertices.len() / icosphere(LOOSE.levels).0.len();

@@ -270,6 +270,7 @@ impl Footprint {
 }
 
 #[cfg(not(target_arch = "spirv"))]
+#[derive(Clone, Copy)]
 pub enum Fallen {
     Piece(Vec3),
     Fines(Vec3),
@@ -283,6 +284,10 @@ words! {
         color: Vec3,
     }
 }
+
+// How dark a piece weathers in the open, as a share of its rock's colour, give or take.
+#[cfg(not(target_arch = "spirv"))]
+const RIND: (f32, f32) = (0.72, 0.12);
 
 // The most sizes of piece a talus has.
 const SIZES: usize = 4;
@@ -477,6 +482,18 @@ impl Talus {
     #[cfg(not(target_arch = "spirv"))]
     pub fn apron_top(&self) -> f32 {
         0.5 * self.apron * self.height
+    }
+
+    /// What may roll out onto the plain: how the rock breaks, and the biggest pieces' colours.
+    #[cfg(not(target_arch = "spirv"))]
+    pub fn strays(&self, w: &[u32]) -> (Lump, Vec<Vec3>) {
+        (self.lump, self.laid[0].cells.iter(w).filter_map(|c| c.get().map(|p| p.color)).collect())
+    }
+
+    /// A piece's colour once it has lain at `p` out in the open: the cliff's dark rind, not the rock under it.
+    #[cfg(not(target_arch = "spirv"))]
+    pub fn weathered(&self, color: Vec3, p: Vec3) -> Vec3 {
+        color * (RIND.0 + RIND.1 * perlin(p * 2.0, self.nseed ^ 9))
     }
 
     /// How far out from the axis, going `way`, the slope gives out under the plain.
@@ -718,8 +735,7 @@ impl Talus {
         let slab = self.slab(w, p, stage);
         let built = stage.has(Stage::Weathering, PIECES).then(|| self.pieces(w, p, stage));
         if let Some(color) = built.and_then(|(piece_d, piece)| piece.get().filter(|_| piece_d < d && piece_d < slab).map(|piece| piece.color)) {
-            // Out in the open a piece takes on the cliff's dark rind, not the colour of the rock under it.
-            return Some(Fallen::Piece(color * (0.72 + 0.12 * perlin(p * 2.0, self.nseed ^ 9))));
+            return Some(Fallen::Piece(self.weathered(color, p)));
         }
         // Fines wash down and out onto the plain, and grade into its sand over the lowest part of the slope, measured
         // against the slope's own height there, so the grit gives out higher on the cones and lower between them rather

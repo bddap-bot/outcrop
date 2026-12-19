@@ -60,7 +60,7 @@ are shallow notches over which the fin stays one wall. A few cut down to between
 height, and there the wall stands as separate posts. Rain runs straight down every face in rills, so the wall and the spires are fluted from top to foot by
 vertical gullies; the beds' colours show only faintly under them. Spires differ in width, from squat to thin, and in
 height; where they stand free they bulge at the hard beds and narrow at the soft ones. A cap of harder stone shelters
-most spires; a spire that lost its cap has worn lower and to a point. Some seeds give two fins side by side, some a
+most spires; a spire that lost its cap has worn lower, to a blunt, knobbed stub stacked bed on bed. Some seeds give two fins side by side, some a
 single stepped tower under its cap, and some a crown (seed 11 below): a short fin of stocky spires, unevenly spaced and of uneven heights, under caps of
 different breadths wider than their necks, some fallen, shoulder to shoulder and grown together below slots cut a third to three fifths of the way down, bulging
 and necking with the beds all along the row. Under some slots a window is worn through the row.
@@ -222,8 +222,8 @@ pieces thinning onto it, and the sand's ridges and hummocks rise only past where
 the sand is cut by the wind into low ridges a few metres apart, over low swells; between the rock and where the
 viewer stands lie hummocks a tenth to a quarter of a metre high, which the butte, dome and hoodoos stills do not show. Past where the viewer stands it rises
 into hills of the formation's own country rock: soil holds on gentle ground, and slopes and high ground take the
-rock's colour, banded where the rock is bedded. Kilometres out, ridges close the view. Loose stones of the same rock,
-of many sizes, lie about the floor, thickest near the foot and on the same side as the talus's pieces, shifted along
+rock's colour, banded where the rock is bedded. Kilometres out, ridges close the view. Loose stones that rolled off the
+talus, of many sizes, lie about the floor, broken and weathered as its pieces are (square blocks under a bedded cliff), thickest near the foot and on the same side as the talus's pieces, shifted along
 its runs rather than in them, and thinning with distance. Columns are the edge of a larger flow, so their valley side
 runs on past them (see [columns](#columns)), and small stones lie thick on its rubble slopes.
 

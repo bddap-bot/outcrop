@@ -542,30 +542,38 @@ impl Formation {
         self.body.surface(&self.words, self.unstretched(Vec3::new(0.0, u * self.top(), 0.0))).color
     }
 
+    /// A piece of talus `t` at `p`, facing `n`, of colour `color` once weathered: its colour coated as loose rock is,
+    /// and its layers.
+    fn piece(&self, t: &Talus, color: Vec3, p: Vec3, n: Vec3, e: &Exposure) -> (Vec3, [f32; 4]) {
+        let (color, _, mut cover) = self.cover.apply(color, FALLEN, true, p, n, e);
+        cover[3] = NO_VEIN;
+        (shape::ground_tint(color, p, t.dusted()), cover)
+    }
+
+    /// A piece of talus `t` of colour `color` that rolled out onto the open plain, at `p` and facing `n`.
+    fn stray(&self, t: &Talus, color: Vec3, p: Vec3, n: Vec3) -> (Vec3, [f32; 4]) {
+        self.piece(t, t.weathered(color, p), p, n, &Exposure { sky: 1.0, shelter: 0.0, lip: 0.0, broad: n })
+    }
+
     /// The surface at `p` once weathered, with as much talus as `stage` builds, where the body's own field (`carve` at
     /// the last stage) is `rock`.
     fn surface(&self, p: Vec3, n: Vec3, e: &Exposure, rock: f32, stage: Stage) -> (Surface, [f32; 4]) {
         let mut s = self.body.surface(&self.words, self.unstretched(p));
         let talus = self.field.talus.get().filter(|_| stage.has(Stage::Weathering, talus::SLOPE));
-        let fallen = talus.and_then(|t| t.at(&self.words, rock, p, stage));
-        match fallen {
-            Some(Fallen::Piece(c)) => (s.color, s.fresh) = (c, FALLEN),
-            Some(Fallen::Fines(c)) => (s.color, s.fresh, s.lamination, s.grain, s.cracks) = (c, FINES, 0.0, 1.0, 0.0),
-            None => {}
+        let fallen = talus.and_then(|t| t.at(&self.words, rock, p, stage).map(|f| (t, f)));
+        if let Some((t, Fallen::Piece(c))) = fallen {
+            let (color, cover) = self.piece(t, c, p, n, e);
+            return (Surface { color, fresh: FALLEN, ..s }, cover);
         }
-        let (color, fresh, mut cover) = self.cover.apply(s.color, s.fresh, matches!(fallen, Some(Fallen::Piece(_))), p, n, e);
+        if let Some((_, Fallen::Fines(c))) = fallen {
+            (s.color, s.fresh, s.lamination, s.grain, s.cracks) = (c, FINES, 0.0, 1.0, 0.0);
+        }
+        let (color, fresh, mut cover) = self.cover.apply(s.color, s.fresh, false, p, n, e);
         let mut dusted = shape::DUSTED;
-        match fallen {
-            Some(Fallen::Piece(_)) => {
-                cover[3] = NO_VEIN;
-                dusted = talus.map_or(dusted, |t| t.dusted());
-            }
-            // Loose debris is the dust, and is turned over too often to grow lichen or moss.
-            Some(Fallen::Fines(_)) => {
-                cover = [-1.0, -1.0, -1.0, NO_VEIN];
-                dusted = talus.map_or(dusted, |t| t.dusted());
-            }
-            None => {}
+        // Loose debris is the dust, and is turned over too often to grow lichen or moss.
+        if let Some((t, _)) = fallen {
+            cover = [-1.0, -1.0, -1.0, NO_VEIN];
+            dusted = t.dusted();
         }
         // A rind is pitted and rough where a fresh break is clean; loose debris is neither.
         if fallen.is_none() {

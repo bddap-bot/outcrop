@@ -247,11 +247,16 @@ impl Strata {
         }
     }
 
+    /// The bed coordinate as the rock's colours and relief show it, its contacts wandering.
+    pub fn seen(&self, p: Vec3) -> f32 {
+        self.coord(p) + 0.12 * perlin(p * 0.9, self.nseed ^ 61)
+    }
+
     /// A bed's colour, grading into its neighbours' across a contact that wanders, and stained below by the bed above,
     /// whose colour washes down over it in streaks that fade with depth under the contact.
     #[cfg(not(target_arch = "spirv"))]
     pub fn banded(&self, w: &[u32], p: Vec3) -> Vec3 {
-        let b = self.coord(p) + 0.12 * perlin(p * 0.9, self.nseed ^ 61);
+        let b = self.seen(p);
         let (i, below, above) = self.layer_at(w, b);
         let color = |k: usize| self.layers.get(w, k.min(self.layers.len() - 1)).color;
         let grade = 0.2 * (below + above);

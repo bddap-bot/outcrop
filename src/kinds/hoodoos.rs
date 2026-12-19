@@ -102,6 +102,10 @@ const SLOPE: f32 = 0.35;
 const BLEND: f32 = 0.5;
 // How steeply the wall's top climbs from a slot's floor toward the spires either side, least and most.
 const CLIMB: (f32, f32) = (0.8, 2.5);
+// How much further a spire's soft beds retreat once it has lost its cap.
+const WORN_NECK: f32 = 1.4;
+// How far a worn spire is drawn in along each bed's contact, as a fraction of its width.
+const PARTING: f32 = 0.15;
 
 words! {
     struct Spire {
@@ -158,6 +162,19 @@ words! {
     }
 }
 
+/// What stands at a spire's top.
+#[derive(Clone, Copy)]
+#[repr(u32)]
+enum Top {
+    /// Before the caps form, every spire narrows to its top alike.
+    Rising,
+    /// A cap of the hard bed shelters the spire under it.
+    Capped,
+    /// Its cap fell: rain reaches its top, which wears blunt and knobbed, and where it stands out of its talus its soft
+    /// beds retreat further and it is drawn in along each bed's contact, so it stands as a stack of its beds.
+    Worn,
+}
+
 fn profile(height: f32, half_length: f32, along: f32) -> f32 {
     let end = (along / half_length).clamp(-1.0, 1.0);
     height * (1.0 - 0.15 * end * end)
@@ -194,7 +211,7 @@ impl Fin {
             .map(|&w| {
                 let along = start + w * 0.5;
                 start += w;
-                // Caps are one hard bed, so they stand level; a spire that lost its cap wears down faster and to a point.
+                // Caps are one hard bed, so they stand level; a spire that lost its cap wears down faster.
                 let capped = count == 1 || r.f() >= habit.bare;
                 let height = profile(height, half_length, along) * if capped { r.range(habit.capped.0, habit.capped.1) } else { r.range(0.6, 0.85) };
                 let half = Vec2::new(w * 0.5 * r.range(habit.girth.0, habit.girth.1), half_width * r.range(0.6, 0.95));
@@ -371,6 +388,18 @@ impl Hoodoos {
         self.strata.smooth_softness(w, self.strata.coord(p), BLEND)
     }
 
+    /// How near `p` lies to a contact between two beds, from 1 on it to 0 a fifth of a metre off.
+    fn parting(&self, w: &[u32], p: Vec3) -> f32 {
+        let (_, below, above) = self.strata.layer_at(w, self.strata.seen(p));
+        smoothstep(0.2, 0.0, below.min(above))
+    }
+
+    /// How far a spire stands in the open at height `y`: from 0 a quarter of the way up it to 1 at nearly half, about
+    /// where the talus banked at its foot gives way.
+    fn exposed(s: &Spire, y: f32) -> f32 {
+        smoothstep(0.25 * s.height, 0.45 * s.height, y)
+    }
+
     /// How much of a spire's top bed is its cap: the harder stone that sheltered it.
     fn cap(s: &Spire, y: f32) -> f32 {
         if s.capped {
@@ -381,12 +410,18 @@ impl Hoodoos {
     }
 
     /// `join` is how far a waisted spire reaches toward its neighbours where it is grown together with them.
-    fn spire(&self, s: &Spire, at: Vec2, p: Vec3, soft: f32, rills: f32, join: f32) -> f32 {
+    #[allow(clippy::too_many_arguments)]
+    fn spire(&self, w: &[u32], s: &Spire, top: Top, at: Vec2, p: Vec3, soft: f32, rills: f32, join: f32) -> f32 {
         let t = (p.y / s.height).clamp(0.0, 1.0);
-        let cap = Self::cap(s, p.y);
-        let taper = if s.capped { 1.0 - 0.2 * t } else { 1.0 - 0.7 * t * t };
-        let neck = self.neck * soft * (1.0 - 0.5 * cap);
-        let mut width = taper * (1.0 - neck) * (1.0 + (s.brim - 1.0) * cap);
+        let (taper, cap, worn) = match top {
+            Top::Rising => (1.0 - 0.7 * t * t, 0.0, 0.0),
+            Top::Capped => (1.0 - 0.2 * t, Self::cap(s, p.y), 0.0),
+            Top::Worn => ((1.0 - 0.7 * t * t).max(1.0 - 0.3 * t), 0.0, Self::exposed(s, p.y)),
+        };
+        let neck = self.neck * soft * (1.0 - 0.5 * cap) * (1.0 + (WORN_NECK - 1.0) * worn);
+        let fret = if worn > 0.0 { PARTING * worn * self.parting(w, p) } else { 0.0 };
+        // A soft bed that is also a contact would otherwise cut a worn spire through.
+        let mut width = taper * (1.0 - neck - fret).max(0.3) * (1.0 + (s.brim - 1.0) * cap);
         let rel = Vec2::new(at.x - s.along, at.y);
         // Held off the axis, deep inside the rock, where the direction around it turns faster than distance.
         let around = rel / rel.length().max(0.4 * s.half.min_element() * (0.875 * width).max(0.18));
@@ -395,9 +430,14 @@ impl Hoodoos {
         let half = Vec2::new(s.half.x * width + join * s.span * (0.5 + 0.6 * width), s.half.y * width);
         // A rounded rectangle rather than an ellipse: its distance grows by no more than its half widths do with height.
         let side = rect(rel, half, 0.8 * half.min_element());
-        let top = s.height + if s.capped { 0.3 * perlin(Vec3::new(p.x * 0.6, s.phase, p.z * 0.6), self.nseed ^ 29) } else { 0.0 };
+        let knobs = perlin(Vec3::new(p.x * 0.6, s.phase, p.z * 0.6), self.nseed ^ 29);
+        let (top, k) = match top {
+            Top::Rising => (s.height, 0.8),
+            Top::Capped => (s.height + 0.3 * knobs, 0.35),
+            Top::Worn => (s.height + 0.6 * knobs, (0.7 * half.min_element()).max(0.3)),
+        };
         // The cap is too hard to take rills.
-        smax(side + 0.6 * half.min_element() * rills * (1.0 - cap), p.y - top, if s.capped { 0.35 } else { 0.8 })
+        smax(side + 0.6 * half.min_element() * rills * (1.0 - cap), p.y - top, k)
     }
 
     fn fin(&self, w: &[u32], fin: &Fin, p: Vec3, stage: Stage) -> f32 {
@@ -418,10 +458,16 @@ impl Hoodoos {
         };
         let necked = if stage.has(Stage::Structure, 1) { soft } else { 0.0 };
         let spire = |i: usize| {
-            let mut s = fin.spires.get(w, i);
-            s.capped &= stage.has(Stage::Structure, 4);
+            let s = fin.spires.get(w, i);
+            let top = if !stage.has(Stage::Structure, 4) {
+                Top::Rising
+            } else if s.capped {
+                Top::Capped
+            } else {
+                Top::Worn
+            };
             let join = if fin.waisted && stage.has(Stage::Structure, 3) { fin.join(w, i, at.x - s.along, p.y) } else { 0.0 };
-            self.spire(&s, at, p, necked, rills, join)
+            self.spire(w, &s, top, at, p, necked, rills, join)
         };
         let mut spires = spire(0);
         for i in 1..fin.spires.len() {
@@ -466,14 +512,19 @@ impl Body for Hoodoos {
     }
 
     fn surface(&self, w: &[u32], p: Vec3) -> Surface {
-        let c = self.strata.banded(w, p).lerp(self.strata.plain(w, p), 0.5);
-        let mut cap = 0.0f32;
+        let (mut cap, mut worn) = (0.0f32, 0.0f32);
         for f in self.fins.iter(w) {
             let at = f.local(p);
             for s in f.spires.iter(w) {
-                cap = cap.max(Self::cap(&s, p.y) * smoothstep(1.1, 0.8, ((at - Vec2::new(s.along, 0.0)) / s.half).length()));
+                let on = smoothstep(1.1, 0.8, ((at - Vec2::new(s.along, 0.0)) / s.half).length());
+                cap = cap.max(Self::cap(&s, p.y) * on);
+                if !s.capped {
+                    worn = worn.max(Self::exposed(&s, p.y) * on);
+                }
             }
         }
+        // Rain washes a spire that lost its cap clean, so its beds show their own colours.
+        let c = self.strata.banded(w, p).lerp(self.strata.plain(w, p), 0.5 * (1.0 - worn));
         let pale = c.lerp(self.cap_color, 0.45) * (0.92 + 0.12 * perlin(p * 1.1, self.nseed ^ 19));
         Surface { color: c.lerp(pale, cap), lamination: 0.4 - 0.2 * cap, grain: 0.75, cracks: 0.1 + 0.3 * cap, fresh: 0.0 }
     }
