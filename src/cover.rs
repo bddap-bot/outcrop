@@ -57,7 +57,21 @@ impl Layers {
 
 /// `Vertex::cover[3]` where no vein is near: a vein covers only where its value lies within ±1.
 pub const NO_VEIN: f32 = 1e4;
+
+/// What `DETAIL_WGSL` draws per pixel over a vertex: its `Vertex::cover` and `Vertex::weather`.
+#[derive(Clone, Copy)]
+pub(crate) struct Laid {
+    pub cover: [f32; 4],
+    pub weather: [f32; 2],
+}
+
+impl Laid {
+    pub const BARE: Laid = Laid { cover: [-1.0, -1.0, -1.0, NO_VEIN], weather: [0.0, 0.0] };
+}
 const VEIN_REACH: f32 = 0.2;
+// The most a face's turning moves a streak across the fall line, in metres per radian. A rough cliff's face turns by
+// tenths of a radian from metre to metre; a larger reach swings its streaks sideways as they run down, into whorls.
+const STREAK_RADIUS: f32 = 2.5;
 
 /// How much of each layer a kind's rock and climate carry, 0 to about 1.
 #[derive(Clone, Copy)]
@@ -126,13 +140,12 @@ impl Cover {
                 }
             })
             .collect();
-        Cover { coats, veins, seed, top: hi.y, radius: 0.3 * (hi.x - lo.x).max(hi.z - lo.z), layers: Layers::ALL }
+        Cover { coats, veins, seed, top: hi.y, radius: (0.3 * (hi.x - lo.x).max(hi.z - lo.z)).min(STREAK_RADIUS), layers: Layers::ALL }
     }
 
     /// Gives the rock its weathered rind or fresh break, darkens it along streaks, and gives the per-pixel layers'
-    /// values for `Vertex::cover`: dust, lichen and moss cover where theirs is above 0, a vein where its value lies
-    /// within ±1. A `loose` piece has lain in the open since it fell and shows no scars.
-    pub fn apply(&self, color: Vec3, fresh: f32, loose: bool, p: Vec3, n: Vec3, e: &Exposure) -> (Vec3, f32, [f32; 4]) {
+    /// values (`Laid`). A `loose` piece has lain in the open since it fell and shows no scars.
+    pub fn apply(&self, color: Vec3, fresh: f32, loose: bool, p: Vec3, n: Vec3, e: &Exposure) -> (Vec3, f32, Laid) {
         let c = &self.coats;
         let s = self.seed;
         let open = smoothstep(0.15, 1.0, e.sky);
@@ -144,17 +157,20 @@ impl Cover {
         // steep faces the rind flakes off in scars a hand to an arm across.
         let spalls = if loose { 0.0 } else { c.spalls };
         let scarred = smoothstep(0.35, 0.55, e.shelter).max(if self.spalled(p) { 1.0 } else { 0.0 });
+        let scar = spalls * steep * scarred;
         let fresh = fresh.max(spalls * steep * scarred);
         let old = 1.0 - fresh;
         // Long exposure leaves a rind darker than the rock it coats, tinted by what stains it; a fresh break shows the
         // rock's own colour.
         let tint = (c.stain / (c.stain.element_sum() / 3.0)).powf(0.25);
         let mut color = (color * tint * 0.85).lerp(color * 1.25f32.min(1.0 / color.max_element()), fresh);
+        let mut stain = 0.0;
         if self.layers.has(Layer::Streaks) {
             // Water runs off any face steeper than a few tens of degrees, a dome's flanks included.
             let sloped = smoothstep(0.93, 0.65, e.broad.y);
             let w = sloped * rained * old * smoothstep(0.1, 0.8, p.y) * self.streak(p, e);
-            color = color.lerp(c.stain, (0.9 * c.streaks * w).min(0.7));
+            stain = (0.9 * c.streaks * w).min(0.7);
+            color = color.lerp(c.stain, stain);
         }
         let off = -1.0;
         let dust = if self.layers.has(Layer::Dust) {
@@ -180,7 +196,7 @@ impl Cover {
             off
         };
         let vein = if self.layers.has(Layer::Veins) { self.vein(p) } else { NO_VEIN };
-        (color, fresh, [dust, lichen, moss, vein])
+        (color, fresh, Laid { cover: [dust, lichen, moss, vein], weather: [scar, stain] })
     }
 
     // How strongly a streak stains here, 0 to 1. A streak is fed from a lip or from high on the face, runs straight

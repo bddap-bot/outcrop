@@ -1,4 +1,4 @@
-use crate::cover::NO_VEIN;
+use crate::cover::Laid;
 use crate::noise::{fbm, ridged};
 use crate::shape::{smoothstep, Rng};
 use crate::talus::{Lump, Talus};
@@ -184,7 +184,8 @@ impl<'a> Land<'a> {
             normal: n.to_array(),
             color: [color.x, color.y, color.z, sky],
             detail: [y, 0.0, 0.3 + 0.7 * bare, 0.3 * bare],
-            cover: [-1.0, -1.0, -1.0, NO_VEIN],
+            cover: Laid::BARE.cover,
+            weather: Laid::BARE.weather,
         }
     }
 }
@@ -430,13 +431,14 @@ fn lay(
             let n = n.normalize_or(Vec3::Y);
             let ground = land.height(p.x, p.z);
             let ao = (0.55 + 0.45 * smoothstep(-0.6, 0.7, n.y)) * (0.6 + 0.4 * smoothstep(0.0, 0.3 * height, p.y - ground));
-            let (color, cover) = stray.map_or((color, [-1.0, -1.0, -1.0, NO_VEIN]), |(s, c)| f.stray(s.talus, c, *p, n));
+            let (color, laid) = stray.map_or((color, Laid::BARE), |(s, c)| f.stray(s.talus, c, *p, n));
             mesh.vertices.push(Vertex {
                 pos: p.to_array(),
                 normal: n.to_array(),
                 color: [color.x, color.y, color.z, ao],
                 detail: [p.y, 0.0, 1.0, 0.6],
-                cover,
+                cover: laid.cover,
+                weather: laid.weather,
             });
         }
         mesh.indices.extend(faces.iter().map(|&i| base + i));

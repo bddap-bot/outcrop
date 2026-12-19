@@ -18,7 +18,7 @@ struct U {
 @group(1) @binding(1) var map_samp: sampler;
 @group(1) @binding(2) var colour_map: texture_2d<f32>;
 
-struct VIn { @location(0) pos: vec3<f32>, @location(1) nrm: vec3<f32>, @location(2) col: vec4<f32>, @location(3) detail: vec4<f32>, @location(4) cover: vec4<f32>, @location(5) uv: vec2<f32>, @location(6) tangent: vec4<f32> };
+struct VIn { @location(0) pos: vec3<f32>, @location(1) nrm: vec3<f32>, @location(2) col: vec4<f32>, @location(3) detail: vec4<f32>, @location(4) cover: vec4<f32>, @location(5) uv: vec2<f32>, @location(6) tangent: vec4<f32>, @location(7) weather: vec2<f32> };
 struct VOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) wpos: vec3<f32>,
@@ -28,12 +28,13 @@ struct VOut {
     @location(4) cover: vec4<f32>,
     @location(5) uv: vec2<f32>,
     @location(6) tangent: vec4<f32>,
+    @location(7) weather: vec2<f32>,
 };
 
 @vertex fn vs(v: VIn) -> VOut {
     var o: VOut;
     o.clip = u.view_proj * vec4<f32>(v.pos, 1.0);
-    o.wpos = v.pos; o.nrm = v.nrm; o.col = v.col; o.detail = v.detail; o.cover = v.cover; o.uv = v.uv; o.tangent = v.tangent;
+    o.wpos = v.pos; o.nrm = v.nrm; o.col = v.col; o.detail = v.detail; o.cover = v.cover; o.uv = v.uv; o.tangent = v.tangent; o.weather = v.weather;
     return o;
 }
 
@@ -170,7 +171,7 @@ fn dither(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
     let dist = length(i.wpos - u.cam.xyz);
     // A pixel's footprint stretches along the surface as the view grazes it.
     let footprint = dist * u.opt.x / sqrt(max(abs(dot(geo, (u.cam.xyz - i.wpos) / dist)), 0.02));
-    let mat = material(i.wpos, geo, col.rgb, i.detail, i.cover, u.bed.xyz, footprint, u.opt.y > 0.5);
+    let mat = material(i.wpos, geo, col.rgb, i.detail, i.cover, i.weather, u.bed.xyz, footprint, u.opt.y > 0.5);
     let albedo = mat.albedo;
     let n = mat.normal;
     let l = normalize(u.sun.xyz);

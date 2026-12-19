@@ -1,6 +1,10 @@
 """Builds one still's scene in Blender from the crate's export and renders one batch of its samples.
 
 blender -b --factory-startup --python-exit-code 1 -P stills/build.py -- <shot> <scene dir> <assets dir> <batch> <out.exr> [--scale s]
+    [--region x0,y0,x1,y1]
+
+--region renders only that part of the frame, as fractions of its width and height from the bottom left, to look at
+a close view's detail at full size.
 """
 
 import json
@@ -20,14 +24,19 @@ def clear():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def image(path, colour):
+def image(path, colour, shrink=1):
     img = bpy.data.images.load(path, check_existing=True)
     img.colorspace_settings.name = "sRGB" if colour else "Non-Color"
+    if shrink > 1:
+        img.scale(img.size[0] // shrink, img.size[1] // shrink)
     return img
 
 
-def surface_material(name, albedo, normal, roughness):
-    """The baked colour, and the baked world-space normal turned into Blender's axes."""
+def surface_material(name, albedo, normal, roughness, reach=None, shrink=1, wet=0.0):
+    """The baked colour, the baked world-space normal turned into Blender's axes, and with a `reach`, the surface moved
+    along its normal by the height in the normal map's alpha, which spans `reach` metres either side of the mesh. Maps
+    are shrunk by `shrink` where the view cannot resolve them. After rain (`wet` above 0) the surface is darker and
+    glossy where water still films it, in patches as it dries."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -36,11 +45,34 @@ def surface_material(name, albedo, normal, roughness):
     bsdf.inputs["Roughness"].default_value = roughness
     bsdf.inputs["Specular IOR Level"].default_value = 0.25
     col = n.new("ShaderNodeTexImage")
-    col.image = image(albedo, True)
+    col.image = image(albedo, True, shrink)
     col.interpolation = "Cubic"
     links.new(col.outputs["Color"], bsdf.inputs["Base Color"])
+    if wet:
+        pos = n.new("ShaderNodeNewGeometry")
+        patches = n.new("ShaderNodeTexNoise")
+        patches.inputs["Scale"].default_value = 0.6
+        patches.inputs["Detail"].default_value = 8
+        links.new(pos.outputs["Position"], patches.inputs["Vector"])
+        film = n.new("ShaderNodeMapRange")
+        film.inputs["From Min"].default_value = 0.42 - 0.3 * wet
+        film.inputs["From Max"].default_value = 0.5 - 0.3 * wet
+        links.new(patches.outputs["Fac"], film.inputs["Value"])
+        dark = n.new("ShaderNodeMix")
+        dark.data_type = "RGBA"
+        dark.blend_type = "MULTIPLY"
+        dark.inputs["B"].default_value = (0.45, 0.45, 0.45, 1)
+        links.new(film.outputs[0], dark.inputs["Factor"])
+        links.new(col.outputs["Color"], dark.inputs["A"])
+        links.new(dark.outputs["Result"], bsdf.inputs["Base Color"])
+        gloss = n.new("ShaderNodeMapRange")
+        gloss.inputs["To Min"].default_value = roughness
+        gloss.inputs["To Max"].default_value = 0.12
+        links.new(film.outputs[0], gloss.inputs["Value"])
+        links.new(gloss.outputs[0], bsdf.inputs["Roughness"])
+        bsdf.inputs["Specular IOR Level"].default_value = 0.5
     nrm = n.new("ShaderNodeTexImage")
-    nrm.image = image(normal, False)
+    nrm.image = image(normal, False, shrink)
     nrm.interpolation = "Linear"
     unpack = n.new("ShaderNodeVectorMath")
     unpack.operation = "MULTIPLY_ADD"
@@ -61,22 +93,67 @@ def surface_material(name, albedo, normal, roughness):
     norm.operation = "NORMALIZE"
     links.new(comb.outputs[0], norm.inputs[0])
     links.new(norm.outputs[0], bsdf.inputs["Normal"])
+    if reach:
+        nrm.image.alpha_mode = "CHANNEL_PACKED"
+        disp = n.new("ShaderNodeDisplacement")
+        disp.inputs["Midlevel"].default_value = 0.5
+        disp.inputs["Scale"].default_value = 2.0 * reach
+        links.new(nrm.outputs["Alpha"], disp.inputs["Height"])
+        links.new(disp.outputs[0], n["Material Output"].inputs["Displacement"])
+        m.displacement_method = "DISPLACEMENT"
     return m
 
 
-def piece(scene_dir, name, entry, roughness, cut=None):
+def piece(scene_dir, name, entry, roughness, cut=None, shrink=1, wet=0.0):
     path = os.path.join(scene_dir, entry["mesh"])
     bpy.ops.wm.ply_import(filepath=path, forward_axis="NEGATIVE_Z", up_axis="Y")
     ob = bpy.context.selected_objects[0]
     ob.name = name
+    reach = entry.get("height_reach")
     ob.data.materials.append(
-        surface_material(name, os.path.join(scene_dir, entry["albedo"]), os.path.join(scene_dir, entry["normal"]), roughness)
+        surface_material(name, os.path.join(scene_dir, entry["albedo"]), os.path.join(scene_dir, entry["normal"]), roughness, reach, shrink, wet)
     )
     for poly in ob.data.polygons:
         poly.use_smooth = True
+    if reach:
+        ob["reach"] = reach
     if cut:
         remove_inside(ob, cut)
     return ob
+
+
+def displace_in_view(cam):
+    """Dices the faces of each piece with a height map that the camera frames to a few pixels and moves them by it, so
+    the relief shadows itself and breaks the outline. Dicing costs memory per face diced, so the faces out of frame
+    stay as they are, in a copy that still casts its shadows."""
+    import bmesh
+    from bpy_extras.object_utils import world_to_camera_view
+
+    scene = bpy.context.scene
+    for ob in [o for o in scene.objects if "reach" in o]:
+        mw = ob.matrix_world
+        seen = []
+        for v in ob.data.vertices:
+            q = world_to_camera_view(scene, cam, mw @ v.co)
+            seen.append(q.z > 0 and -0.05 < q.x < 1.05 and -0.05 < q.y < 1.05)
+        rest = ob.copy()
+        rest.data = ob.data.copy()
+        scene.collection.objects.link(rest)
+        flat = ob.active_material.copy()
+        flat.displacement_method = "BUMP"
+        rest.data.materials[0] = flat
+        for target, keep in ((ob, True), (rest, False)):
+            bm = bmesh.new()
+            bm.from_mesh(target.data)
+            doomed = [f for f in bm.faces if any(seen[v.index] for v in f.verts) != keep]
+            bmesh.ops.delete(bm, geom=doomed, context="FACES")
+            bm.to_mesh(target.data)
+            bm.free()
+        sub = ob.modifiers.new("dice", "SUBSURF")
+        sub.subdivision_type = "SIMPLE"
+        sub.use_adaptive_subdivision = True
+        sub.adaptive_space = "PIXEL"
+        sub.adaptive_pixel_size = 2.0
 
 
 def remove_inside(ob, boxes):
@@ -97,6 +174,119 @@ def remove_inside(ob, boxes):
     bm.free()
 
 
+def night(shot, w):
+    """A moonlit night: stars of many brightnesses, the Milky Way's band broken by dust lanes, a faint glow along the
+    horizon, and the moon as a dim blue-white sun at the shot's sun position."""
+    nt = w.node_tree
+    n, links = nt.nodes, nt.links
+    sky = shot["night"]
+    coord = n.new("ShaderNodeTexCoord")
+    stars = n.new("ShaderNodeTexVoronoi")
+    stars.inputs["Scale"].default_value = 1400.0
+    links.new(coord.outputs["Generated"], stars.inputs["Vector"])
+    point = n.new("ShaderNodeMapRange")
+    point.inputs["From Min"].default_value = 0.09
+    point.inputs["From Max"].default_value = 0.0
+    links.new(stars.outputs["Distance"], point.inputs["Value"])
+    rnd = n.new("ShaderNodeSeparateColor")
+    links.new(stars.outputs["Color"], rnd.inputs["Color"])
+    bright = n.new("ShaderNodeMath")
+    bright.operation = "POWER"
+    bright.inputs[1].default_value = 9.0
+    links.new(rnd.outputs["Red"], bright.inputs[0])
+    star = n.new("ShaderNodeMath")
+    star.operation = "MULTIPLY"
+    links.new(point.outputs[0], star.inputs[0])
+    links.new(bright.outputs[0], star.inputs[1])
+    gain = n.new("ShaderNodeMath")
+    gain.operation = "MULTIPLY"
+    gain.inputs[1].default_value = sky.get("stars", 0.6)
+    links.new(star.outputs[0], gain.inputs[0])
+    # The band: nearness to a great circle whose pole is `pole`, broken by dark lanes of dust.
+    dot = n.new("ShaderNodeVectorMath")
+    dot.operation = "DOT_PRODUCT"
+    pole = Vector(sky.get("pole", (0.3, 0.5, 0.81))).normalized()
+    dot.inputs[1].default_value = pole
+    links.new(coord.outputs["Generated"], dot.inputs[0])
+    across = n.new("ShaderNodeMath")
+    across.operation = "MULTIPLY"
+    across.inputs[1].default_value = 1.0 / sky.get("width", 0.16)
+    links.new(dot.outputs["Value"], across.inputs[0])
+    sq = n.new("ShaderNodeMath")
+    sq.operation = "MULTIPLY"
+    links.new(across.outputs[0], sq.inputs[0])
+    links.new(across.outputs[0], sq.inputs[1])
+    neg = n.new("ShaderNodeMath")
+    neg.operation = "MULTIPLY"
+    neg.inputs[1].default_value = -1.0
+    links.new(sq.outputs[0], neg.inputs[0])
+    band = n.new("ShaderNodeMath")
+    band.operation = "EXPONENT"
+    links.new(neg.outputs[0], band.inputs[0])
+    dust = n.new("ShaderNodeTexNoise")
+    dust.inputs["Scale"].default_value = 14.0
+    dust.inputs["Detail"].default_value = 15.0
+    dust.inputs["Roughness"].default_value = 0.65
+    links.new(coord.outputs["Generated"], dust.inputs["Vector"])
+    lanes = n.new("ShaderNodeMapRange")
+    lanes.inputs["From Min"].default_value = 0.3
+    lanes.inputs["From Max"].default_value = 0.7
+    lanes.inputs["To Min"].default_value = 0.35
+    links.new(dust.outputs["Fac"], lanes.inputs["Value"])
+    glow = n.new("ShaderNodeMath")
+    glow.operation = "MULTIPLY"
+    links.new(band.outputs[0], glow.inputs[0])
+    links.new(lanes.outputs[0], glow.inputs[1])
+    milky = n.new("ShaderNodeMix")
+    milky.data_type = "RGBA"
+    milky.inputs["A"].default_value = (0.0, 0.0, 0.0, 1)
+    milky.inputs["B"].default_value = (*[v * sky.get("band", 0.004) for v in (1.0, 0.9, 0.78)], 1)
+    links.new(glow.outputs[0], milky.inputs["Factor"])
+    sep = n.new("ShaderNodeSeparateXYZ")
+    links.new(coord.outputs["Generated"], sep.inputs[0])
+    low = n.new("ShaderNodeMapRange")
+    low.inputs["From Min"].default_value = 0.25
+    low.inputs["From Max"].default_value = 0.0
+    links.new(sep.outputs["Z"], low.inputs["Value"])
+    air = n.new("ShaderNodeMix")
+    air.data_type = "RGBA"
+    air.inputs["A"].default_value = (0.00035, 0.0005, 0.0009, 1)
+    air.inputs["B"].default_value = (0.0012, 0.0016, 0.0016, 1)
+    links.new(low.outputs[0], air.inputs["Factor"])
+    total = n.new("ShaderNodeMix")
+    total.data_type = "RGBA"
+    total.blend_type = "ADD"
+    total.inputs["Factor"].default_value = 1.0
+    links.new(air.outputs["Result"], total.inputs["A"])
+    links.new(milky.outputs["Result"], total.inputs["B"])
+    final = n.new("ShaderNodeMix")
+    final.data_type = "RGBA"
+    final.blend_type = "ADD"
+    final.inputs["Factor"].default_value = 1.0
+    links.new(total.outputs["Result"], final.inputs["A"])
+    # The band is thick with stars too faint to tell apart, and with brighter ones.
+    crowd = n.new("ShaderNodeMath")
+    crowd.operation = "MULTIPLY_ADD"
+    crowd.inputs[1].default_value = 12.0
+    crowd.inputs[2].default_value = 1.0
+    links.new(band.outputs[0], crowd.inputs[0])
+    starry = n.new("ShaderNodeMath")
+    starry.operation = "MULTIPLY"
+    links.new(gain.outputs[0], starry.inputs[0])
+    links.new(crowd.outputs[0], starry.inputs[1])
+    links.new(starry.outputs[0], final.inputs["B"])
+    links.new(final.outputs["Result"], n["Background"].inputs["Color"])
+    moon = bpy.data.lights.new("moon", "SUN")
+    moon.energy = sky.get("moon", 0.03)
+    moon.color = (0.75, 0.82, 1.0)
+    moon.angle = math.radians(0.52)
+    ob = bpy.data.objects.new("moon", moon)
+    bpy.context.scene.collection.objects.link(ob)
+    az, el = math.radians(shot["sun"]["az"]), math.radians(shot["sun"]["el"])
+    toward = blender((math.cos(el) * math.cos(az), math.sin(el), math.cos(el) * math.sin(az)))
+    ob.rotation_euler = (-toward).to_track_quat("-Z", "Y").to_euler()
+
+
 def world(shot):
     sky = shot["sky"]
     w = bpy.data.worlds.new("sky")
@@ -115,6 +305,10 @@ def world(shot):
     s.ozone_density = sky.get("ozone", 1.0)
     bg = nt.nodes["Background"]
     bg.inputs["Strength"].default_value = sky.get("strength", 1.0)
+    if "night" in shot:
+        nt.nodes.remove(s)
+        night(shot, w)
+        return
     nt.links.new(s.outputs["Color"], bg.inputs["Color"])
 
 
@@ -151,10 +345,13 @@ def haze(shot):
     d.inputs[1].default_value = h["density"]
     links.new(e.outputs[0], d.inputs[0])
     if "fog" in h:
+        # A bank of fog lying in the low ground: `top` metres above the ground under the camera, thickening over `depth`.
         fog = h["fog"]
+        c = shot["camera"]["eye"]
+        floor = ground_at(c[0], c[2])[0].z
         low = n.new("ShaderNodeMapRange")
-        low.inputs["From Min"].default_value = fog["top"]
-        low.inputs["From Max"].default_value = fog["top"] - fog["depth"]
+        low.inputs["From Min"].default_value = floor + fog["top"]
+        low.inputs["From Max"].default_value = floor + fog["top"] - fog["depth"]
         low.inputs["To Max"].default_value = fog["density"]
         links.new(sep.outputs["Z"], low.inputs["Value"])
         noise = n.new("ShaderNodeTexNoise")
@@ -210,6 +407,26 @@ def clouds(shot):
     cover.inputs["From Min"].default_value = 1.0 - c.get("cover", 0.4) * 0.9
     cover.inputs["From Max"].default_value = 1.0 - c.get("cover", 0.4) * 0.9 + 0.18
     links.new(noise.outputs["Fac"], cover.inputs["Value"])
+    if "gap" in c:
+        # A break in the deck where the sun's line to a point on the ground crosses it, so that point is lit under a
+        # sky otherwise overcast.
+        az, el = math.radians(shot["sun"]["az"]), math.radians(shot["sun"]["el"])
+        gx, gz, radius = c["gap"]
+        toward = Vector((math.cos(el) * math.cos(az), math.sin(el), math.cos(el) * math.sin(az)))
+        centre = blender(Vector((gx, 0.0, gz)) + toward * (c.get("height", 2500.0) / math.sin(el)))
+        far = n.new("ShaderNodeVectorMath")
+        far.operation = "DISTANCE"
+        far.inputs[1].default_value = centre
+        links.new(geo.outputs["Position"], far.inputs[0])
+        open_ = n.new("ShaderNodeMapRange")
+        open_.inputs["From Min"].default_value = radius * 0.5
+        open_.inputs["From Max"].default_value = radius
+        links.new(far.outputs["Value"], open_.inputs["Value"])
+        shut = n.new("ShaderNodeMath")
+        shut.operation = "MULTIPLY"
+        links.new(cover.outputs[0], shut.inputs[0])
+        links.new(open_.outputs[0], shut.inputs[1])
+        cover = shut
     white = (*c.get("colour", (0.9, 0.9, 0.92)), 1)
     diffuse = n.new("ShaderNodeBsdfDiffuse")
     diffuse.inputs["Color"].default_value = white
@@ -306,7 +523,7 @@ def props(shot, assets_dir):
         p.place(item, assets_dir, ground_at)
 
 
-def settings(shot, batch, scale):
+def settings(shot, batch, scale, region):
     s = bpy.context.scene
     s.render.engine = "CYCLES"
     cy = s.cycles
@@ -323,9 +540,14 @@ def settings(shot, batch, scale):
     cy.transparent_max_bounces = 16
     cy.sample_clamp_indirect = 10.0
     cy.use_light_tree = True
+    cy.max_subdivisions = 6
     w, h = shot.get("size", (3840, 2160))
     s.render.resolution_x = int(w * scale)
     s.render.resolution_y = int(h * scale)
+    if region:
+        s.render.use_border = True
+        s.render.use_crop_to_border = True
+        s.render.border_min_x, s.render.border_min_y, s.render.border_max_x, s.render.border_max_y = region
     vl = s.view_layers[0]
     vl.cycles.denoising_store_passes = True
     s.render.image_settings.media_type = "MULTI_LAYER_IMAGE"
@@ -338,6 +560,7 @@ def main():
     argv = sys.argv[sys.argv.index("--") + 1 :]
     name, scene_dir, assets_dir, batch, out = argv[:5]
     scale = float(argv[argv.index("--scale") + 1]) if "--scale" in argv else 1.0
+    region = [float(v) for v in argv[argv.index("--region") + 1].split(",")] if "--region" in argv else None
     shot = shots.SHOTS[name]
     meta = json.load(open(os.path.join(scene_dir, "scene.json")))
     clear()
@@ -352,13 +575,16 @@ def main():
     ]
     rough = shot.get("roughness", 0.9)
     for key, entry in pieces.items():
-        piece(scene_dir, key, entry, rough, cuts if key.startswith("rock") else None)
+        # A close view's rock and land past its patch need far fewer texels than they were baked with.
+        far = 1 if key.startswith("patch") else shot.get("shrink", 1)
+        piece(scene_dir, key, entry, rough, cuts if key.startswith("rock") else None, far, shot.get("wet", 0.0))
     world(shot)
     props(shot, assets_dir)
     haze(shot)
     clouds(shot)
-    camera(shot)
-    settings(shot, int(batch), scale)
+    cam = camera(shot)
+    settings(shot, int(batch), scale, region)
+    displace_in_view(cam)
     bpy.context.scene.render.filepath = out
     bpy.ops.render.render(write_still=True)
 

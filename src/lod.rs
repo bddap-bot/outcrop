@@ -28,9 +28,9 @@ pub struct Maps {
 
 // Texels around each chart that only its dilation fills, so filtering does not reach the next chart.
 const GUTTER: f32 = 2.0;
-// A chart takes in a triangle whose normal lies within this cosine of its axis: past 60° the projection stretches more
-// than twice.
-const CHART_COS: f32 = 0.5;
+// A chart takes in a triangle whose normal lies within this cosine of the normal of the triangle it starts at, onto
+// whose plane it is projected: within 40° the projection stretches a texel by less than a third.
+const CHART_COS: f32 = 0.766;
 // How far, in cells, a chart grows from the triangle it starts at: a long curved chart's box is mostly empty.
 const CHART_REACH: f32 = 16.0;
 
@@ -273,9 +273,8 @@ fn face_normal(pos: &[Vec3], t: &[u32; 3]) -> Vec3 {
     (pos[t[1] as usize] - pos[t[0] as usize]).cross(pos[t[2] as usize] - pos[t[0] as usize]).normalize_or_zero()
 }
 
-/// Cuts the mesh into charts, each a run of triangles within `reach` of its first, facing within 60° of one axis, and
-/// projected flat along it, and
-/// packs them into a square `size` texels across.
+/// Cuts the mesh into charts, each a run of triangles within `reach` of its first and facing within 40° of it, projected
+/// onto its plane, and packs them into a square `size` texels across.
 pub fn unwrap(mesh: &Mesh, size: u32, reach: f32) -> (Mesh, Vec<[f32; 2]>, Vec<[f32; 4]>) {
     let pos = |i: u32| Vec3::from(mesh.vertices[i as usize].pos);
     let tris: Vec<[u32; 3]> = mesh.indices.chunks(3).map(|t| [t[0], t[1], t[2]]).collect();
@@ -291,14 +290,13 @@ pub fn unwrap(mesh: &Mesh, size: u32, reach: f32) -> (Mesh, Vec<[f32; 2]>, Vec<[
             by_edge.entry(edge(t, e)).or_default().push(t);
         }
     }
-    let axes: [Vec3; 6] = [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z];
     let mut chart_of = vec![usize::MAX; tris.len()];
     let mut charts: Vec<(Vec3, Vec<usize>)> = Vec::new();
     for seed in 0..tris.len() {
         if chart_of[seed] != usize::MAX {
             continue;
         }
-        let axis = *axes.iter().max_by(|a, b| a.dot(normals[seed]).total_cmp(&b.dot(normals[seed]))).unwrap();
+        let axis = normals[seed];
         let id = charts.len();
         let mut members = vec![seed];
         chart_of[seed] = id;
@@ -316,8 +314,8 @@ pub fn unwrap(mesh: &Mesh, size: u32, reach: f32) -> (Mesh, Vec<[f32; 2]>, Vec<[
         }
         charts.push((axis, members));
     }
-    // A chart of a triangle or two, which no neighbour's 60° took, joins a neighbour it still faces: a few stretched
-    // triangles cost less than a gutter around each.
+    // A chart of a triangle or two, which no neighbour's cone took, joins a neighbour within 60° of it: a few triangles
+    // stretched up to twice cost less than a gutter around each.
     for c in 0..charts.len() {
         if charts[c].1.len() > 2 {
             continue;
@@ -327,7 +325,7 @@ pub fn unwrap(mesh: &Mesh, size: u32, reach: f32) -> (Mesh, Vec<[f32; 2]>, Vec<[
                 by_edge[&edge(t, e)]
                     .iter()
                     .map(|&n| chart_of[n])
-                    .find(|&o| o != c && charts[o].1.len() > 2 && charts[c].1.iter().all(|&m| normals[m].dot(charts[o].0) > 0.1))
+                    .find(|&o| o != c && charts[o].1.len() > 2 && charts[c].1.iter().all(|&m| normals[m].dot(charts[o].0) > 0.5))
             })
         });
         if let Some(o) = join {
@@ -347,13 +345,7 @@ pub fn unwrap(mesh: &Mesh, size: u32, reach: f32) -> (Mesh, Vec<[f32; 2]>, Vec<[
     let mut indices = Vec::with_capacity(mesh.indices.len());
     let mut rects = Vec::with_capacity(charts.len());
     for (axis, members) in &charts {
-        let across = if axis.x != 0.0 {
-            Vec3::Z
-        } else if axis.y != 0.0 {
-            Vec3::X
-        } else {
-            Vec3::Y
-        };
+        let across = if axis.y.abs() < 0.9 { Vec3::Y.cross(*axis) } else { Vec3::X.cross(*axis) }.normalize();
         let down = -axis.cross(across);
         let mut local: HashMap<u32, u32> = HashMap::new();
         let first = vertices.len();
@@ -530,7 +522,7 @@ fn png(size: u32, colour: png::ColorType, data: &[u8]) -> Vec<u8> {
 
 /// Writes `levels` as one glTF binary: a node per level, the first listing the rest with `MSFT_lod`, each lighter level
 /// with its colour, normal and occlusion maps, the full mesh with its colour as `COLOR_0` and occlusion as `_OCCLUSION`.
-/// Vertices carry as `_DETAIL` and `_COVER` what `DETAIL_WGSL` reads. Returns the bytes each level adds to the file.
+/// Vertices carry as `_DETAIL`, `_COVER` and `_WEATHER` what `DETAIL_WGSL` reads. Returns the bytes each level adds to the file.
 pub fn write_glb(levels: &[Level], name: &str, path: &std::path::Path) -> std::io::Result<Vec<usize>> {
     let mut bin: Vec<u8> = Vec::new();
     let mut views = Vec::new();
@@ -580,6 +572,7 @@ pub fn write_glb(levels: &[Level], name: &str, path: &std::path::Path) -> std::i
             ("NORMAL", attribute(&mut bin, &pick(&|v| v.normal.to_vec()), "VEC3", false)),
             ("_DETAIL", attribute(&mut bin, &pick(&|v| v.detail.to_vec()), "VEC4", false)),
             ("_COVER", attribute(&mut bin, &pick(&|v| v.cover.to_vec()), "VEC4", false)),
+            ("_WEATHER", attribute(&mut bin, &pick(&|v| v.weather.to_vec()), "VEC2", false)),
         ];
         let mut material = String::from("{\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":1");
         match &l.maps {

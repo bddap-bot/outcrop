@@ -1,4 +1,4 @@
-use crate::cover::{Exposure, NO_VEIN};
+use crate::cover::{Exposure, Laid};
 use crate::noise::trilinear;
 use crate::shape::{gradient, smoothstep, TETRAHEDRON};
 use crate::{Formation, Stage, Surface};
@@ -15,6 +15,9 @@ pub struct Vertex {
     /// The layers drawn per pixel (`DETAIL_WGSL`'s `coat`): dust, lichen and moss cover where theirs is above 0, and a
     /// vein where its value, the nearest vein's signed distance in half-widths, lies within ±1.
     pub cover: [f32; 4],
+    /// What `coat` draws per pixel of the weathering: a scar where the rind flaked off, its rim where this is 0.5, and
+    /// how much a streak stains, 0 to about 0.7.
+    pub weather: [f32; 2],
 }
 
 pub struct Mesh {
@@ -248,7 +251,7 @@ pub(crate) fn shade(f: &Formation, stage: Stage, bulk: Bulk, sampled: &Sampled, 
                 w *= 0.6;
             }
             let ao = (1.0 - 1.4 * occ).clamp(0.15, 1.0);
-            let (s, cover) = if stage >= Stage::Weathering {
+            let (s, laid) = if stage >= Stage::Weathering {
                 let shelter: f32 = SHELTER.iter().map(|&up| smoothstep(0.15, -0.15, sampled.at(p + nrm * 0.1 + Vec3::Y * up))).sum();
                 // Water reaches a face from the lip above it: walk up the face inside the rock until it leaves.
                 let upslope = (Vec3::Y - nrm * nrm.y).try_normalize().unwrap_or(Vec3::Y);
@@ -265,14 +268,15 @@ pub(crate) fn shade(f: &Formation, stage: Stage, bulk: Bulk, sampled: &Sampled, 
                 let broad = gradient(|q| sampled.at(q), p, BROAD).try_normalize().unwrap_or(nrm);
                 f.surface(p, nrm, &Exposure { sky: ao, shelter: shelter / SHELTER.len() as f32, lip, broad }, rock, stage)
             } else {
-                (Surface { color: Vec3::splat(0.6), lamination: 0.0, grain: 0.0, cracks: 0.0, fresh: 0.0 }, [-1.0, -1.0, -1.0, NO_VEIN])
+                (Surface { color: Vec3::splat(0.6), lamination: 0.0, grain: 0.0, cracks: 0.0, fresh: 0.0 }, Laid::BARE)
             };
             Vertex {
                 pos: p.to_array(),
                 normal: nrm.to_array(),
                 color: [s.color.x, s.color.y, s.color.z, ao],
                 detail: [f.bed(p), s.lamination, s.grain, s.cracks],
-                cover,
+                cover: laid.cover,
+                weather: laid.weather,
             }
         })
         .collect()

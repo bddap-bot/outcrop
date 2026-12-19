@@ -1,12 +1,12 @@
 $ docs/lod.sh
-commit 4cc7e4d
-seed 3 kind butte stage Weathering voxel 0.06 m: 912288 tris 512153 verts, 31221426 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 467.8 ms field 2157.8 ms mesh 1987.9 ms shade 879.8 ms levels 14016.8 ms total 19566.9 ms (threads 16)
-level 0: 0.06 m cell, 912288 tris, 47822472 bytes
-level 1: 0.12 m cell, 228072 tris, 22194212 bytes, 2048×2048 maps
-level 2: 0.24 m cell, 57018 tris, 6310016 bytes, 1024×1024 maps
-level 3: 0.48 m cell, 14254 tris, 1761364 bytes, 512×512 maps
+commit e1fdd87
+seed 3 kind butte stage Weathering voxel 0.06 m: 1883460 tris 1076882 verts, 86835915 field samples on NVIDIA GeForce RTX 2080, 9 floating pieces dropped; setup 419.4 ms field 4775.6 ms mesh 4472.1 ms shade 2319.4 ms levels 22258.6 ms total 34413.0 ms (threads 16)
+level 0: 0.06 m cell, 1883460 tris, 108752080 bytes
+level 1: 0.12 m cell, 470864 tris, 44759668 bytes, 2048×2048 maps
+level 2: 0.24 m cell, 117716 tris, 12910784 bytes, 1024×1024 maps
+level 3: 0.48 m cell, 29428 tris, 3634336 bytes, 512×512 maps
 the lightest level, a 0.48 m cell, is meant from 190 m off the formation's axis, in a frame 1000 pixels tall over 35°
-seed 3 kind butte stage Weathering voxel 0.06 m: 912288 tris 512153 verts, 31221426 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 783.0 ms field 2037.8 ms mesh 1733.1 ms shade 868.7 ms levels 29.3 ms total 5502.8 ms (threads 16)
+seed 3 kind butte stage Weathering voxel 0.06 m: 1883460 tris 1076882 verts, 86835915 field samples on NVIDIA GeForce RTX 2080, 9 floating pieces dropped; setup 752.9 ms field 5472.3 ms mesh 4840.6 ms shade 2213.1 ms levels 105.1 ms total 13575.4 ms (threads 16)
 adapter NVIDIA GeForce RTX 2080 wrote 0.png; eye at 155.64,1.70,108.98
-seed 3 kind butte stage Weathering voxel 0.06 m: 912288 tris 512153 verts, 31221426 field samples on NVIDIA GeForce RTX 2080, 3 floating pieces dropped; setup 711.3 ms field 1995.2 ms mesh 1719.6 ms shade 823.5 ms levels 12632.7 ms total 17936.2 ms (threads 16)
+seed 3 kind butte stage Weathering voxel 0.06 m: 1883460 tris 1076882 verts, 86835915 field samples on NVIDIA GeForce RTX 2080, 9 floating pieces dropped; setup 495.0 ms field 17172.4 ms mesh 6170.3 ms shade 2441.3 ms levels 21096.7 ms total 47652.3 ms (threads 16)
 adapter NVIDIA GeForce RTX 2080 wrote 3.png; eye at 155.64,1.70,108.98

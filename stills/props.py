@@ -46,8 +46,41 @@ def plain(name, colour, roughness=0.8, sheen=0.0):
     return m
 
 
+def pose(body, tall, stance, rng):
+    """Bends the base mesh out of its A-pose: the arms hang (one points ahead in `point`), and a walker's legs and arms
+    swing in opposite pairs. The mesh faces -y with its feet at z 0."""
+    from mathutils import Matrix
+
+    swing = {"stand": 0.0, "walk": 16.0, "point": 4.0}[stance] * (0.8 + 0.4 * rng.random())
+
+    def turn(co, pivot, axis, degrees, weight):
+        if weight <= 0.0:
+            return co
+        return pivot + Matrix.Rotation(math.radians(degrees * weight), 3, axis) @ (co - pivot)
+
+    def ease(a, b, x):
+        t = min(max((x - a) / (b - a), 0.0), 1.0)
+        return t * t * (3 - 2 * t)
+
+    for v in body.data.vertices:
+        co = v.co.copy()
+        side = 1.0 if co.x > 0 else -1.0
+        z = co.z / tall
+        leg = ease(0.47, 0.40, z) * ease(0.0, 0.05, abs(co.x))
+        if leg > 0:
+            co = turn(co, Vector((side * 0.09 * tall / 1.7, 0, 0.48 * tall)), "X", side * swing, leg)
+        arm = ease(0.155, 0.215, abs(co.x) / tall * 1.7) * ease(0.84, 0.78, z) * ease(0.35, 0.42, z)
+        if arm > 0:
+            shoulder = Vector((side * 0.19 * tall / 1.7, -0.01 * tall, 0.80 * tall))
+            co = turn(co, shoulder, "Y", side * 21.0, arm)
+            raise_ = -80.0 if stance == "point" and side > 0 else -side * swing * 1.2
+            co = turn(co, shoulder, "X", raise_, arm)
+        v.co = co
+
+
 def person(item, assets_dir, ground_at):
-    """A walker: a body of human proportions in plain clothes, a pack on its back, coloured by height above its feet."""
+    """A hiker: a body of human proportions in plain clothes, a hat and a pack on its back, coloured by height above its
+    feet, standing, walking or pointing (`stance`)."""
     path = os.path.join(assets_dir, "human-base-meshes", "human-base-meshes-bundle-v1.4.1", "human_base_meshes_bundle.blend")
     key = ("human", item.get("body", "GEO-body_male_realistic"))
     if key not in LOADED:
@@ -65,6 +98,7 @@ def person(item, assets_dir, ground_at):
     for v in body.data.vertices:
         v.co.z -= lo
     tall = hi - lo
+    pose(body, tall, item.get("stance", "walk"), random.Random(item.get("seed", 0)))
     clothes = [
         ("skin", item.get("skin", (0.45, 0.30, 0.22)), 0.55),
         ("trousers", item.get("trousers", (0.10, 0.10, 0.11)), 0.95),
@@ -104,30 +138,80 @@ def person(item, assets_dir, ground_at):
     bev.segments = 4
     pack.data.materials.append(plain("pack", item.get("pack", (0.07, 0.08, 0.06)), 0.8, sheen=0.4))
     pack.parent = body
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.17 * tall / 1.75, depth=0.008, vertices=24)
+    brim = bpy.context.object
+    brim.location = (0, 0, 0.955 * tall)
+    brim.data.materials.append(plain("hat", item.get("hat", (0.25, 0.22, 0.17)), 0.9, sheen=0.3))
+    brim.parent = body
 
 
 def tent(item, assets_dir, ground_at):
-    """A two-pole dome tent: a squashed half sphere of nylon over two crossed poles, lit from inside when it has a lamp."""
+    """A two-pole dome tent: a rounded square of nylon over two crossed poles, sagging between them, a vestibule on its
+    door side, and guy lines out to pegs; lit from inside when it has a lamp."""
     at, _ = ground_at(*item["at"])
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=1)
-    t = bpy.context.object
-    for v in t.data.vertices:
-        v.co.z = max(v.co.z, 0.0)
-    t.scale = (1.1, 0.75, 1.15)
-    stand(t, at, item.get("facing", 0.0), sink=0.03)
-    colour = item.get("colour", (0.85, 0.32, 0.05))
-    mat = plain("tent", colour, 0.6, sheen=0.5)
-    t.data.materials.append(mat)
-    for p in t.data.polygons:
+    size, high = item.get("size", 2.2), item.get("high", 1.15)
+    rng = random.Random(item.get("seed", 5))
+    n = 64
+    verts, faces = [], []
+    for i in range(n + 1):
+        for j in range(n + 1):
+            x, y = 2 * i / n - 1, 2 * j / n - 1
+            r = (x ** 4 + y ** 4) ** 0.25
+            a = math.atan2(y, x)
+            sag = 1 - 0.13 * math.cos(2 * a) ** 2
+            door = max(0.0, -y - 0.3) * max(0.0, 1 - abs(x) / 0.7)
+            z = high * max(0.0, 1 - r * r) ** 0.62 * sag * (1 - 0.45 * door)
+            wrinkle = 0.006 * math.sin(41 * x + 7 * y) * math.sin(37 * y - 3 * x) * min(1.0, z / high * 4)
+            verts.append((x * size / 2 * (1 + 0.35 * door), y * size / 2 * (1 + 0.5 * door), max(z + wrinkle, 0.0)))
+    for i in range(n):
+        for j in range(n):
+            k = i * (n + 1) + j
+            faces.append((k, k + n + 1, k + n + 2, k + 1))
+    mesh = bpy.data.meshes.new("tent")
+    mesh.from_pydata(verts, [], faces)
+    t = bpy.data.objects.new("tent", mesh)
+    bpy.context.scene.collection.objects.link(t)
+    for p in mesh.polygons:
         p.use_smooth = True
-    for turn in (45.0, -45.0):
-        bpy.ops.mesh.primitive_torus_add(major_radius=1.01, minor_radius=0.012, major_segments=96, minor_segments=8)
-        pole = bpy.context.object
-        for v in pole.data.vertices:
-            v.co.y = max(v.co.y, 0.0)
-        pole.rotation_euler = (math.radians(90), 0, math.radians(turn))
-        pole.data.materials.append(plain("pole", (0.05, 0.05, 0.05), 0.4))
+    colour = item.get("colour", (0.85, 0.32, 0.05))
+    mat = plain("tent", colour, 0.55, sheen=0.4)
+    mesh.materials.append(mat)
+    stand(t, at, item.get("facing", 0.0), sink=0.02)
+    pole_mat = plain("pole", (0.6, 0.6, 0.62), 0.3)
+    for corner in (1, -1):
+        pts = []
+        for k in range(41):
+            u = 2 * k / 40 - 1
+            x, y = u * size / 2 * 0.97, corner * u * size / 2 * 0.97
+            r = (2 * u ** 4) ** 0.25
+            pts.append((x, y, high * 1.01 * max(0.0, 1 - r * r) ** 0.62 + 0.012))
+        curve = bpy.data.curves.new("pole", "CURVE")
+        curve.dimensions = "3D"
+        curve.bevel_depth = 0.006
+        sp = curve.splines.new("POLY")
+        sp.points.add(len(pts) - 1)
+        for q, (x, y, z) in zip(sp.points, pts):
+            q.co = (x, y, z, 1)
+        pole = bpy.data.objects.new("pole", curve)
+        bpy.context.scene.collection.objects.link(pole)
+        curve.materials.append(pole_mat)
         pole.parent = t
+    line_mat = plain("line", (0.8, 0.8, 0.75), 0.6)
+    for a in (0, 90, 180, 270):
+        c, sn = math.cos(math.radians(a)), math.sin(math.radians(a))
+        top = Vector((c * size / 2 * 0.62, sn * size / 2 * 0.62, high * 0.62))
+        peg = Vector((c * size * 1.05, sn * size * 1.05, 0.0)) + Vector((rng.gauss(0, 0.1), rng.gauss(0, 0.1), 0))
+        curve = bpy.data.curves.new("guy", "CURVE")
+        curve.dimensions = "3D"
+        curve.bevel_depth = 0.0015
+        sp = curve.splines.new("POLY")
+        sp.points.add(1)
+        sp.points[0].co = (*top, 1)
+        sp.points[1].co = (*peg, 1)
+        g = bpy.data.objects.new("guy", curve)
+        bpy.context.scene.collection.objects.link(g)
+        curve.materials.append(line_mat)
+        g.parent = t
     if "lamp" in item:
         light = bpy.data.lights.new("lamp", "POINT")
         light.energy = item["lamp"]
@@ -145,6 +229,28 @@ def tent(item, assets_dir, ground_at):
         nt.links.new(bsdf.outputs[0], mix.inputs[1])
         nt.links.new(tr.outputs[0], mix.inputs[2])
         nt.links.new(mix.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
+
+
+def puddle(item, assets_dir, ground_at):
+    """Rain standing in a hollow: a still water surface at a level a little above the lowest ground under it, so the
+    land shapes its shore."""
+    cx, cz = item["at"]
+    r = item.get("radius", 3.0)
+    ring = [(0.0, 0.0)] + [(1.6 * math.cos(a * math.tau / 12), 1.6 * math.sin(a * math.tau / 12)) for a in range(12)]
+    lows = [p for p in (ground_at(cx + r * dx, cz + r * dz, land_only=True)[0] for dx, dz in ring) if p is not None]
+    assert lows, f"no land under the puddle at {cx}, {cz}"
+    level = min(p.z for p in lows) + item.get("depth", 0.05)
+    bpy.ops.mesh.primitive_circle_add(vertices=64, radius=r * 1.6, fill_type="NGON", location=(blender((cx, 0, cz)).x, blender((cx, 0, cz)).y, level))
+    w = bpy.context.object
+    w.name = "water"
+    m = bpy.data.materials.new("water")
+    m.use_nodes = True
+    b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (0.02, 0.018, 0.015, 1)
+    b.inputs["Roughness"].default_value = 0.015
+    b.inputs["IOR"].default_value = 1.33
+    b.inputs["Transmission Weight"].default_value = 0.0
+    w.data.materials.append(m)
 
 
 def scatter(item, assets_dir, ground_at):
@@ -193,4 +299,4 @@ def birds(item, assets_dir, ground_at):
 
 
 def place(item, assets_dir, ground_at):
-    {"person": person, "tent": tent, "scatter": scatter, "birds": birds}[item["kind"]](item, assets_dir, ground_at)
+    {"person": person, "tent": tent, "scatter": scatter, "birds": birds, "puddle": puddle}[item["kind"]](item, assets_dir, ground_at)

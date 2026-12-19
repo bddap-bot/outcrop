@@ -84,7 +84,7 @@ fn device() -> (wgpu::Device, wgpu::Queue, String) {
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: None,
         required_features: wgpu::Features::empty(),
-        required_limits: wgpu::Limits::default(),
+        required_limits: adapter.limits(),
         memory_hints: wgpu::MemoryHints::Performance,
         trace: wgpu::Trace::Off,
     }))
@@ -177,7 +177,7 @@ impl Renderer {
             bind_group_layouts: &[&shadow_bgl],
             push_constant_ranges: &[],
         });
-        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4];
+        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 7 => Float32x2];
         let vbl = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -788,10 +788,11 @@ fn usage() -> String {
   [--fov deg --haze per-metre --cloud 0-1] [--pass shaded|normals|wire]
   plane: [--axis x|y|z --at metres] [--out json] the grid's plane on that block face, as the mesher samples it
   [--cpu] [--detail 0|1] [--layers all|none|dust,lichen,moss,streaks,veins] [--out png]
-  scene: --out dir [--patch x0,z0,x1,z1,top,voxel ...] meshes and baked maps for an offline renderer, the rock meshed
-    again at the patch's cell in each patch
+  scene: --out dir [--patch x0,z0,x1,z1,top,voxel ...] [--map px ({})] meshes and baked maps for an offline
+    renderer, the rock meshed again at the patch's cell in each patch
   fly: --out raw-rgb-path [--frames n (120)] [--to-az deg (a full turn) --to-zoom x --eye-height m --to-eye-height m]",
-        Kind::ALL.map(Kind::name).join("|")
+        Kind::ALL.map(Kind::name).join("|"),
+        scene::MAP
     )
 }
 
@@ -913,7 +914,8 @@ fn main() {
                 })
                 .collect();
             let dir: String = arg(&args, "--out", format!("{}-{}", f.kind.name(), f.seed));
-            scene::export(std::path::Path::new(&dir), &f, mesh, voxel, &sampled, standing, &patches, stage, sampler);
+            let map: u32 = arg(&args, "--map", scene::MAP);
+            scene::export(std::path::Path::new(&dir), map, &f, mesh, voxel, &sampled, standing, &patches, stage, sampler);
             println!("wrote {dir}/scene.json");
         }
         "fly" => {
