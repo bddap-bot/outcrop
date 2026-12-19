@@ -1,6 +1,6 @@
 # How much is a hole worth?
 
-[Watch the whole film](https://github.com/bddap-bot/outcrop/releases/download/explainer/outcrop-explainer.mp4) · [Watch the narrated first half](../docs/explainer-part1.mp4) · [Watch the second half](../docs/explainer-part2.mp4) · [Read the script and shot list](script.md)
+[Watch the whole film](https://github.com/bddap-bot/outcrop/releases/download/explainer/outcrop-explainer.mp4) · [Watch the narrated first half](https://github.com/bddap-bot/outcrop/releases/download/explainer/explainer-part1.mp4) · [Watch the second half](https://github.com/bddap-bot/outcrop/releases/download/explainer/explainer-part2.mp4) · [Read the script and shot list](script.md)
 
 ## Render
 
@@ -15,7 +15,7 @@ python3 video/cut.py kokoro-v1.0.onnx voices-v1.0.bin cut
 
 With VelvetVoice, the one argument before the output directory is a directory for its downloaded weights. `OUTCROP` and `SLICE` name the two programs when they are not in `target/release`. `DRAFT=1` renders at half size and writes contact sheets, one frame per sentence beside it, and `draft.mp4`, the film at half size; with it `SHOTS=5,16` drafts only those shots, each dissolving into the next only where it follows on.
 
-The result is `cut/explainer-part1.mp4` at 3840 × 2160 and 30 frames per second. The diagrams and captions are laid out on a 1280 × 720 page and drawn at the film's size, and each shot's length stays on the 1/24 s grid the narration was first cut to.
+The result is `cut/explainer-part1.mp4` at 3840 × 2160 and 30 frames per second. Each shot is composed and encoded by a process of its own, `JOBS` of them at once (4 by default), into a file named for everything it is cut from, so a run stopped part way resumes and a change cuts the shots again. The diagrams and captions are laid out on a 1280 × 720 page and drawn at the film's size, and each shot's length stays on the 1/24 s grid the narration was first cut to.
 
 Build dependencies and credits
 
@@ -33,22 +33,21 @@ The diagrams use the smooth minimum from `src/shape.rs` and simplified sections 
 ```sh
 cargo build --release
 python3 video/part2.py cut2
-cp cut2/explainer-part2.mp4 docs/
 ```
 
-The script makes the music with `music.py` and keeps each move's clip in the output directory, named for its settings, so a run after an edit to the moves renders only those that changed; after a change to the viewer, delete the clips. The result is `cut2/explainer-part2.mp4` at 3840 × 2160 and 30 frames per second, its video held to 4 Mb/s so the file stays under the 100 MB the repository's host accepts. `DRAFT=1` renders at 960 × 540 and writes `draft.mp4` and a contact sheet of each move's first, middle and last frame.
+The script makes the music with `music.py` and keeps each move's clip in the output directory, named for its settings, so a run after an edit to the moves renders only those that changed; after a change to the viewer, delete the clips. The result is `cut2/explainer-part2.mp4` at 3840 × 2160 and 30 frames per second, its video held to 4 Mb/s. `DRAFT=1` renders at 960 × 540 and writes `draft.mp4` and a contact sheet of each move's first, middle and last frame.
 
 ## The whole film
 
-`video/join.py` joins the two halves into one film at 3840 × 2160 and 30 frames per second, the size and rate both halves are made at. The music comes in under the first half's last sentence, rising from silence over the first half's last 9.6 seconds, and the second half's picture dissolves out of the first half's closing picture over its last three and a half seconds. The second half's opening seconds, its fade from black among them, play under that picture, so its moves stay on the music's chords. The first half's mono narration is put on both channels. Nothing in either half is rendered or cut again.
+`video/join.py` joins the two halves, `cut/explainer-part1.mp4` and `cut2/explainer-part2.mp4`, into one film at 3840 × 2160 and 30 frames per second, the size and rate both halves are made at. The music comes in under the first half's last sentence, rising from silence over the first half's last 9.6 seconds, and the second half's picture dissolves out of the first half's closing picture over its last three and a half seconds. The second half's opening seconds, its fade from black among them, play under that picture, so its moves stay on the music's chords. The first half's mono narration is put on both channels. Nothing in either half is rendered or cut again.
 
 ```sh
 python3 video/join.py outcrop-explainer.mp4
 ```
 
-Two more arguments name other halves; the two must be the same size, and the first must end on the last shot.
+Two more arguments name other halves, such as the ones downloaded from the release; the two must be the same size, and the first must end on the last shot.
 
-The film runs 10 minutes 8 seconds and comes to 293 MB. The first half alone comes to 95 MB at 4K, so the film does not fit under the 100 MB the repository's host accepts; it is attached to the [explainer release](https://github.com/bddap-bot/outcrop/releases/tag/explainer) instead, and the two halves in `docs/` stay its source.
+The film runs 21 minutes 34 seconds and comes to 397 MB; the first half alone is 18 minutes 47 seconds and 184 MB at 4K, the second 2 minutes 57 seconds and 84 MB. The first half and the film are over the 100 MB the repository's host accepts, so the three are attached together to the [explainer release](https://github.com/bddap-bot/outcrop/releases/tag/explainer), and the scripts here make them again.
 
 ## Music
 

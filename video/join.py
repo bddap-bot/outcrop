@@ -6,7 +6,7 @@ import sys
 from cut import CODA, GROW, TAIL
 from part2 import FADE_IN
 
-HALVES = ["docs/explainer-part1.mp4", "docs/explainer-part2.mp4"]
+HALVES = ["cut/explainer-part1.mp4", "cut2/explainer-part2.mp4"]
 FPS = 30
 # The first half's closing picture dissolves into the second half once it has grown to fill the frame.
 DISSOLVE = CODA - GROW

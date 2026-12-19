@@ -1,7 +1,9 @@
 """Run from the repository root: python3 video/cut.py [narrator files] <out>. See video/README.md."""
 
+import hashlib
 import json
 import math
+import multiprocessing
 import os
 import re
 import subprocess
@@ -22,6 +24,8 @@ HOLD, TURN = 0.5, 0.9
 # The last shot runs on after its last word, its picture growing to fill the frame, for the second half to open out of.
 CODA, GROW = 5.0, 1.5
 DRAFT = bool(os.environ.get("DRAFT"))
+# Shots cut at once.
+JOBS = int(os.environ.get("JOBS", 4))
 VOICE = "kokoro", "bm_george"
 # How the narrator says what the script writes: words it gets wrong, symbols and numbers, the way a person reads them aloud.
 SAY = {
@@ -129,8 +133,8 @@ def bounds():
         if len(fields) != 4:
             raise ValueError(f"{BOUNDS}: {line!r} is not kind, bound, mark, steepest")
         kind, bound, mark, steepest = fields
-        over = " OVER" if not float(steepest) <= 1 else ""
-        said.append(f"{kind}: {bound}, {mark}, max |∇f| {float(steepest):.2f}{over}")
+        assert float(steepest) <= float(bound), f"{BOUNDS}: {kind} is steeper than its bound"
+        said.append(f"{kind}: {float(steepest):.2f} ≤ {bound}, {mark}")
     return "\n".join(said)
 
 # The block test is drawn on the plane of the mesher's grid level with the arch's opening, through both legs, under a
@@ -1297,7 +1301,6 @@ def seeds():
         x, y = 4 + (s % 4) * 318, 150 + (s // 4) * 250
         im.paste(tile, (round(x * S), round(y * S)))
         label(d, x + 8, y + 196, f"seed {s}", 22, white)
-    label(d, 74, 80, "form  ·  palette  ·  σ:  one stream each", 30, mint)
     return im
 
 
@@ -1605,10 +1608,48 @@ def contact(out):
         sheet.save(out / f"contact-{i // 6:02}.jpg", quality=85)
 
 
-def film(out):
-    """The film, or in a draft the drafted shots at half size, each dissolving into the next only where it follows on."""
+def made_from(out):
+    """A key of what every shot is cut from: this file, the script, the bounds table, the stills and source it shows, the
+    narration and the pictures, leaving out the renders that only find a camera."""
+    key = hashlib.sha256()
+    sources = [Path(__file__), Path("video/script.md"), BOUNDS, *sorted(Path("docs/stills").glob("*"))]
+    sources += sorted(p for p in Path("src").rglob("*") if p.is_file())
+    drawn = [out / "sentences.json", *sorted(out.glob("[0-9]*.wav")), *sorted((out / "renders").iterdir())]
+    for path in sources + [p for p in drawn if not p.name.startswith("camera-")]:
+        key.update(f"{path} {path.stat().st_size if path.exists() else -1}\n".encode())
+        key.update(path.read_bytes() if path.exists() else b"")
+    return key.hexdigest()
+
+
+def cut_shot(job):
+    """Shot `n` of the film, composed frame by frame into a file named for everything it is cut from, so a cut that
+    stops resumes and a changed one is cut again."""
     from PIL import Image
 
+    out, name, key, n, first, end, begin, starts, length, shots = job
+    path = out / f"{name}-{n}-{hashlib.sha256(f'{key} {n} {first} {end} {DRAFT} {n - 1 in shots} {n + 1 in shots}'.encode()).hexdigest()[:12]}.mp4"
+    if not path.exists():
+        print(n, end - first, flush=True)
+        w, h = size()
+        enc = subprocess.Popen(
+            ["ffmpeg", "-loglevel", "error", "-y"]
+            + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-"]
+            + ["-pix_fmt", "yuv420p", "-c:v", "libx264", "-threads", "4", "-crf", "23"]
+            + ["-preset", "veryfast" if DRAFT else "slow", "-f", "mp4", f"{path}.part"],
+            stdin=subprocess.PIPE,
+        )
+        for j in range(first, end):
+            im = shown(n, j / FPS - begin, starts, length, shots)
+            enc.stdin.write((im.resize((w, h), Image.Resampling.BILINEAR) if DRAFT else im).tobytes())
+        enc.stdin.close()
+        if enc.wait():
+            raise RuntimeError(n)
+        os.rename(f"{path}.part", path)
+    return n, path.name
+
+
+def film(out):
+    """The film, or in a draft the drafted shots at half size, each dissolving into the next only where it follows on."""
     shots = SHOTS_TO_RENDER or list(range(1, len(lines) + 1))
     name = "draft" if DRAFT else "explainer-part1"
     starts, length, rate = durations(out)
@@ -1621,30 +1662,18 @@ def film(out):
                 clip = src.readframes(src.getnframes())
                 samples = round((begin[n] + length[n]) * rate) - mix.tell()
                 mix.writeframes(lead + clip + bytes(2 * samples - len(clip) - len(lead)))
-    cmd = ["ffmpeg", "-loglevel", "error", "-y"]
-    w, h = size()
-    for n in shots:
-        path = out / f"{name}-{n}.mp4"
-        first, end = round(begin[n] * FPS), round((begin[n] + length[n]) * FPS)
-        print(n, end - first, flush=True)
-        enc = subprocess.Popen(
-            cmd
-            + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-"]
-            + ["-pix_fmt", "yuv420p", "-c:v", "libx264", "-threads", "6", "-crf", "23"]
-            + ["-preset", "veryfast" if DRAFT else "slow", str(path)],
-            stdin=subprocess.PIPE,
-        )
-        for j in range(first, end):
-            im = shown(n, j / FPS - begin[n], starts, length, shots)
-            enc.stdin.write((im.resize((w, h), Image.Resampling.BILINEAR) if DRAFT else im).tobytes())
-        enc.stdin.close()
-        if enc.wait():
-            raise RuntimeError(n)
+    key = made_from(out)
+    jobs = [
+        (out, name, key, n, round(begin[n] * FPS), round((begin[n] + length[n]) * FPS), begin[n], starts, length, shots)
+        for n in sorted(shots, key=lambda n: -length[n])
+    ]
+    # PIL takes about 0.3 s over a 4K frame, so the shots are cut side by side, the longest first.
+    with multiprocessing.get_context("fork").Pool(JOBS) as pool:
+        files = dict(pool.imap_unordered(cut_shot, jobs))
     listing = out / f"{name}.txt"
-    listing.write_text("".join(f"file {name}-{n}.mp4\n" for n in shots))
+    listing.write_text("".join(f"file {files[n]}\n" for n in shots))
     subprocess.run(
-        cmd
-        + ["-f", "concat", "-i", str(listing), "-i", str(out / f"{name}.wav"), "-c:v", "copy"]
+        ["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-i", str(listing), "-i", str(out / f"{name}.wav"), "-c:v", "copy"]
         + ["-af", "loudnorm=I=-17:TP=-2:LRA=9", "-ar", "48000", "-c:a", "aac", "-b:a", "112k"]
         + ["-movflags", "+faststart", str(out / f"{name}.mp4")],
         check=True,

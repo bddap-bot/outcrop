@@ -7,19 +7,19 @@
       "why": "the stills take hours of path tracing on the CPU; a landing checks the script, the pinned environment and that the scene code and asset list parse, and whoever renders looks at every still"
     },
     {
-      "paths": ["video/cut.py", "video/script.md", "docs/explainer-part1.mp4", "docs/bounds.tsv"],
-      "tests": ["python3 -B -c 'from video.cut import check; check()'", "ffmpeg -v error -xerror -i docs/explainer-part1.mp4 -map 0:v -map 0:a -f null -"],
-      "why": "check the storyboard against the script, find every line of code it shows in the source, lay out every panel, draw its diagrams and decode both streams without synthesizing the narration or rendering the rocks again"
+      "paths": ["video/cut.py", "video/script.md", "docs/bounds.tsv"],
+      "tests": ["python3 -B -c 'from video.cut import check; check()'"],
+      "why": "check the storyboard against the script, find every line of code it shows in the source, lay out every panel and draw its diagrams without synthesizing the narration or rendering the rocks again"
     },
     {
-      "paths": ["video/part2.py", "docs/explainer-part2.mp4"],
-      "tests": ["python3 -B -c 'import sys; sys.path.insert(0, \"video\"); import part2; [part2.clip(i) for i in range(len(part2.MOVES))]'", "ffmpeg -v error -xerror -i docs/explainer-part2.mp4 -map 0:v -map 0:a -f null -"],
-      "why": "check the moves against the track's cuts (an assert in the script) and decode both streams without rendering the rocks again"
+      "paths": ["video/part2.py"],
+      "tests": ["python3 -B -c 'import sys; sys.path.insert(0, \"video\"); import part2; [part2.clip(i) for i in range(len(part2.MOVES))]'"],
+      "why": "check the moves against the track's cuts (an assert in the script) without rendering the rocks again"
     },
     {
       "paths": ["video/join.py"],
-      "tests": ["python3 -B -c 'import subprocess, sys; sys.path.insert(0, \"video\"); import join; subprocess.run(join.command(\"-\", \"-frames:v\", \"1\", \"-f\", \"null\"), check=True)'"],
-      "why": "configure the join's whole filter graph on the landed halves and encode one frame, not the film"
+      "tests": ["python3 -B -c 'import subprocess, sys, tempfile; sys.path.insert(0, \"video\"); import join; d = tempfile.mkdtemp(); halves = [f\"{d}/{c}.mp4\" for c in (1, 2)]; [subprocess.run([\"ffmpeg\", \"-v\", \"error\", \"-f\", \"lavfi\", \"-i\", \"testsrc2=s=320x180:r=30:d=12\", \"-f\", \"lavfi\", \"-i\", \"sine=d=12\", \"-ac\", str(c), \"-shortest\", h], check=True) for c, h in zip((1, 2), halves)]; subprocess.run(join.command(\"-\", \"-f\", \"null\", halves=halves), check=True)'"],
+      "why": "run the join's whole filter graph over two short generated halves, a mono first and a stereo second as the cut makes them; the halves themselves are release assets, too large for the repository"
     },
     {
       "paths": ["**/*.md", "docs/*.jpg", "docs/*.png", "docs/stills/*.jpg", ".gitignore", "LICENSE", "test-map.json", "rustfmt.toml", "docs/math/*.jpg", "docs/lod.log", "docs/speed.log", "docs/speed-before.log", "docs/band.log"],
