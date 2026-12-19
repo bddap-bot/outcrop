@@ -159,7 +159,6 @@ fn dither(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
     let t = normalize(i.tangent.xyz - face * dot(i.tangent.xyz, face) + vec3<f32>(1e-6));
     let m = textureSample(normal_map, map_samp, i.uv).xyz * 2.0 - 1.0;
     let geo = select(face, normalize(t * m.x + cross(face, t) * i.tangent.w * m.y + face * m.z), i.tangent.w != 0.0);
-    var n = geo;
     // The passes in u.cam.w: 1 draws the mesh's normals as colour, 2 the lit rock with its triangles' edges.
     let drawn = u.cam.w;
     if (drawn == 1.0) {
@@ -168,18 +167,12 @@ fn dither(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
     let corner = i.tangent.xyz / max(fwidth(i.tangent.xyz) * 2.2, vec3<f32>(1e-6));
     let edge = 1.0 - clamp(min(corner.x, min(corner.y, corner.z)), 0.0, 1.0);
     let col = select(i.col, textureSample(colour_map, map_samp, i.uv), i.tangent.w != 0.0);
-    var albedo = pow(col.rgb, vec3<f32>(2.2));
     let dist = length(i.wpos - u.cam.xyz);
     // A pixel's footprint stretches along the surface as the view grazes it.
     let footprint = dist * u.opt.x / sqrt(max(abs(dot(geo, (u.cam.xyz - i.wpos) / dist)), 0.02));
-    if (u.opt.y > 0.5) {
-        let d = detail(i.wpos, geo, i.detail, u.bed.xyz, footprint);
-        n = d.normal;
-        albedo *= d.albedo;
-    }
-    let k = coat(i.wpos, albedo, i.cover, footprint);
-    albedo = k.albedo;
-    n = normalize(mix(n, geo, k.soften));
+    let mat = material(i.wpos, geo, col.rgb, i.detail, i.cover, u.bed.xyz, footprint, u.opt.y > 0.5);
+    let albedo = mat.albedo;
+    let n = mat.normal;
     let l = normalize(u.sun.xyz);
     let lit = max(dot(n, l), 0.0) * smoothstep(-0.05, 0.12, dot(geo, l));
     let turn = 6.2832 * hash2(i.clip.xy);

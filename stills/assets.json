@@ -1,0 +1,340 @@
+{
+ "dead_quiver_trunk": {
+  "authors": [
+   "James Ray Cock",
+   "Dario Barresi",
+   "Rico Cilliers"
+  ],
+  "files": {
+   "dead_quiver_trunk_2k.blend": {
+    "md5": "3f1bc21fd63b592a7d3ac7f45068e05f",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/blend/2k/dead_quiver_trunk/dead_quiver_trunk_2k.blend"
+   },
+   "textures/dead_quiver_trunk_diff_2k.jpg": {
+    "md5": "5c1a9303667207135453031858d4354e",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/dead_quiver_trunk/dead_quiver_trunk_diff_2k.jpg"
+   },
+   "textures/dead_quiver_trunk_nor_gl_2k.exr": {
+    "md5": "5ee59f00e36da6d9341b15dc04728982",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/2k/dead_quiver_trunk/dead_quiver_trunk_nor_gl_2k.exr"
+   },
+   "textures/dead_quiver_trunk_rough_2k.exr": {
+    "md5": "2198f2a82162e0d74b9e52ea363941bd",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/2k/dead_quiver_trunk/dead_quiver_trunk_rough_2k.exr"
+   }
+  },
+  "licence": "CC0 1.0",
+  "page": "https://polyhaven.com/a/dead_quiver_trunk"
+ },
+ "fir_sapling": {
+  "authors": [
+   "Rob Tuytel",
+   "Rico Cilliers"
+  ],
+  "files": {
+   "fir_sapling_2k.blend": {
+    "md5": "1c6965973941396a885d18a07d1439ad",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/blend/2k/fir_sapling/fir_sapling_2k.blend"
+   },
+   "textures/fir_sapling_branches_diff_2k.png": {
+    "md5": "6c57d094dc3608db85da37edc918345c",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/fir_sapling/fir_sapling_branches_diff_2k.png"
+   },
+   "textures/fir_sapling_branches_disp_2k.png": {
+    "md5": "547504251db3320fe10d7214175e1de3",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/fir_sapling/fir_sapling_branches_disp_2k.png"
+   },
+   "textures/fir_sapling_branches_nor_gl_2k.png": {
+    "md5": "dcddf8603a1d87152a2b8ee46448f3ac",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/fir_sapling/fir_sapling_branches_nor_gl_2k.png"
+   },
+   "textures/fir_sapling_branches_rough_2k.png": {
+    "md5": "c20183f25d719eebe1655fb38a8a1072",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/fir_sapling/fir_sapling_branches_rough_2k.png"
+   },
+   "textures/fir_sapling_twigs_alpha_2k.png": {
+    "md5": "811064f646754026bdcdcdcfe5368abb",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/fir_sapling/fir_sapling_twigs_alpha_2k.png"
+   },
+   "textures/fir_sapling_twigs_diff_2k.png": {
+    "md5": "209b3ff0462955b1995c9786bc97c0c7",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/fir_sapling/fir_sapling_twigs_diff_2k.png"
+   },
+   "textures/fir_sapling_twigs_mask_2k.png": {
+    "md5": "256a0a51971db5e7c718c749e7058ea2",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/fir_sapling/fir_sapling_twigs_mask_2k.png"
+   },
+   "textures/fir_sapling_twigs_nor_gl_2k.png": {
+    "md5": "a5017084724171c843ab3f5cc5d135cf",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/fir_sapling/fir_sapling_twigs_nor_gl_2k.png"
+   },
+   "textures/fir_sapling_twigs_rough_2k.png": {
+    "md5": "9661ae2e0405e617d1e540ea96abe87c",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/fir_sapling/fir_sapling_twigs_rough_2k.png"
+   }
+  },
+  "licence": "CC0 1.0",
+  "page": "https://polyhaven.com/a/fir_sapling"
+ },
+ "human-base-meshes": {
+  "authors": [
+   "Blender Studio"
+  ],
+  "files": {
+   "bundle.zip": {
+    "md5": "19e7538cdc176a2a02795f282a3cecf0",
+    "url": "https://download.blender.org/demo/asset-bundles/human-base-meshes/human-base-meshes-bundle-v1.4.1.zip"
+   }
+  },
+  "licence": "CC0 1.0",
+  "page": "https://www.blender.org/download/demo/asset-bundles/"
+ },
+ "pine_sapling_small": {
+  "authors": [
+   "Rob Tuytel",
+   "Rico Cilliers"
+  ],
+  "files": {
+   "pine_sapling_small_2k.blend": {
+    "md5": "d3ae98867bd2aa3662fcbaacaf435c70",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/blend/2k/pine_sapling_small/pine_sapling_small_2k.blend"
+   },
+   "textures/pine_sapling_small_bark_diff_2k.png": {
+    "md5": "431f3c4e40e4349527cf1c2fe2ebe6fc",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/pine_sapling_small/pine_sapling_small_bark_diff_2k.png"
+   },
+   "textures/pine_sapling_small_bark_disp_2k.png": {
+    "md5": "97db9324b179d11c271c1bcc57ae7dfa",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/pine_sapling_small/pine_sapling_small_bark_disp_2k.png"
+   },
+   "textures/pine_sapling_small_bark_nor_gl_2k.png": {
+    "md5": "d658980d981ea8df2da1d005d5dea805",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/pine_sapling_small/pine_sapling_small_bark_nor_gl_2k.png"
+   },
+   "textures/pine_sapling_small_bark_rough_2k.png": {
+    "md5": "f6ed4cd584b4bf2fda17d221d529b369",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/pine_sapling_small/pine_sapling_small_bark_rough_2k.png"
+   },
+   "textures/pine_sapling_small_twig_alpha_2k.png": {
+    "md5": "90189603eb9fb879a097d726cfff43e1",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/pine_sapling_small/pine_sapling_small_twig_alpha_2k.png"
+   },
+   "textures/pine_sapling_small_twig_diff_2k.png": {
+    "md5": "3450655521818c3e78e15aa191a539f5",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/pine_sapling_small/pine_sapling_small_twig_diff_2k.png"
+   },
+   "textures/pine_sapling_small_twig_mask_2k.png": {
+    "md5": "20c45eb7b75fe1b49dc2e381d97b0b35",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/pine_sapling_small/pine_sapling_small_twig_mask_2k.png"
+   },
+   "textures/pine_sapling_small_twig_nor_gl_2k.png": {
+    "md5": "6635790f845ca2beae433e43db1400be",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/pine_sapling_small/pine_sapling_small_twig_nor_gl_2k.png"
+   },
+   "textures/pine_sapling_small_twig_rough_2k.png": {
+    "md5": "2c1897f0a6804d6424e1bbd2156c07a4",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/pine_sapling_small/pine_sapling_small_twig_rough_2k.png"
+   }
+  },
+  "licence": "CC0 1.0",
+  "page": "https://polyhaven.com/a/pine_sapling_small"
+ },
+ "quiver_tree_01": {
+  "authors": [
+   "James Ray Cock",
+   "Dario Barresi",
+   "Rico Cilliers"
+  ],
+  "files": {
+   "quiver_tree_01_2k.blend": {
+    "md5": "67d122dc88b87c6d2461b66c56a20768",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/blend/2k/quiver_tree_01/quiver_tree_01_2k.blend"
+   },
+   "textures/quiver_tree_01_leaf_diff_2k.png": {
+    "md5": "9c7e4193cf4357398464eb50f713a68e",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/quiver_tree_01/quiver_tree_01_leaf_diff_2k.png"
+   },
+   "textures/quiver_tree_01_leaf_nor_gl_2k.png": {
+    "md5": "a34a4f83d21cd07d8c0cf4f1cfdd0aa8",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/quiver_tree_01/quiver_tree_01_leaf_nor_gl_2k.png"
+   },
+   "textures/quiver_tree_01_leaf_rough_2k.png": {
+    "md5": "578b21809d05443c51bcf319bc8f4995",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/quiver_tree_01/quiver_tree_01_leaf_rough_2k.png"
+   },
+   "textures/quiver_tree_01_trunk_diff_2k.png": {
+    "md5": "ac1e6b5e2d96331e54e051cadd24b454",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/quiver_tree_01/quiver_tree_01_trunk_diff_2k.png"
+   },
+   "textures/quiver_tree_01_trunk_nor_gl_2k.png": {
+    "md5": "347dd344c7baa7ac923407984fbed2c8",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/quiver_tree_01/quiver_tree_01_trunk_nor_gl_2k.png"
+   },
+   "textures/quiver_tree_01_trunk_rough_2k.png": {
+    "md5": "20c983c396cc137348190a8b04ecac45",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/quiver_tree_01/quiver_tree_01_trunk_rough_2k.png"
+   }
+  },
+  "licence": "CC0 1.0",
+  "page": "https://polyhaven.com/a/quiver_tree_01"
+ },
+ "quiver_tree_02": {
+  "authors": [
+   "Dario Barresi",
+   "Rico Cilliers"
+  ],
+  "files": {
+   "quiver_tree_02_2k.blend": {
+    "md5": "423793d8d4d544bd46de03be9c732129",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/blend/2k/quiver_tree_02/quiver_tree_02_2k.blend"
+   },
+   "textures/quiver_tree_02_diff_2k.jpg": {
+    "md5": "75a084c57c6072d519c95008d3bb74f8",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/quiver_tree_02/quiver_tree_02_diff_2k.jpg"
+   },
+   "textures/quiver_tree_02_mask_2k.png": {
+    "md5": "f67953bf06dd81be1cfe4403539b978d",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/quiver_tree_02/quiver_tree_02_mask_2k.png"
+   },
+   "textures/quiver_tree_02_nor_gl_2k.exr": {
+    "md5": "aa176c924d3d1d8fa556ed27a7f0ff74",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/2k/quiver_tree_02/quiver_tree_02_nor_gl_2k.exr"
+   },
+   "textures/quiver_tree_02_rough_2k.exr": {
+    "md5": "f97e69151ac9c5ee42b8deba3e6cf353",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/2k/quiver_tree_02/quiver_tree_02_rough_2k.exr"
+   }
+  },
+  "licence": "CC0 1.0",
+  "page": "https://polyhaven.com/a/quiver_tree_02"
+ },
+ "searsia_lucida": {
+  "authors": [
+   "James Ray Cock",
+   "Jenelle van Heerden"
+  ],
+  "files": {
+   "searsia_lucida_2k.blend": {
+    "md5": "2180c2ca70aacedb034c4f66e7a90460",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/blend/2k/searsia_lucida/searsia_lucida_2k.blend"
+   },
+   "textures/searsia_lucida_alpha_2k.png": {
+    "md5": "eb306e2f66e07e17e4e79477d50bf6d3",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/searsia_lucida/searsia_lucida_alpha_2k.png"
+   },
+   "textures/searsia_lucida_diff_2k.jpg": {
+    "md5": "38b70b5dfc6ac049cefc8a502fa94bf5",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/searsia_lucida/searsia_lucida_diff_2k.jpg"
+   },
+   "textures/searsia_lucida_nor_gl_2k.exr": {
+    "md5": "4594b12e5ef4c64471f97a1a26234b67",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/2k/searsia_lucida/searsia_lucida_nor_gl_2k.exr"
+   },
+   "textures/searsia_lucida_rough_2k.exr": {
+    "md5": "9da5fe9440c1546987350d5d9dd26048",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/2k/searsia_lucida/searsia_lucida_rough_2k.exr"
+   }
+  },
+  "licence": "CC0 1.0",
+  "page": "https://polyhaven.com/a/searsia_lucida"
+ },
+ "shrub_01": {
+  "authors": [
+   "Rico Cilliers"
+  ],
+  "files": {
+   "shrub_01_2k.blend": {
+    "md5": "e373cd40dc39267182d6a77dec2060e7",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/blend/2k/shrub_01/shrub_01_2k.blend"
+   },
+   "textures/shrub_01_alpha_2k.png": {
+    "md5": "dabea4c2ea5710c231d58cf94b85e6b3",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/shrub_01/shrub_01_alpha_2k.png"
+   },
+   "textures/shrub_01_diff_2k.jpg": {
+    "md5": "cd89f941ba9e5c60cbeee50e0b269e2c",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/shrub_01/shrub_01_diff_2k.jpg"
+   },
+   "textures/shrub_01_disp_2k.png": {
+    "md5": "64017a502849620694c4d00b37d8895a",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/shrub_01/shrub_01_disp_2k.png"
+   },
+   "textures/shrub_01_nor_gl_2k.exr": {
+    "md5": "6743d4fc6d1b488247f0f5306030faa5",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/2k/shrub_01/shrub_01_nor_gl_2k.exr"
+   },
+   "textures/shrub_01_rough_2k.exr": {
+    "md5": "21ab7e6bedb777b1bfea6c364685c906",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/2k/shrub_01/shrub_01_rough_2k.exr"
+   }
+  },
+  "licence": "CC0 1.0",
+  "page": "https://polyhaven.com/a/shrub_01"
+ },
+ "shrub_02": {
+  "authors": [
+   "Rico Cilliers"
+  ],
+  "files": {
+   "shrub_02_2k.blend": {
+    "md5": "3479a6d89c85ea2e241a83bf5a0d501c",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/blend/2k/shrub_02/shrub_02_2k.blend"
+   },
+   "textures/shrub_02_alpha_2k.png": {
+    "md5": "315b0231f87e4f3aad07f1493a79bcb9",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/shrub_02/shrub_02_alpha_2k.png"
+   },
+   "textures/shrub_02_diff_2k.jpg": {
+    "md5": "c236bcd930367aa3a96efa01e0e503be",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/shrub_02/shrub_02_diff_2k.jpg"
+   },
+   "textures/shrub_02_mask_2k.png": {
+    "md5": "db8c5ccd2a531afb1facb26184f67fe9",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/shrub_02/shrub_02_mask_2k.png"
+   },
+   "textures/shrub_02_nor_gl_2k.exr": {
+    "md5": "0ae68a49ad5fc62fc0cc38cc2502695b",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/2k/shrub_02/shrub_02_nor_gl_2k.exr"
+   },
+   "textures/shrub_02_rough_2k.exr": {
+    "md5": "343430e4f6ce3fa2c3c38351530b8125",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/2k/shrub_02/shrub_02_rough_2k.exr"
+   }
+  },
+  "licence": "CC0 1.0",
+  "page": "https://polyhaven.com/a/shrub_02"
+ },
+ "shrub_04": {
+  "authors": [
+   "Rico Cilliers"
+  ],
+  "files": {
+   "shrub_04_2k.blend": {
+    "md5": "f05c38426a3cf8c297fef5091c48f333",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/blend/2k/shrub_04/shrub_04_2k.blend"
+   },
+   "textures/shrub_04_alpha_2k.png": {
+    "md5": "c580b41967ed8e43358c2b8621fd07b1",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/shrub_04/shrub_04_alpha_2k.png"
+   },
+   "textures/shrub_04_diff_2k.jpg": {
+    "md5": "76f10cb443bc5964ec9484cfea474196",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/shrub_04/shrub_04_diff_2k.jpg"
+   },
+   "textures/shrub_04_mask_2k.png": {
+    "md5": "b7dc8b263db86377d5c426dbf93578cb",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/shrub_04/shrub_04_mask_2k.png"
+   },
+   "textures/shrub_04_nor_gl_2k.exr": {
+    "md5": "cf460b780cc1180f9a4b4e5922833a5c",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/2k/shrub_04/shrub_04_nor_gl_2k.exr"
+   },
+   "textures/shrub_04_rough_2k.exr": {
+    "md5": "764de351a494d04d552592bf078aedc4",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/2k/shrub_04/shrub_04_rough_2k.exr"
+   }
+  },
+  "licence": "CC0 1.0",
+  "page": "https://polyhaven.com/a/shrub_04"
+ }
+}

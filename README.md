@@ -516,6 +516,29 @@ tall, each pixel drawn four times as wide:
 `render --lod k` draws level k with its maps, and `--from` stands the camera that many metres off the formation's axis.
 `--map` sets the first lighter level's map size; too small a map for a level's charts stops the run.
 
+## Path-traced stills
+
+The [stills release](https://github.com/bddap-bot/outcrop/releases/tag/stills) holds nine pictures at 3840×2160,
+path traced: sunlight and sky light from a physical sky model, global illumination, air that thins with height and
+scatters forward around a low sun, a high deck of broken cloud that throws its shadows across the land, and depth of
+field. Four are close views of fine detail; the others stand people, a tent, trees or birds beside the rock for scale.
+
+`outcrop scene` writes what an offline renderer needs and nothing it must work out again: the formation's mesh, cut
+into strips that each get maps of their own, so the rock carries about 160 texels per metre; the land in three rings
+around the formation's axis, finest near it; and for a close view a patch, a box of ground in which the rock is meshed
+again at a centimetre or so and mapped at about a millimetre. Each piece is a PLY mesh with a colour map and a normal
+map in world space, both baked from `DETAIL_WGSL`'s `material` (the same function the viewer shades each pixel with)
+by drawing the mesh into its own unwrapped charts on the GPU, so grain, laminae, cracks, lichen, moss and veins reach
+the path tracer from the one definition.
+
+`stills/render.sh` renders them all, or the ones it is given by name, with the pinned environment in
+`stills/shell.nix`: it exports each scene, fetches the plants and people (`stills/assets.json` lists each with its
+page, author and licence, all CC0), and builds each still's scene (`stills/shots.py`: the formation, camera and lens,
+sun, sky, air, cloud, and what stands about) in an open-source path tracer on the CPU. Each still is rendered in
+batches of samples with seeds of their own, and every batch is kept as it finishes, so a run stopped part way goes on
+from where it stopped; the batches' mean is denoised with its albedo and normals and written through a filmic view
+transform. A still takes about half an hour on 16 cores.
+
 ## Licence
 
 MIT.

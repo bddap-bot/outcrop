@@ -130,11 +130,14 @@ impl<'a> Bulk<'a> {
     }
 }
 
-pub fn generate(f: &Formation, voxel: f32, stage: Stage, sampler: Sampler) -> (Mesh, Sampled, Timings) {
+/// `f`'s mesh, or with `within` the part of it inside that box, cut open on the box's faces: rock reaching them is held
+/// by what lies past them, so none of it is dropped as floating.
+pub fn generate(f: &Formation, voxel: f32, stage: Stage, sampler: Sampler, within: Option<(Vec3, Vec3)>) -> (Mesh, Sampled, Timings) {
+    let open = within.is_some();
+    let (lo, hi) = within.unwrap_or(f.bounds());
     let mut t = Timings::default();
-    let (lo, hi) = f.bounds();
     let bulk = Bulk::of(sampler, f, stage);
-    let (positions, indices, sampled) = contour(&|p| f.eval(p, stage), bulk, lo, hi, voxel, f.steepest().per_metre(), &mut t);
+    let (positions, indices, sampled) = contour(&|p| f.eval(p, stage), bulk, lo, hi, voxel, f.steepest().per_metre(), open, &mut t);
 
     let t2 = std::time::Instant::now();
     let shaded = shade(f, stage, bulk, &sampled, &positions, voxel * 0.5);
@@ -160,7 +163,7 @@ pub fn samples_both_ways(f: &Formation, voxel: f32, stage: Stage, sampler: Sampl
     let bulk = Bulk::of(sampler, f, stage);
     let [skipping, every] = [f.steepest().per_metre(), f32::INFINITY].map(|steepest| {
         let mut t = Timings::default();
-        let (positions, indices, _) = contour(&|p| f.eval(p, stage), bulk, lo, hi, voxel, steepest, &mut t);
+        let (positions, indices, _) = contour(&|p| f.eval(p, stage), bulk, lo, hi, voxel, steepest, false, &mut t);
         (positions, indices, t.samples)
     });
     ([skipping.2, every.2], skipping.0 == every.0 && skipping.1 == every.1)
@@ -418,6 +421,7 @@ fn break_rock(
     many: &(impl Fn(&[Vec3]) -> Vec<f32> + Sync),
     lo: Vec3,
     voxel: f32,
+    open: bool,
     grid: &mut Grid,
 ) -> (Vec<Break>, Vec<usize>, Vec<usize>) {
     let Grid { n, field, surface, .. } = grid;
@@ -444,7 +448,8 @@ fn break_rock(
     changed.sort_unstable();
     changed.dedup();
     breaks.retain(|b| (b.1 > 0.0) == (field[b.0] >= 0.0));
-    keep_support(field, n, &mut breaks, |y| lo.y + y as f32 * voxel < GROUNDED, |i| eval(node(i)));
+    let past = |y: usize, z: usize, from: usize, to: usize| open && (from == 0 || to == n[0] || y == 0 || y + 1 == n[1] || z == 0 || z + 1 == n[2]);
+    keep_support(field, n, &mut breaks, |y, z, from, to| lo.y + y as f32 * voxel < GROUNDED || past(y, z, from, to), |i| eval(node(i)));
     (breaks, changed, boundary)
 }
 
@@ -452,7 +457,9 @@ fn beside(nodes: &[usize], n: [usize; 3], within: &[usize]) -> Vec<usize> {
     nodes.iter().flat_map(|&i| std::iter::once(i).chain(six(i, n))).filter(|j| within.binary_search(j).is_ok()).collect()
 }
 
-/// The surface where `eval` crosses zero inside `lo..hi`, as vertices and triangles.
+/// The surface where `eval` crosses zero inside `lo..hi`, as vertices and triangles. With `open` the box cuts through
+/// rock that runs on past it, so rock reaching its faces is held by what lies beyond them.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn contour(
     eval: &(impl Fn(Vec3) -> f32 + Sync),
     bulk: Bulk,
@@ -460,12 +467,13 @@ pub(crate) fn contour(
     hi: Vec3,
     voxel: f32,
     steepest: f32,
+    open: bool,
     t: &mut Timings,
 ) -> (Vec<Vec3>, Vec<u32>, Sampled) {
     let many = |points: &[Vec3]| bulk.at(eval, points);
     let mut grid = sample(eval, bulk, lo, hi, voxel, steepest, t);
     let t1 = std::time::Instant::now();
-    let (breaks, changed, boundary) = break_rock(eval, &many, lo, voxel, &mut grid);
+    let (breaks, changed, boundary) = break_rock(eval, &many, lo, voxel, open, &mut grid);
     let Grid { n, field, mixed, .. } = grid;
     let node = |x: usize, y: usize, z: usize| lo + Vec3::new(x as f32, y as f32, z as f32) * voxel;
     let idx = |x: usize, y: usize, z: usize| (z * n[1] + y) * n[0] + x;
@@ -595,7 +603,9 @@ pub(crate) fn contour(
         .flatten()
         .collect();
     // Vertices sit up to a cell apart, so pieces within one and a half cells touch as far as the mesh can tell.
-    let (positions, indices, dropped) = drop_floating(positions, quads, 1.5 * voxel);
+    let far = lo + Vec3::new((n[0] - 1) as f32, (n[1] - 1) as f32, (n[2] - 1) as f32) * voxel;
+    let past = |p: Vec3| open && ((p - lo).min_element() < 1.5 * voxel || (far - p).min_element() < 1.5 * voxel);
+    let (positions, indices, dropped) = drop_floating(positions, quads, 1.5 * voxel, |p| if past(p) { f32::MIN } else { p.y });
     t.floating_dropped = dropped;
     t.mesh_ms = t1.elapsed().as_secs_f64() * 1e3;
     (positions, indices, Sampled { lo, voxel, n, field })
@@ -781,8 +791,15 @@ fn break_wedges(
 
 /// A break that cuts rock loose from the ground, the stem a block stands on, is no break: each run of broken nodes next
 /// to rock that no longer reaches the ground is rock again, until all rock that reached the ground still does.
-/// `grounded` says whether rock in a row of nodes this many up the grid stands on the ground.
-fn keep_support(field: &mut [f32], n: [usize; 3], breaks: &mut [Break], grounded: impl Fn(usize) -> bool, restore: impl Fn(usize) -> f32) {
+/// `grounded(y, z, from, to)` says whether the run of rock nodes `from..to` along x, in row `y` up and `z` across the
+/// grid, is held.
+fn keep_support(
+    field: &mut [f32],
+    n: [usize; 3],
+    breaks: &mut [Break],
+    grounded: impl Fn(usize, usize, usize, usize) -> bool,
+    restore: impl Fn(usize) -> f32,
+) {
     let neighbours = |i: usize| six(i, n);
     // Rock this many cells across along every axis is a block the mesh keeps if it rests on other rock; less is a chip.
     const CHIP_CELLS: usize = 3;
@@ -850,7 +867,7 @@ fn keep_support(field: &mut [f32], n: [usize; 3], breaks: &mut [Break], grounded
             let (y, z) = (r % n[1], r / n[1]);
             for (k, &(from, to)) in runs.iter().enumerate().take(start[r + 1]).skip(start[r]) {
                 let root = find(&mut parent, k as u32) as usize;
-                held[root] |= grounded(y);
+                held[root] |= grounded(y, z, from as usize, to as usize);
                 let (lo, hi) = &mut span[root];
                 for (a, (l, h)) in [(from as usize, to as usize - 1), (y, y), (z, z)].into_iter().enumerate() {
                     lo[a] = lo[a].min(l);
@@ -1154,17 +1171,17 @@ fn split_creases(positions: &[Vec3], indices: &[u32]) -> (Vec<(u32, Option<Vec3>
 // nor rests on rock that does is dropped. Resting means a vertex within `rest` of it: a block sitting on another across a
 // crack. A chip or a sliver, less than two rests thick along any axis, is no block: it
 // rests on nothing.
-fn drop_floating(positions: Vec<Vec3>, indices: Vec<u32>, rest: f32) -> (Vec<Vec3>, Vec<u32>, usize) {
+fn drop_floating(positions: Vec<Vec3>, indices: Vec<u32>, rest: f32, height: impl Fn(Vec3) -> f32) -> (Vec<Vec3>, Vec<u32>, usize) {
     let mut parent: Vec<u32> = (0..positions.len() as u32).collect();
     fn join(p: &mut [u32], a: u32, b: u32) {
         let (a, b) = (find(p, a), find(p, b));
         p[b as usize] = a;
     }
-    fn lowest_of(parent: &mut [u32], positions: &[Vec3]) -> Vec<f32> {
+    fn lowest_of(parent: &mut [u32], positions: &[Vec3], height: &impl Fn(Vec3) -> f32) -> Vec<f32> {
         let mut lowest = vec![f32::MAX; positions.len()];
         for (i, p) in positions.iter().enumerate() {
             let root = find(parent, i as u32) as usize;
-            lowest[root] = lowest[root].min(p.y);
+            lowest[root] = lowest[root].min(height(*p));
         }
         lowest
     }
@@ -1172,7 +1189,7 @@ fn drop_floating(positions: Vec<Vec3>, indices: Vec<u32>, rest: f32) -> (Vec<Vec
         join(&mut parent, t[0], t[1]);
         join(&mut parent, t[0], t[2]);
     }
-    let mut lowest = lowest_of(&mut parent, &positions);
+    let mut lowest = lowest_of(&mut parent, &positions, &height);
     let mut span = vec![(Vec3::MAX, Vec3::MIN); positions.len()];
     for (i, p) in positions.iter().enumerate() {
         let s = &mut span[find(&mut parent, i as u32) as usize];
@@ -1203,7 +1220,7 @@ fn drop_floating(positions: Vec<Vec3>, indices: Vec<u32>, rest: f32) -> (Vec<Vec
                 }
             }
         }
-        lowest = lowest_of(&mut parent, &positions);
+        lowest = lowest_of(&mut parent, &positions, &height);
     }
     let mut floating = std::collections::HashSet::new();
     for t in indices.chunks(3) {
@@ -1279,7 +1296,7 @@ mod tests {
         let rest = 0.2;
         let heights = [0.25, 0.25 + 0.9 * rest, 0.25 + 1.8 * rest, 2.0, 2.0 + 0.9 * rest, 5.0];
         let positions: Vec<Vec3> = heights.iter().flat_map(|&y| block(y)).collect();
-        let (kept, indices, dropped) = drop_floating(positions, faces_of(6), rest);
+        let (kept, indices, dropped) = drop_floating(positions, faces_of(6), rest, |p| p.y);
         let left: Vec<f32> = kept.iter().step_by(4).map(|p| p.y).collect();
         assert_eq!(left, heights[..3]);
         assert_eq!(indices, faces_of(3));
@@ -1347,6 +1364,7 @@ mod tests {
             Vec3::new(1.2, 1.6, 1.2),
             cell,
             1.0,
+            false,
             &mut Timings::default(),
         );
         let top = |inside: &dyn Fn(Vec3) -> f32| positions.iter().filter(|&&p| inside(p) < 2.0 * cell).map(|p| p.y).fold(f32::MIN, f32::max);
@@ -1420,10 +1438,10 @@ mod tests {
     fn resting_is_measured_not_binned_and_a_sliver_rests_on_nothing() {
         let rest = 0.2;
         let positions: Vec<Vec3> = [0.1, 0.1 + 1.1 * rest].iter().flat_map(|&y| block(y)).collect();
-        assert_eq!(drop_floating(positions, faces_of(2), rest).2, 1);
+        assert_eq!(drop_floating(positions, faces_of(2), rest, |p| p.y).2, 1);
         let mut positions = block(0.25).to_vec();
         positions.extend(block(0.25 + 0.9 * rest).map(|p| Vec3::new(p.x, p.y, p.z * 0.1)));
-        assert_eq!(drop_floating(positions, faces_of(2), rest).2, 1, "a sliver 0.2 m thick rests on nothing");
+        assert_eq!(drop_floating(positions, faces_of(2), rest, |p| p.y).2, 1, "a sliver 0.2 m thick rests on nothing");
     }
 
     // The nearest hit along the line from `from` in `dir`.
@@ -1441,8 +1459,16 @@ mod tests {
             let (along, up, across) = (frame * Vec3::Z, frame * Vec3::Y, frame * Vec3::X);
             let c = Vec3::new(0.013, 0.071, -0.029);
             let field = |p: Vec3| (p - c).dot(n1).max((p - c).dot(n2)).max((p - c).length() - 2.0);
-            let (positions, indices, _) =
-                contour(&field, Bulk::Cpu(core::marker::PhantomData), Vec3::splat(-2.5), Vec3::splat(2.5), voxel, 1.0, &mut Timings::default());
+            let (positions, indices, _) = contour(
+                &field,
+                Bulk::Cpu(core::marker::PhantomData),
+                Vec3::splat(-2.5),
+                Vec3::splat(2.5),
+                voxel,
+                1.0,
+                false,
+                &mut Timings::default(),
+            );
             let (mut depth, mut width) = (0.0f32, 0.0f32);
             for k in -4..=4 {
                 let on = c + along * (k as f32 * 0.11);

@@ -2,6 +2,11 @@
   "about": "Touched-path to test-suite map. First matching rule wins. `tests: []` means consciously untested and carries its why. Commands run from the repo root.",
   "rules": [
     {
+      "paths": ["stills/**"],
+      "tests": ["bash -n stills/render.sh", "nix-instantiate --parse stills/shell.nix", "python3 -B -c \"import ast, glob, json; [ast.parse(open(f).read(), f) for f in glob.glob('stills/*.py')]; json.load(open('stills/assets.json'))\""],
+      "why": "the stills take hours of path tracing on the CPU; a landing checks the script, the pinned environment and that the scene code and asset list parse, and whoever renders looks at every still"
+    },
+    {
       "paths": ["video/cut.py", "video/script.md", "docs/explainer-part1.mp4", "docs/bounds.tsv"],
       "tests": ["python3 -B -c 'from video.cut import check; check()'", "ffmpeg -v error -xerror -i docs/explainer-part1.mp4 -map 0:v -map 0:a -f null -"],
       "why": "check the storyboard against the script, find every line of code it shows in the source, lay out every panel, draw its diagrams and decode both streams without synthesizing the narration or rendering the rocks again"

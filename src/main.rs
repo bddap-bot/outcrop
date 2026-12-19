@@ -1,12 +1,14 @@
 use glam::{Mat4, Vec2, Vec3};
 use outcrop::{
-    grid_plane, levels, samples_both_ways, setting, write_glb, write_obj, Formation, Gpu, Kind, Layer, Layers, Level, Maps, Mesh, Sampled, Sampler,
-    Stage, Vertex, EXTENT, FRONT, GROUND_COLOR,
+    generate, grid_plane, levels, samples_both_ways, setting, unburied, write_glb, write_obj, Formation, Gpu, Kind, Layer, Layers, Level, Maps, Mesh,
+    Sampled, Sampler, Stage, Vertex, EXTENT, FRONT, GROUND_COLOR,
 };
 use rayon::prelude::*;
 use std::io::Write;
 use std::time::Instant;
 use wgpu::util::DeviceExt;
+
+mod scene;
 
 const SHADER: &str = include_str!("shader.wgsl");
 
@@ -70,24 +72,29 @@ const SHADOW: u32 = 4096;
 const CASCADES: usize = 2;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
+fn device() -> (wgpu::Device, wgpu::Queue, String) {
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor { backends: wgpu::Backends::VULKAN, ..Default::default() });
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        compatible_surface: None,
+        force_fallback_adapter: false,
+    }))
+    .expect("no Vulkan adapter");
+    let adapter_name = adapter.get_info().name;
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: None,
+        required_features: wgpu::Features::empty(),
+        required_limits: wgpu::Limits::default(),
+        memory_hints: wgpu::MemoryHints::Performance,
+        trace: wgpu::Trace::Off,
+    }))
+    .expect("device");
+    (device, queue, adapter_name)
+}
+
 impl Renderer {
     fn new(w: u32, h: u32) -> Self {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor { backends: wgpu::Backends::VULKAN, ..Default::default() });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: None,
-            force_fallback_adapter: false,
-        }))
-        .expect("no Vulkan adapter");
-        let adapter_name = adapter.get_info().name;
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: None,
-            required_features: wgpu::Features::empty(),
-            required_limits: wgpu::Limits::default(),
-            memory_hints: wgpu::MemoryHints::Performance,
-            trace: wgpu::Trace::Off,
-        }))
-        .expect("device");
+        let (device, queue, adapter_name) = device();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
             source: wgpu::ShaderSource::Wgsl(format!("const CASCADES = {CASCADES};\n{}{SHADER}", outcrop::DETAIL_WGSL).into()),
@@ -775,12 +782,14 @@ fn with_renderer<T>(w: u32, h: u32, work: impl FnOnce() -> T) -> (Renderer, T) {
 
 fn usage() -> String {
     format!(
-        "usage: outcrop <gen|samples|plane|render|fly> [--seed N] [--kind {}]
+        "usage: outcrop <gen|samples|plane|render|fly|scene> [--seed N] [--kind {}]
   [--voxel metres] [--stage 1-4 [--terms n]] [--obj path] [--lods n --glb path] [--lod k --map px]
   [--w px --h px --ss n] [--az deg --zoom x --from metres] [--eye x,y,z --look x,y,z] [--sun-az deg --sun-el deg]
   [--fov deg --haze per-metre --cloud 0-1] [--pass shaded|normals|wire]
   plane: [--axis x|y|z --at metres] [--out json] the grid's plane on that block face, as the mesher samples it
   [--cpu] [--detail 0|1] [--layers all|none|dust,lichen,moss,streaks,veins] [--out png]
+  scene: --out dir [--patch x0,z0,x1,z1,top,voxel ...] meshes and baked maps for an offline renderer, the rock meshed
+    again at the patch's cell in each patch
   fly: --out raw-rgb-path [--frames n (120)] [--to-az deg (a full turn) --to-zoom x --eye-height m --to-eye-height m]",
         Kind::ALL.map(Kind::name).join("|")
     )
@@ -885,6 +894,27 @@ fn main() {
             r.frame(&[&rock, &g], &u);
             r.save_png(&out, ss);
             println!("adapter {} wrote {out}; eye at {:.2},{:.2},{:.2}", r.adapter_name, u.cam[0], u.cam[1], u.cam[2]);
+        }
+        "scene" => {
+            let (gpu, f, stage, voxel) = formation(&args);
+            let sampler = gpu.as_ref().map_or(Sampler::Cpu, Sampler::Gpu);
+            let (mesh, sampled, _) = generate(&f, voxel, stage, sampler, None);
+            let mesh = &unburied(&mesh, f.bounds().0.y + voxel);
+            let out = standoff(&f, mesh, &shot, [az.to_radians()].into_iter(), aspect);
+            let standing = shot.eye.map_or(out, |e| Vec2::new(e.x, e.z).length()) * 1.25;
+            let patches: Vec<scene::Patch> = args
+                .windows(2)
+                .filter(|w| w[0] == "--patch")
+                .map(|w| {
+                    let v: Vec<f32> =
+                        w[1].split(',').map(|x| x.parse().unwrap_or_else(|_| panic!("--patch wants x0,z0,x1,z1,top,voxel, not {}", w[1]))).collect();
+                    assert!(v.len() == 6, "--patch wants x0,z0,x1,z1,top,voxel, not {}", w[1]);
+                    scene::Patch { lo: Vec2::new(v[0], v[1]), hi: Vec2::new(v[2], v[3]), top: v[4], voxel: v[5] }
+                })
+                .collect();
+            let dir: String = arg(&args, "--out", format!("{}-{}", f.kind.name(), f.seed));
+            scene::export(std::path::Path::new(&dir), &f, mesh, voxel, &sampled, standing, &patches, stage, sampler);
+            println!("wrote {dir}/scene.json");
         }
         "fly" => {
             assert!(shot.eye.is_none(), "fly moves the eye itself; --look aims it");

@@ -32,7 +32,7 @@ use glam::{Vec2, Vec3};
 #[cfg(feature = "gpu")]
 pub use gpu::{Gpu, Points};
 #[cfg(not(target_arch = "spirv"))]
-pub use lod::{levels, write_glb, Level, Maps};
+pub use lod::{levels, unburied, unwrap, write_glb, Level, Maps};
 #[cfg(not(target_arch = "spirv"))]
 pub use mesh::{generate, grid_plane, samples_both_ways, write_obj, GridPlane, Mesh, Sampled, Sampler, Timings, Vertex};
 #[cfg(not(target_arch = "spirv"))]

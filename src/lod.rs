@@ -39,7 +39,7 @@ const CHART_REACH: f32 = 16.0;
 /// returns the full mesh's sampled field and timings, the lighter levels' in `levels_ms`.
 pub fn levels(f: &Formation, voxel: f32, count: u32, map: u32, stage: Stage, sampler: Sampler) -> (Vec<Level>, Sampled, Timings) {
     assert!(count >= 1, "level 0 is the full mesh");
-    let (full, sampled, mut timings) = generate(f, voxel, stage, sampler);
+    let (full, sampled, mut timings) = generate(f, voxel, stage, sampler, None);
     let t = std::time::Instant::now();
     let bulk = Bulk::of(sampler, f, stage);
     let many = |points: &[Vec3]| bulk.at(&|p| f.eval(p, stage), points);
@@ -61,7 +61,7 @@ pub fn levels(f: &Formation, voxel: f32, count: u32, map: u32, stage: Stage, sam
 
 /// The mesh without the floor that closes it under the ground, which no one sees: triangles facing down with every
 /// corner below `floor`.
-fn unburied(mesh: &Mesh, floor: f32) -> Mesh {
+pub fn unburied(mesh: &Mesh, floor: f32) -> Mesh {
     let at = |i: u32| Vec3::from(mesh.vertices[i as usize].pos);
     let indices = mesh
         .indices
@@ -276,7 +276,7 @@ fn face_normal(pos: &[Vec3], t: &[u32; 3]) -> Vec3 {
 /// Cuts the mesh into charts, each a run of triangles within `reach` of its first, facing within 60° of one axis, and
 /// projected flat along it, and
 /// packs them into a square `size` texels across.
-fn unwrap(mesh: &Mesh, size: u32, reach: f32) -> (Mesh, Vec<[f32; 2]>, Vec<[f32; 4]>) {
+pub fn unwrap(mesh: &Mesh, size: u32, reach: f32) -> (Mesh, Vec<[f32; 2]>, Vec<[f32; 4]>) {
     let pos = |i: u32| Vec3::from(mesh.vertices[i as usize].pos);
     let tris: Vec<[u32; 3]> = mesh.indices.chunks(3).map(|t| [t[0], t[1], t[2]]).collect();
     let normals: Vec<Vec3> = tris.iter().map(|&[a, b, c]| (pos(b) - pos(a)).cross(pos(c) - pos(a)).try_normalize().unwrap_or(Vec3::Y)).collect();

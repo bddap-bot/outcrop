@@ -135,3 +135,25 @@ fn coat(p: vec3<f32>, rock: vec3<f32>, c: vec4<f32>, fp: f32) -> Coat {
     out.soften = 0.8 * dust;
     return out;
 }
+
+struct Material {
+    albedo: vec3<f32>,
+    normal: vec3<f32>,
+};
+
+// What the eye sees of the surface at p, lit by any light: col is Vertex::color, m Vertex::detail, c Vertex::cover, geo
+// the mesh's normal there, and fp the width a pixel covers, in metres.
+fn material(p: vec3<f32>, geo: vec3<f32>, col: vec3<f32>, m: vec4<f32>, c: vec4<f32>, bed_normal: vec3<f32>, fp: f32, relief: bool) -> Material {
+    var albedo = pow(col, vec3<f32>(2.2));
+    var n = geo;
+    if (relief) {
+        let d = detail(p, geo, m, bed_normal, fp);
+        n = d.normal;
+        albedo *= d.albedo;
+    }
+    let k = coat(p, albedo, c, fp);
+    var out: Material;
+    out.albedo = k.albedo;
+    out.normal = normalize(mix(n, geo, k.soften));
+    return out;
+}
