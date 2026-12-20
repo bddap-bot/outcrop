@@ -1,17 +1,4 @@
 {
- "human-base-meshes": {
-  "authors": [
-   "Blender Studio"
-  ],
-  "files": {
-   "bundle.zip": {
-    "md5": "19e7538cdc176a2a02795f282a3cecf0",
-    "url": "https://download.blender.org/demo/asset-bundles/human-base-meshes/human-base-meshes-bundle-v1.4.1.zip"
-   }
-  },
-  "licence": "CC0 1.0",
-  "page": "https://www.blender.org/download/demo/asset-bundles/"
- },
  "searsia_lucida": {
   "authors": [
    "James Ray Cock",

@@ -378,10 +378,11 @@ carries lichen, moss and veins, limestone moss and dark water streaks. A tor is 
 four are drawn per pixel by `coat` in `DETAIL_WGSL`, from values each vertex carries (`Vertex::cover`), so a lichen's
 lacy edge or a vein a centimetre wide is sharp below the mesh cell; an OBJ export carries the vertex colour only.
 Closer than a few metres the layers gain what a hand lens would show (`skin`): a lichen crust stands a millimetre
-proud in round colonies, more and wider where there is more lichen, split into areoles over a black under-layer that
-shows between them and where colonies meet, with black fruiting discs; colonies of yellow-green,
-grey-green, sooty grey, orange and chalky white share a face; dust lodges only in pits, cracks and between grains; a scar where the rind
-flaked off steps down by the rind's thickness into shallow dishes of fresh rock; varnish is mottled, thin over grains
+proud of the rock. Each colony breaks up into small plates called areoles. Bare grains show through holes in the
+crust and between islands at its edge. A dark layer shows between the plates and small black fruiting discs sit in
+some of them. Colonies of yellow-green, grey-green, sooty grey, orange and chalky white share a face.
+Dust lodges only in pits, cracks and between grains. A scar where the rind
+flaked off steps down by the rind's thickness into shallow dishes of fresh rock. Varnish is mottled, thin over grains
 and dark where it pooled. Where a scar lies and how much a streak stains come per vertex too (`Vertex::weather`).
 `--layers` names the layers to draw (`all`, `none`, or a list such as `dust,veins`), and `Formation::with_layers`
 does the same in the library. A whaleback dome, bare and then with each layer added in turn, left to right and top to
@@ -526,19 +527,15 @@ tall, each pixel drawn four times as wide:
 
 ## Path-traced stills
 
-![eight stills, path traced](docs/stills/path-traced.jpg)
+![Two cliff faces above the scrub and two studies of weathered rock](docs/stills/path-traced.jpg)
 
-Left to right, top to bottom: butte seed 15 lit through a break in a storm over standing rain, columns seed 6 in low
-sun over desert shrubs, hoodoos seed 77 against the sun through dust, arch seed 1 over a puddle at sunrise, tor seed 42 under
-the moon and the Milky Way beside a lit tent; then close views of lichen colonies on tor seed 42, varnish and cracks on
-the butte's cliff, and the sheets near a dome's crest (dome seed 12).
+The top row shows a sandstone butte (seed 15) and a colonnade (seed 6). Low sunlight picks out the edges of
+the rock above the shrubs. Below are lichen colonies on granite (tor seed 42) and a close view of the butte's
+varnished wall.
 
-The [stills release](https://github.com/bddap-bot/outcrop/releases/tag/stills) holds them at 3840×2160, path traced:
-sunlight and sky light from a physical sky model (or the moon and a night sky of stars and the Milky Way's band),
-global illumination, air that thins with height and scatters forward around a low sun, dust or fog lying low, a deck of
-cloud that throws its shadows and can break where the sun comes through, sand darkened and glossy after rain and combed
-by the wind into ripples, standing water, and depth of field. Three are close views of fine detail; the others stand
-people, a tent or plants beside the rock for scale.
+The [stills release](https://github.com/bddap-bot/outcrop/releases/tag/stills) holds all four at 3840×2160.
+The light comes from a physical model of the sky and sun. The path tracer follows light bouncing off the ground
+and the rock, and in the wide views through a layer of dust that thins with height.
 
 `outcrop scene` writes what an offline renderer needs and nothing it must work out again: the formation's mesh, cut
 into strips that each get maps of their own, so the rock carries about 160 texels per metre; the land in three rings
@@ -553,10 +550,9 @@ alpha the height `material` gives the surface, a few centimetres either way, and
 patch in frame to a couple of pixels and moves it by that height, so crusts, scars and cracks cast their own shadows.
 
 `stills/render.sh` renders them all, or the ones it is given by name, with the pinned environment in
-`stills/shell.nix`: it exports each scene, fetches the plants and people (`stills/assets.json` lists each with its
-page, author and licence, all CC0), and builds each still's scene (`stills/shots.py`: the formation, camera and lens,
-sun, sky, air, cloud, water, and what stands about: walkers bent out of a base mesh's rest pose, a dome tent on its
-poles and guy lines) in an open-source path tracer on the CPU. Each still is rendered in
+`stills/shell.nix`: it exports each scene, fetches the shrubs (`stills/assets.json` lists each with its
+page, authors and licence, all CC0) and sets up the cameras and light from `stills/shots.py`.
+The path tracer runs on the CPU. Each still is rendered in
 batches of samples with seeds of their own, and every batch is kept as it finishes, so a run stopped part way goes on
 from where it stopped; the batches' mean is denoised with its albedo and normals and written through a filmic view
 transform. A still takes about half an hour on 16 cores. `SCALE=0.25 MAP=2048 BATCHES=1 stills/render.sh` makes quick

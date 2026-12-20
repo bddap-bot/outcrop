@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Renders the stills: stills/render.sh [shot ...] (all of them by default). Exports each scene from the crate, fetches
-# the plants and people, path-traces each still in batches of samples on the CPU and denoises their mean. Every batch is
+# the plants, path-traces each still in batches of samples on the CPU and denoises their mean. Every batch is
 # kept as it finishes, so a run stopped part way picks up where it stopped. WORK (default stills/work) holds the
 # scenes, assets and batches; the pictures land in WORK/out, full size as PNG and 2560 px wide as JPEG.
 # SCALE renders smaller for a look at the composition, MAP bakes smaller maps (texels a side) for it, and
@@ -24,24 +24,26 @@ mapfile -t names < <(if [ $# -gt 0 ]; then printf '%s\n' "$@"; else query 'print
 (cd "$repo" && nix-shell --run 'cargo build --release')
 bin=${CARGO_TARGET_DIR:-$repo/target}/release/outcrop
 
+declare -A scenes
 for name in "${names[@]}"; do
   scene=$(query "print(shots.SHOTS['$name']['formation'])")
-  if [ ! -f "$work/scenes/$scene-$crate-$map/scene.json" ]; then
-    args=$(query "print(shots.SCENES['$scene'])")
-    (cd "$repo" && nix-shell --run "$bin scene $args ${MAP:+--map $MAP} --out '$work/scenes/$scene-$crate-$map'")
+  args=$(query "print(shots.SCENES['$scene'])")
+  key=$(printf '%s' "$crate $args" | sha256sum | cut -c1-12)
+  scenes[$name]="$work/scenes/$scene-$key-$map"
+  if [ ! -f "${scenes[$name]}/scene.json" ]; then
+    (cd "$repo" && nix-shell --run "$bin scene $args ${MAP:+--map $MAP} --out '${scenes[$name]}'")
   fi
 done
 in_shell "python3 -I '$here/assets.py' '$work/assets'"
 
+key=$( (echo "$crate"; cat "$here"/shots.py "$here"/assets.json "$here"/build.py "$here"/props.py) | sha256sum | cut -c1-12)
 for name in "${names[@]}"; do
-  scene=$(query "print(shots.SHOTS['$name']['formation'])")
   batches=${BATCHES:-$(query "print(shots.SHOTS['$name'].get('batches', 4))")}
-  key=$( (echo "$crate"; query "print(repr(shots.SHOTS['$name']), shots.SCENES['$scene'])"; cat "$here"/build.py "$here"/props.py) | sha256sum | cut -c1-12)
   dir="$work/batches/$name@$scale-$map-$key"
   mkdir -p "$dir"
   for ((k = 0; k < batches; k++)); do
     [ -f "$dir/$k.exr" ] && continue
-    in_shell "blender -b --factory-startup --python-exit-code 1 -P '$here/build.py' -- '$name' '$work/scenes/$scene-$crate-$map' '$work/assets' $k '$dir/part.exr' --scale $scale" >"$dir/$k.log" 2>&1
+    in_shell "blender -b --factory-startup --python-exit-code 1 -P '$here/build.py' -- '$name' '${scenes[$name]}' '$work/assets' $k '$dir/part.exr' --scale $scale" >"$dir/$k.log" 2>&1
     mv "$dir/part.exr" "$dir/$k.exr"
   done
   files=$(for ((k = 0; k < batches; k++)); do printf "'%s' " "$dir/$k.exr"; done)

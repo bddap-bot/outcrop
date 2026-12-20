@@ -9,7 +9,6 @@ import json
 import os
 import sys
 import urllib.request
-import zipfile
 
 root = sys.argv[1]
 manifest = json.load(open(os.path.join(os.path.dirname(__file__), "assets.json")))
@@ -24,6 +23,4 @@ for name, asset in manifest.items():
         got = hashlib.md5(data).hexdigest()
         assert got == f["md5"], f"{f['url']}: MD5 {got}, not {f['md5']}"
         open(dest, "wb").write(data)
-        if dest.endswith(".zip"):
-            zipfile.ZipFile(dest).extractall(os.path.join(root, name))
         print("fetched", dest)
