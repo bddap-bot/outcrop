@@ -169,7 +169,7 @@ impl Cover {
             // Water runs off any face steeper than a few tens of degrees, a dome's flanks included.
             let sloped = smoothstep(0.93, 0.65, e.broad.y);
             let w = sloped * rained * old * smoothstep(0.1, 0.8, p.y) * self.streak(p, e);
-            stain = (0.9 * c.streaks * w).min(0.7);
+            stain = (0.9 * c.streaks * w).min(0.6);
             color = color.lerp(c.stain, stain);
         }
         let off = -1.0;
@@ -209,15 +209,22 @@ impl Cover {
         let facing = Vec2::new(e.broad.x, e.broad.z).try_normalize().unwrap_or(Vec2::X);
         let along = facing.perp().dot(Vec2::new(p.x, p.z));
         let q = Vec3::new(facing.x * self.radius, along, facing.y * self.radius);
-        let across = perlin(q * 1.6, s ^ 31) + 0.4 * perlin(q * 4.7, s ^ 37);
-        let stripe = smoothstep(0.06, 0.2, across + 0.15 * perlin(q * 0.4, s ^ 39));
+        let across = perlin(q * 2.6, s ^ 31) + 0.5 * perlin(q * 7.0, s ^ 37);
         let start = self.top * (0.6 + 0.4 * perlin(q * 0.5, s ^ 41));
         let length = self.top * (0.45 + 0.4 * perlin(q * 0.7, s ^ 43).max(-0.9));
-        let high = smoothstep(start - length, start - 0.5 * length, p.y) * smoothstep(start + 0.5, start, p.y);
         let run = 1.5 + 4.0 * (0.5 + 0.5 * perlin(q * 0.9, s ^ 47));
+        // How far down its run a streak is, 0 where water first runs over the rock to 1 where it gives out: a streak is
+        // darkest and widest where it starts and thins and pales as it falls.
+        let high = smoothstep(start - length, start - 0.5 * length, p.y) * smoothstep(start + 0.5, start, p.y);
         let lipped = smoothstep(run, 0.3 * run, e.lip);
-        let unbroken = smoothstep(-0.45, -0.15, perlin(Vec3::new(q.x * 1.6, p.y * 0.5, q.z * 1.6) + Vec3::Y * along, s ^ 49));
-        stripe * high.max(lipped) * unbroken
+        // Each source's own run, weighed by how much of the streak it feeds here.
+        let fed = high + lipped;
+        let down = (high * ((start - p.y) / length).clamp(0.0, 1.0) + lipped * (e.lip / run).clamp(0.0, 1.0)) / fed.max(1e-4);
+        let stripe = smoothstep(0.06 + 0.25 * down, 0.2 + 0.25 * down, across + 0.15 * perlin(q * 0.4, s ^ 39));
+        let unbroken = smoothstep(-0.6, -0.05, perlin(Vec3::new(q.x * 1.6, p.y * 0.5, q.z * 1.6) + Vec3::Y * along, s ^ 49));
+        // Each streak has its own strength: a few runs a year, or many.
+        let strength = 0.45 + 0.55 * smoothstep(-0.4, 0.4, perlin(q * 3.1, s ^ 51));
+        stripe * high.max(lipped) * unbroken * strength * (1.0 - 0.6 * down)
     }
 
     // Where the weathered rind has flaked off, leaving a scar of fresh rock. A threshold eased over a band would blur

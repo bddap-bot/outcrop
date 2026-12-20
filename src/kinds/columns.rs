@@ -130,8 +130,11 @@ const VALLEY_RUN: f32 = 60.0;
 const FLOW: (f32, f32) = (6.5, 13.5);
 #[cfg(not(target_arch = "spirv"))]
 const ENTABLATURE: (f32, f32) = (0.1, 0.5);
-const ENT_UNDULATION: f32 = 0.4;
-const ENT_UNDULATION_FREQ: f32 = 0.15;
+// Three octaves, each its height and how often: one would roll along the skyline as a regular wave.
+const ENT_OCTAVES: [(f32, f32); 3] = [(0.2, 0.15), (0.13, 0.43), (0.07, 1.1)];
+const ENT_UNDULATION: f32 = ENT_OCTAVES[0].0 + ENT_OCTAVES[1].0 + ENT_OCTAVES[2].0;
+const ENT_UNDULATION_SLOPE: f32 =
+    (ENT_OCTAVES[0].0 * ENT_OCTAVES[0].1 + ENT_OCTAVES[1].0 * ENT_OCTAVES[1].1 + ENT_OCTAVES[2].0 * ENT_OCTAVES[2].1) * PERLIN_SLOPE;
 const ENT_RAGGED: f32 = 0.6;
 const ENT_RAGGED_FREQ: f32 = 0.4;
 // Its thin columns are this share of a colonnade column's width and bend this far, about this often; its cross
@@ -391,7 +394,11 @@ impl Columns {
 
     /// The top of the entablature over the flow's top `flow`.
     fn roof(&self, q: Vec2, flow: f32) -> f32 {
-        flow + self.ent + ENT_UNDULATION * perlin(Vec3::new(q.x, 9.5, q.y) * ENT_UNDULATION_FREQ, self.nseed ^ 59)
+        let octave = |i: usize| {
+            let (height, freq) = ENT_OCTAVES[i];
+            height * perlin(Vec3::new(q.x, 9.5 + 3.0 * i as f32, q.y) * freq, self.nseed ^ (0x590 + i as u32))
+        };
+        flow + self.ent + octave(0) + octave(1) + octave(2)
     }
 
     /// The entablature: a lower bound on the distance to it. It stands over the colonnade behind every column that may
@@ -400,7 +407,7 @@ impl Columns {
         let flow = at.flow;
         let front = self.ent_front(p, at.behind);
         let rises = 1.0 + self.flow_steepest();
-        let top = (p.y - at.roof) / (rises + ENT_UNDULATION * ENT_UNDULATION_FREQ * PERLIN_SLOPE);
+        let top = (p.y - at.roof) / (rises + ENT_UNDULATION_SLOPE);
         // Only where the flow stands above the ground. It reaches down behind the colonnade's tops to the ground, so
         // no slot opens under it where a column ends low.
         let ground = -flow / self.flow_steepest();
@@ -547,7 +554,7 @@ impl Columns {
     }
 
     fn soil_steepest(&self) -> f32 {
-        let roof = self.flow_steepest() + ENT_UNDULATION * ENT_UNDULATION_FREQ * PERLIN_SLOPE;
+        let roof = self.flow_steepest() + ENT_UNDULATION_SLOPE;
         let rise = roof
             + SOIL_LUMPS * SOIL_LUMP_FREQ * PERLIN_SLOPE
             + SOIL_RISE * (self.face_steepest() + ENT_RAGGED * ENT_RAGGED_FREQ * PERLIN_SLOPE * core::f32::consts::SQRT_2 * (1.0 + roof));

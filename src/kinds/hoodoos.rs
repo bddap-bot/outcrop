@@ -1,5 +1,7 @@
 #[cfg(not(target_arch = "spirv"))]
 use crate::cover::{Coats, VARNISH};
+#[cfg(not(target_arch = "spirv"))]
+use crate::noise::{hash, unit};
 use crate::noise::{perlin, ridged};
 #[cfg(not(target_arch = "spirv"))]
 use crate::shape::{control, Control, Rng};
@@ -104,6 +106,12 @@ const BLEND: f32 = 0.5;
 const CLIMB: (f32, f32) = (0.8, 2.5);
 // How much further a spire's soft beds retreat once it has lost its cap.
 const WORN_NECK: f32 = 1.4;
+// The most a spire's axis leans, in metres per metre up, and the least and most its soft beds are cut as a share of the
+// formation's.
+const LEAN: f32 = 0.04;
+const PINCH: (f32, f32) = (0.85, 1.1);
+// How far a spire's sides swell and sink around it, as a fraction of its width.
+const LOBES: f32 = 0.14;
 // How far a worn spire is drawn in along each bed's contact, as a fraction of its width.
 const PARTING: f32 = 0.15;
 
@@ -119,6 +127,10 @@ words! {
         /// Its cap's width as a share of its own.
         brim: f32,
         phase: f32,
+        /// How far its axis leans, in metres along the fin and across it per metre up: no two stand plumb alike.
+        lean: Vec2,
+        /// How deep its soft beds are cut, as a share of the formation's: each spire's beds lie open to its own weather.
+        pinch: f32,
         /// The highest the wall's top climbs on it before it stands free.
         shoulder: f32,
     }
@@ -216,7 +228,12 @@ impl Fin {
                 let height = profile(height, half_length, along) * if capped { r.range(habit.capped.0, habit.capped.1) } else { r.range(0.6, 0.85) };
                 let half = Vec2::new(w * 0.5 * r.range(habit.girth.0, habit.girth.1), half_width * r.range(0.6, 0.95));
                 let brim = r.range(habit.brim.0, habit.brim.1);
-                Spire { along, span: w * 0.5, height, half, capped, brim, phase: r.range(0.0, 40.0), shoulder: 0.0 }
+                let phase = r.range(0.0, 40.0);
+                // From its phase, not the stream: the fin's other spires and slots are drawn as if the spire stood plumb.
+                let h = |k: i32| unit(hash(phase.to_bits() as i32, k, 0, 0x1ea9));
+                let lean = Vec2::new(LEAN * (2.0 * h(1) - 1.0), LEAN * (2.0 * h(2) - 1.0));
+                let pinch = PINCH.0 + (PINCH.1 - PINCH.0) * h(3);
+                Spire { along, span: w * 0.5, height, half, capped, brim, phase, lean, pinch, shoulder: 0.0 }
             })
             .collect::<Vec<_>>();
         let posts = (habit.deep && count > 1).then(|| r.below(count as u32 - 1) as usize);
@@ -418,14 +435,14 @@ impl Hoodoos {
             Top::Capped => (1.0 - 0.2 * t, Self::cap(s, p.y), 0.0),
             Top::Worn => ((1.0 - 0.7 * t * t).max(1.0 - 0.3 * t), 0.0, Self::exposed(s, p.y)),
         };
-        let neck = self.neck * soft * (1.0 - 0.5 * cap) * (1.0 + (WORN_NECK - 1.0) * worn);
+        let neck = self.neck * s.pinch * soft * (1.0 - 0.5 * cap) * (1.0 + (WORN_NECK - 1.0) * worn);
         let fret = if worn > 0.0 { PARTING * worn * self.parting(w, p) } else { 0.0 };
         // A soft bed that is also a contact would otherwise cut a worn spire through.
         let mut width = taper * (1.0 - neck - fret).max(0.3) * (1.0 + (s.brim - 1.0) * cap);
-        let rel = Vec2::new(at.x - s.along, at.y);
+        let rel = Vec2::new(at.x - s.along, at.y) - s.lean * p.y;
         // Held off the axis, deep inside the rock, where the direction around it turns faster than distance.
         let around = rel / rel.length().max(0.4 * s.half.min_element() * (0.875 * width).max(0.18));
-        width *= 1.0 + 0.12 * perlin(Vec3::new(around.x * 1.3 + s.phase, p.y * 0.3, around.y * 1.3), self.nseed ^ 13);
+        width *= 1.0 + LOBES * perlin(Vec3::new(around.x * 1.3 + s.phase, p.y * 0.45, around.y * 1.3), self.nseed ^ 13);
         let width = width.max(0.18);
         let half = Vec2::new(s.half.x * width + join * s.span * (0.5 + 0.6 * width), s.half.y * width);
         // A rounded rectangle rather than an ellipse: its distance grows by no more than its half widths do with height.
@@ -516,7 +533,7 @@ impl Body for Hoodoos {
         for f in self.fins.iter(w) {
             let at = f.local(p);
             for s in f.spires.iter(w) {
-                let on = smoothstep(1.1, 0.8, ((at - Vec2::new(s.along, 0.0)) / s.half).length());
+                let on = smoothstep(1.1, 0.8, ((at - Vec2::new(s.along, 0.0) - s.lean * p.y) / s.half).length());
                 cap = cap.max(Self::cap(&s, p.y) * on);
                 if !s.capped {
                     worn = worn.max(Self::exposed(&s, p.y) * on);
@@ -627,8 +644,11 @@ mod tests {
             let rock = |q: Vec2, y: f32| h.carve(w, Vec3::new(q.x, y, q.y), Stage::Weathering);
             for fin in h.fins.iter(w) {
                 for s in fin.spires.iter(w) {
-                    let q = fin.world(s.along);
-                    assert!((0..=20).all(|j| rock(q, 0.5 + (s.height - 2.0) * j as f32 / 20.0) < 0.0), "seed {seed}: a spire is cut away");
+                    let axis = |y: f32| fin.world(s.along + s.lean.x * y) + fin.dir.perp() * s.lean.y * y;
+                    assert!(
+                        (0..=20).map(|j| 0.5 + (s.height - 2.0) * j as f32 / 20.0).all(|y| rock(axis(y), y) < 0.0),
+                        "seed {seed}: a spire is cut away"
+                    );
                 }
                 if fin.spires.len() == 1 || matches!(control(Kind::Hoodoos, seed, Control::Form).pick(&FORMS), Form::Crown) {
                     continue;

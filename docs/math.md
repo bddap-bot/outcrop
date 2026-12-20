@@ -196,10 +196,13 @@ Streaks are lerped toward the stain where the face, its normal $\bar n$ read ove
 $q = (R\,\hat h_x,\ \hat h^\perp\!\cdot p_{xz},\ R\,\hat h_z)$, where $\hat h$ is the horizontal direction $\bar n$
 faces and $R$ 0.3 of the widest horizontal span of the formation's padded bounds: on a dome $\hat h^\perp\!\cdot p_{xz}$ is constant down each fall line and $\hat h$
 turns around the dome, on a cliff $\hat h$ is constant and $\hat h^\perp\!\cdot p_{xz}$ slides along it, so $q$ does not
-change down the fall line on either. The stripe is $S(0.06, 0.2, N(1.6q) + 0.4N(4.7q) + 0.15N(0.4q))$; it is fed
-either from its lip, within a length of 1.5–5.5 m set by $N(0.9q)$, or from high on the face, starting at
-$(0.6 + 0.4N(0.5q))$ of the rock's height and running down $(0.45 + 0.4N(0.7q))$ of it, and breaks where a noise of $q$
-and height falls low. Dust, lichen and moss are
+change down the fall line on either. A streak is fed either from its lip, within a run of 1.5–5.5 m set by
+$N(0.9q)$, or from high on the face, starting at $(0.6 + 0.4N(0.5q))$ of the rock's height and running down
+$(0.45 + 0.4N(0.7q))$ of it; $\delta \in [0, 1]$ is how far down it is, each source's fraction of its own run weighed by
+how much it feeds the streak there. The stripe is
+$S(0.06 + 0.25\delta, 0.2 + 0.25\delta, N(2.6q) + 0.5N(7q) + 0.15N(0.4q))$, times $(1 - 0.6\delta)$ and a strength
+$0.45 + 0.55\,S(-0.4, 0.4, N(3.1q))$ of its own, so it is darkest and widest where it starts and thins and pales as it
+falls; it breaks where a noise of $q$ and height falls low. Dust, lichen and moss are
 thresholds the shader draws per pixel; each is a habitat times a noise:
 
 ```math
@@ -210,7 +213,7 @@ thresholds the shader draws per pixel; each is a habitat times a noise:
 \end{aligned}
 ```
 
-Veins are $\mathrm{round}(V\,U(2,6))$ warped planes, $V$ per kind (none on hoodoos or arches, up to six on limestone and two on granite), each pinching out where a noise falls and swelling between 0.3 and 1.7 of its width along its run, its fill 35% to 75% of the way from the rock's colour to milky white by a slow noise; the vertex stores the signed
+Veins are $\mathrm{round}(V\,U(2,6))$ warped planes, $V$ per kind (none on hoodoos or arches, up to six on limestone and two on granite), each pinching out where a noise falls and swelling between 0.3 and 1.7 of its width along its run, its fill 8% to 25% of the way from the rock's colour to milky white by a slow noise and the rock along its walls up to 12% darker; the vertex stores the signed
 distance in half-widths so the shader can draw a vein a centimetre wide with sharp walls. The thresholds and weights
 are all by eye, against photographs. [`materials.jpg`](materials.jpg) shows the layers added one at a time.
 
@@ -251,15 +254,35 @@ features.
 Below the 6 cm cell, `detail.wgsl` builds a height $h$ in metres at each fragment and lights the perturbed normal:
 
 ```math
-h = \sum_{i=0}^{5} 0.011\cdot 0.6^i\,\gamma\,\kappa_i\,(v(9\cdot 2.17^i p) - \tfrac12) + \lambda\sum_{f\in\{9,31,83\}} a_f\,\kappa_f\,(v_1(f\,\tilde b) - \tfrac12) - \text{pocks} - \text{cracks}
+h = \sum_{i=0}^{7} 0.008\cdot 0.6^i\,\gamma\,\kappa_i\,(v(9\cdot 2.17^i p) - \tfrac12) + \lambda\sum_{f\in\{9,31,83\}} a_f\,\kappa_f\,(v_1(f\,\tilde b) - \tfrac12) - \text{pocks} - \text{cracks} + \text{grains} + \text{facets}
 ```
 
 $v$ is value noise, $\gamma$ the vertex's grain and $\lambda$ its lamination, $\tilde b = b + 0.03(v(2.3p) - \tfrac12)$ the
 bed coordinate wobbled by a few centimetres, so laminae follow the beds but are not ruled lines. Hairline cracks run
 along the level set $v(q) = \tfrac12$ of a slow, warped noise, gated to some stretches. Each octave fades by
 $\kappa_f = 1 - S(0.2, 0.5, f\cdot\text{pixel})$ before its wavelength reaches a pixel, so distant rock does not
-shimmer. The gradient comes from four taps on a tetrahedron, and the normal is $\mathrm{normalize}(n - 1.6(g - n(g\cdot
-n)))$; hollows darken the albedo by the mean height. [`detail.jpg`](detail.jpg) shows a cliff without and with it.
+shimmer. Rock breaks along planes, so facets are a mosaic of tilted planes: over the 27 cells around $x$, with jittered
+sites $s_c$, tilts $\tau_c \in [-\tfrac12, \tfrac12]^3$ and offsets $o_c \in [-0.3, 0.3]$,
+$F(x) = \sum_c w_c\,((x - s_c)\cdot\tau_c + o_c) / \sum_c w_c$, $w_c = e^{-12|x - s_c|}$, so creases between facets are
+rounded. With $\phi = v(6p) - \tfrac12$ per axis, the flakes are $0.006\,\gamma\,\kappa_{32}\,F((p + 0.04\phi)\odot(14, 22,
+14))$ and the chips $0.0018\,\gamma\,\kappa_{110}\,F((p + 0.01\phi)\odot(55, 75, 55) + 13)$. Mineral grains are the Voronoi
+cells of $420p + 2\phi$, about 2.4 mm across, each with its value $\iota$: $\gamma\,\kappa_{420}(0.00022\,S(0, 0.3, F_2 -
+F_1) + 0.00018(\iota - \tfrac12))$, grooved between neighbours. The gradient comes from four taps on a tetrahedron, and
+the normal is $\mathrm{normalize}(n - 1.6(g - n(g\cdot n)))$. The hollows, $\bar h$ the mean height without the facets,
+scale the albedo by $\mathrm{clamp}(1.04 + 30\bar h, 0.75, 1.2)$, and each grain scales it by $1 + \gamma\,\kappa_{420}\,\mu$,
+$\mu = -0.55$ for $\iota < 0.08$ (a few dark), $0.3$ for $\iota > 0.85$ (a few pale), else $0.25(\iota - \tfrac12)$. [`detail.jpg`](detail.jpg) shows a cliff without and with it.
+
+Where a pixel spans under 3 mm (fading in from 1.5 mm) lichen is colonies: Voronoi cells of $9p$ warped by $0.25v(30p) +
+0.06v(140p)$, a colony started in a cell where a hash is under $1.1c - 0.05$, $c = S(-0.45, 0.35, \text{the vertex's lichen})$, reaching
+$(0.1 + 0.5c)(0.55 + 0.9u)$ cell units from its site, so more and wider colonies where the vertex carries more lichen;
+$r = (\text{reach} - F_1)/9 + 0.004$ is how far in from its edge, in metres. Its crust is areoles, cells of $360p$ or, in
+patches where $v(45p) > \tfrac12$, of $200p$, separated by a gap $g = 0.03 + 0.25(1 - S(0, 0.015, r))$ in $F_2 - F_1$, so
+they are scattered islands at the rim and close up toward the middle; each stands $1.4\,S(g, g + 0.3, F_2 - F_1)$ mm on a
+0.3 mm base. A black under-layer shows between areoles, where two colonies meet ($F_2 - F_1 < 0.05$) and in fruiting
+discs in 12% of the cells of $420p$, fading in from $r = 6$ to 14 mm. Each kind's colour is desaturated 25% toward its
+luminance. Dust is $S(0, 0.12, \text{dust} + 0.3\,\text{lace} -
+60\bar h)$ from afar and, blended in by $\kappa_{60}$, $S(0, 0.12, \text{dust} + 0.3\,\text{lace})\,S(0.003, 0.0045,
+-\bar h)$ close up, $\text{lace}$ the edges' lacy noise: grit lodged only in pits, cracks and between grains.
 
 ## Butte
 
@@ -343,9 +366,12 @@ with $q$ the point in the block's frame and the rounding $U(0.25, 0.5)$ of its l
 $\min_i f_i$ over the warped point, plus $0.09\,\mathrm{perlin}(0.7p)$ so no face is flat. At the mass stage the
 upright joints are closed (each block reaches its 3–9 cm back); the strata stage opens them. The structure stage breaks
 each block further: 1–5 chips, planes $n\cdot q = c$ through a corner or edge (normal of random signs, one component
-dropped 40% of the time) set 15–60 cm in from the rounded corner, and in 65% of blocks one or two short fractures, a
+dropped 40% of the time) set 15–60 cm in from the rounded corner, each met by $\mathrm{smax}_{0.06}$ so its arris is
+rounded, and in 65% of blocks one or two short fractures, a
 plane across a local axis bounded by a rounded rectangle that reaches in 30–70% and 40–90% of the block from one of its
-edges, whose gap is widest at the face and closes inward and toward the tip. Grain and pits come last. It is granite,
+edges, whose gap is widest at the face and closes inward and toward the tip. Where two blocks meet, a joint groove
+5 cm wide at the surface reaches 8 cm in: with $d$ the nearest block's field and $d'$ the second-nearest's, $d \leftarrow
+\max\big(d,\ \min(\tfrac12(0.05 - (d' - d)),\ d + 0.08)\big)$. Grain and pits come last. It is granite,
 so its colour is one palette colour mottled, with no beds, and it stands in a swell of its own bedrock. A seed changes
 the form, every slab's size, turn, split and the breaks of every block.
 
@@ -370,13 +396,14 @@ f = \mathrm{smax}_{0.15}\Big(\mathrm{smin}_{0.5}\big(\mathrm{smin}_{0.4}(\text{s
 **A spire** is a rounded rectangle whose half widths shrink with height and beds:
 
 ```math
-w(y) = \underbrace{(1 - 0.2t)}_{\text{capped}}\ \text{or}\ \underbrace{(1 - 0.7t^2)}_{\text{before caps}}\ \cdot\ \big(1 - \nu\,\mathrm{soft}(y)(1 - 0.5\,\text{cap})\big)\ \cdot\ \big(1 + (b - 1)\,\text{cap}\big)\ \cdot\ (1 + 0.12\,N),\qquad t = y/H_s
+w(y) = \underbrace{(1 - 0.2t)}_{\text{capped}}\ \text{or}\ \underbrace{(1 - 0.7t^2)}_{\text{before caps}}\ \cdot\ \big(1 - \chi\,\nu\,\mathrm{soft}(y)(1 - 0.5\,\text{cap})\big)\ \cdot\ \big(1 + (b - 1)\,\text{cap}\big)\ \cdot\ (1 + 0.14\,N),\qquad t = y/H_s
 ```
 
 $\nu = U(0.38, 0.5)$ (up to 0.6 for a crown or tower) is the neck: a soft bed pulls every spire in at the same height, so they bulge and neck together
-along the row (across slice). A rounded rectangle, not an ellipse, because its distance grows no faster than its half
+along the row (across slice), each by its own pinch $\chi \in [0.85, 1.1]$. $N$ is read around the spire's axis at
+$0.45y$. The axis leans: the spire is centred at $(a_s, 0) + \vec\ell y$, $\vec\ell$ within $\pm0.04$ m per metre up along the fin and across it; $\chi$ and $\vec\ell$ are hashed from the spire's phase. A rounded rectangle, not an ellipse, because its distance grows no faster than its half
 widths do. The top is $\mathrm{smax}$ with $y - H_s$ (k 0.35 under a cap, 0.8 before the caps form). Once the caps form, a spire that
-lost its cap is a worn stub: its width is $\max(1 - 0.7t^2,\ 1 - 0.3t)\,\max\big(0.3,\ 1 - (1 + 0.4o)\,\nu\,\mathrm{soft}(y) - 0.15\,o\,\pi\big)\,(1 + 0.12\,N)$,
+lost its cap is a worn stub: its width is $\max(1 - 0.7t^2,\ 1 - 0.3t)\,\max\big(0.3,\ 1 - (1 + 0.4o)\,\chi\,\nu\,\mathrm{soft}(y) - 0.15\,o\,\pi\big)\,(1 + 0.14\,N)$,
 where the parting $\pi$ is 1 on a contact between beds (where their colours meet) and fades out 0.2 m from it, and
 $o = S(0.25H_s, 0.45H_s, y)$ is how far it stands in the open, about where its talus gives way, so above that it
 stands as a stack of its beds; its top, $0.6N$ uneven, is rounded by $\mathrm{smax}$ with k $\max(0.3,\ 0.7\,h_{\min})$, $h_{\min}$ its
@@ -398,7 +425,7 @@ they touch) with slots cut 30–58% down; below each slot's floor a join term wi
 the slots get a window worn through under them. The **tower** is a single spire. **Fins** are two fins, the back one
 lower. The whole field is multiplied by 0.35, which is a blunt fix: bed relief and taper make it change faster than
 distance, and 0.35 is the factor that keeps it under. A seed changes the form, the number and stretch of spires, which
-keep caps and how broad each is, every slot's depth and width, the neck, and the beds.
+keep caps and how broad each is, every spire's lean and pinch, every slot's depth and width, the neck, and the beds.
 
 ## Arch
 
@@ -481,7 +508,7 @@ ellipsoids join it by a smooth minimum of reach 1.6 m, each 0.6–0.95 of the wa
 0.4–0.8 of its height, 0.5–0.8 of its width and at least 3 m in every radius, curved gently enough to hold the
 sheets that come off it.
 
-Its skin is sixteen sheets of thickness $t = U(0.1, 0.15)$ m: sheet $k$'s outer face is $m(p) + kt$. How many have come
+Its skin is sixteen sheets of thickness $t = U(0.14, 0.2)$ m: sheet $k$'s outer face is $m(p) + kt$. How many have come
 off is decided on the surface, at $s = p - \hat\nabla m\,m(p)$, the point's foot on the ellipsoid:
 
 ```math
@@ -490,8 +517,9 @@ e(s) = c + (F - c)\,S\Big(0.8, 0, \frac{s_y - c_y}{r_y}\Big) + 4N(0.09s) + 2N(0.
 
 $c = U(0, 1.5)$ sheets gone on the crown, $F = U(3.5, 6)$ on the flanks: an outer sheet mostly ends upslope of the one
 beneath it, its broken edge facing down like a slate's. Sheet $k$ ends where $e + \text{stray}_k(s) - k - \tfrac12$
-crosses zero, $\text{stray}_k$ being its own noise of up to two sheets, so the sheets break in separate arcs rather
-than contour lines. With $\beta = e + \text{stray}_k - k - \tfrac12$ and its surface slope $|\nabla\beta|$, measured across
+crosses zero, $\text{stray}_k = 2\big(0.7N(0.4s) + 0.15(1 - 2|N(0.8s)|) + 0.15N(1.6s)\big)$ being its own noise of up
+to two sheets, so the sheets break in separate arcs rather than contour lines, kinked where the second term creases and
+notched by the third. With $\beta = e + \text{stray}_k - k - \tfrac12$ and its surface slope $|\nabla\beta|$, measured across
 0.4 m so it turns slowly where $\text{stray}_k$ creases, each sheet contributes
 
 ```math
@@ -575,7 +603,8 @@ dips through the plane behind it (plan). Each crack's fill is reckoned alike fro
 from its edge as a crack opens, and stops 4 cm short of every other edge, measured by half how much further than the
 nearest site the next nearest lies, so the field agrees across every edge.
 
-The flow is 6.5–13.5 m thick, and its upper 10–50% is the entablature, its face set back past every column that may have lost
+The flow is 6.5–13.5 m thick, and its upper 10–50% is the entablature, its top undulating by
+$0.2N(0.15q) + 0.13N(0.43q) + 0.07N(1.1q)$, its face set back past every column that may have lost
 drums, broken into thinner Voronoi columns (0.8 the width) that bend over a shorter run, with cross fractures every 1.5–3.5 of their
 widths. A thin turf crowns it, deepening back from the edge. In the slice across the face the
 entablature stands as a shell over closed slits; whether those enclosed gaps cost meshing time is not yet measured. The field is divided by the worst stretch of the warp,

@@ -53,11 +53,8 @@ SHOTS = {
         "sky": {"aerosol": 2.5},
         "haze": {"density": 0.0005, "height": 300.0, "anisotropy": 0.7},
         "props": [
-            {"kind": "tent", "at": (44.0, 42.0), "facing": 220.0},
-            {"kind": "person", "at": (41.0, 40.0), "facing": 250.0, "stance": "point"},
-            {"kind": "person", "at": (41.6, 41.1), "facing": 240.0, "stance": "stand", "jacket": (0.12, 0.28, 0.5), "height": 1.66, "body": "GEO-body_female_realistic"},
-            {"kind": "scatter", "around": (50.0, 44.0), "radius": 3.0, "count": 2, "seed": 3, "avoid": [(52.0, 52.0), (44.0, 42.0)], "clear": 2.5, "kinds": SHRUBS},
-            {"kind": "birds", "centre": (20.0, 22.0, 10.0), "count": 5, "spread": 10.0},
+            {"kind": "scatter", "around": (46.0, 44.0), "radius": 9.0, "count": 9, "seed": 3, "avoid": [(52.0, 52.0)], "clear": 2.5, "kinds": SHRUBS},
+            {"kind": "scatter", "around": (30.0, 30.0), "radius": 12.0, "count": 7, "seed": 5, "avoid": [(52.0, 52.0)], "clear": 3.0, "kinds": SHRUBS},
         ],
         "grade": {"exposure": -1.9, "look": "AgX - Medium High Contrast"},
         "batch": 32,
@@ -72,7 +69,6 @@ SHOTS = {
         "clouds": {"cover": 0.2, "height": 2400.0, "seed": 7.0},
         "props": [
             {"kind": "person", "at": (15.0, 10.0), "facing": 215.0, "stance": "walk"},
-            {"kind": "birds", "centre": (-5.0, 16.0, -8.0), "count": 4, "spread": 8.0},
         ],
         "grade": {"exposure": -1.8, "look": "AgX - Medium High Contrast"},
         "batch": 32,
@@ -94,13 +90,13 @@ SHOTS = {
     },
     "night": {
         "formation": "tor42",
-        "camera": {"eye": (-20.0, 0.7, -12.0), "look": (3.0, 7.0, 6.0), "lens": 20, "fstop": 8, "standing": True},
+        "camera": {"eye": (-12.0, 0.6, -7.0), "look": (1.0, 4.5, 2.0), "lens": 20, "fstop": 8, "standing": True},
         "sun": {"az": 140.0, "el": 22.0},
         "sky": {},
         "night": {"pole": (0.55, 0.35, 0.76), "moon": 0.25, "band": 0.02, "width": 0.2, "stars": 2.0},
         "props": [
-            {"kind": "tent", "at": (-15.0, -4.0), "facing": 300.0, "lamp": 12.0, "colour": (0.9, 0.55, 0.1)},
-            {"kind": "person", "at": (-13.0, -2.5), "facing": 40.0, "stance": "stand"},
+            {"kind": "tent", "at": (-7.5, 0.5), "facing": 300.0, "lamp": 12.0, "colour": (0.9, 0.55, 0.1)},
+            {"kind": "person", "at": (-5.5, 1.5), "facing": 40.0, "stance": "stand"},
         ],
         "grade": {"exposure": 3.5, "look": "AgX - Medium High Contrast"},
         "batch": 32,
@@ -125,7 +121,7 @@ SHOTS = {
     },
     "sheets": {
         "formation": "dome12p",
-        "camera": {"eye": (-25.0, 4.0, -20.0), "look": (-2.0, 3.08, -1.6), "distance": 2.0, "turn": (-25.0, 25.0), "lens": 35, "fstop": 5.6},
+        "camera": {"eye": (-25.0, 4.0, -20.0), "look": (-2.0, 3.08, -1.6), "distance": 2.2, "turn": (-25.0, -20.0), "lens": 35, "fstop": 5.6},
         "sun": {"az": 20.0, "el": 15.0},
         "sky": {"aerosol": 2.0},
         "shrink": 4,

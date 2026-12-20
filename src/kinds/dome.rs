@@ -146,7 +146,7 @@ impl Dome {
             joints.push(Joint { normal: Vec3::new(a.cos(), 0.0, a.sin()), offset: r.range(-0.6, 0.6) * radii.x.min(radii.z) });
         }
         let base = Vec3::from(control(Kind::Dome, seed, Control::Palette).pick(&PALETTES)) * r.range(0.92, 1.06);
-        let thickness = r.range(0.1, 0.15);
+        let thickness = r.range(0.14, 0.2);
         let curve = |k: Vec3| k.min_element().powi(2) / k.max_element();
         let tightest = lobes[..lobe_count as usize].iter().fold(curve(radii), |t, l| t.min(curve(l.radii)));
         let deepest = DEEPEST * tightest / thickness;
@@ -223,11 +223,11 @@ impl Dome {
         stripped.min(self.deepest)
     }
 
-    /// How far sheet `k`'s edge strays from the stripping's, within `STRAY`: smooth arcs, kinked where the second
-    /// term's crease turns them, as a sheet breaks.
+    /// How far sheet `k`'s edge strays from the stripping's, within `STRAY`: arcs, kinked where the second term's
+    /// crease turns them, and notched where the third bites pieces out, as a sheet breaks.
     fn stray(&self, s: Vec3, k: usize) -> f32 {
         let n = self.nseed ^ (100 + k as u32);
-        STRAY * (0.85 * perlin(s * 0.4, n) + 0.15 * (1.0 - 2.0 * perlin(s * 0.8, n ^ 7).abs()))
+        STRAY * (0.7 * perlin(s * 0.4, n) + 0.15 * (1.0 - 2.0 * perlin(s * 0.8, n ^ 7).abs()) + 0.15 * perlin(s * 1.6, n ^ 13))
     }
 
     /// Thin sheets parallel to the surface, stripped in arcs: a low step wherever one ends. Also which sheet is bared,

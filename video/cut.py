@@ -347,7 +347,7 @@ SHOTS = [
                 "gap = (0.03 + 0.35 max(0, 0.2 + f_block)) S(0, 0.5, −patch)\nf = max(f, −max(|q_a − c| − gap, patch)/1.5)",
                 code("src/kinds/tor.rs", "let gap = (0.03 + 0.35 * (0.2 + whole).max(0.0)) * smoothstep(0.0, 0.5, -patch);", "d = d.max(-((q[f.axis] - f.at).abs() - gap).max(patch) / 1.5);"),
             ),
-            panel(step(3, ALL), "+ chipped corners", "f = max(f, n·q − c)", code("src/kinds/tor.rs", "d = d.max(c.normal.dot(q) - c.offset);")),
+            panel(step(3, ALL), "+ chipped corners", "f = smax(f, n·q − c)", code("src/kinds/tor.rs", "d = smax(d, c.normal.dot(q) - c.offset, ARRIS);")),
             panel(
                 step(4, ALL),
                 "+ grain, colour and its swell",
@@ -408,7 +408,7 @@ SHOTS = [
                 step(3, 2),
                 "+ necks at every soft bed",
                 "w ← w (1 − ν soft(y)(1 − 0.5 cap)) (1 + (b − 1) cap)",
-                code("src/kinds/hoodoos.rs", "let neck = self.neck * soft * (1.0 - 0.5 * cap)", "let mut width = taper * (1.0 - neck - fret).max(0.3) * (1.0 + (s.brim - 1.0) * cap);"),
+                code("src/kinds/hoodoos.rs", "let neck = self.neck * s.pinch * soft * (1.0 - 0.5 * cap)", "let mut width = taper * (1.0 - neck - fret).max(0.3) * (1.0 + (s.brim - 1.0) * cap);"),
             ),
             panel(
                 step(3, 3),
@@ -608,8 +608,8 @@ SHOTS = [
             panel(
                 step(4, ALL, "--layers", "streaks", "--detail", "0"),
                 "+ streaks down the fall line",
-                "q = (R ĥ_x, ĥ⊥ · p_xz, R ĥ_z)\nstripe = S(0.06, 0.2, N(1.6q) + 0.4N(4.7q) + 0.15N(0.4q))",
-                code("src/cover.rs", "let along = facing.perp().dot(Vec2::new(p.x, p.z));", "let q = Vec3::new(facing.x * self.radius, along", "let stripe = smoothstep(0.06, 0.2,"),
+                "q = (R ĥ_x, ĥ⊥ · p_xz, R ĥ_z)\nstripe = S(0.06 + 0.25δ, 0.2 + 0.25δ, N(2.6q) + 0.5N(7q) + 0.15N(0.4q))",
+                code("src/cover.rs", "let along = facing.perp().dot(Vec2::new(p.x, p.z));", "let q = Vec3::new(facing.x * self.radius, along", "let stripe = smoothstep(0.06 + 0.25 * down, 0.2 + 0.25 * down,"),
             ),
             panel(
                 step(4, ALL, "--layers", "streaks", "--detail", "1"),
@@ -635,7 +635,7 @@ SHOTS = [
                 "on a granite tor: + dust on ledges",
                 "dust = D · lie · (0.8 + 0.5 fbm(1.1p)) − 0.42",
                 code("src/cover.rs", "c.dust * lie * (0.8 + 0.5 * fbm(p * 1.1, 2, s ^ 41)) - 0.42"),
-                code("src/detail.wgsl", "let dust = smoothstep(-0.12, 0.2, c.x + lace);"),
+                code("src/detail.wgsl", "let dust = mix(smoothstep(0.0, 0.12, c.x + 0.3 * lace - 60.0 * h), lodged, keep(60.0, fp));"),
             ),
             panel(
                 other("tor", 42, 4, ALL, ["--zoom", "0.45"], ["--voxel", "0.06", "--layers", "streaks,veins,dust,lichen"]),

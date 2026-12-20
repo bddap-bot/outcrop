@@ -1,4 +1,4 @@
-"""What stands about in a still to give it scale: people, a tent, plants, birds. Positions are in the crate's
+"""What stands about in a still to give it scale: people, a tent, plants. Positions are in the crate's
 coordinates; things on the ground stand where a ray straight down first meets land or rock."""
 
 import math
@@ -47,11 +47,11 @@ def plain(name, colour, roughness=0.8, sheen=0.0):
 
 
 def pose(body, tall, stance, rng):
-    """Bends the base mesh out of its A-pose: the arms hang (one points ahead in `point`), and a walker's legs and arms
+    """Bends the base mesh out of its A-pose: the arms hang, and a walker's legs and arms
     swing in opposite pairs. The mesh faces -y with its feet at z 0."""
     from mathutils import Matrix
 
-    swing = {"stand": 0.0, "walk": 16.0, "point": 4.0}[stance] * (0.8 + 0.4 * rng.random())
+    swing = {"stand": 0.0, "walk": 16.0}[stance] * (0.8 + 0.4 * rng.random())
 
     def turn(co, pivot, axis, degrees, weight):
         if weight <= 0.0:
@@ -73,14 +73,13 @@ def pose(body, tall, stance, rng):
         if arm > 0:
             shoulder = Vector((side * 0.19 * tall / 1.7, -0.01 * tall, 0.80 * tall))
             co = turn(co, shoulder, "Y", side * 21.0, arm)
-            raise_ = -80.0 if stance == "point" and side > 0 else -side * swing * 1.2
-            co = turn(co, shoulder, "X", raise_, arm)
+            co = turn(co, shoulder, "X", -side * swing * 1.2, arm)
         v.co = co
 
 
 def person(item, assets_dir, ground_at):
     """A hiker: a body of human proportions in plain clothes, a hat and a pack on its back, coloured by height above its
-    feet, standing, walking or pointing (`stance`)."""
+    feet, standing or walking (`stance`)."""
     path = os.path.join(assets_dir, "human-base-meshes", "human-base-meshes-bundle-v1.4.1", "human_base_meshes_bundle.blend")
     key = ("human", item.get("body", "GEO-body_male_realistic"))
     if key not in LOADED:
@@ -276,27 +275,5 @@ def scatter(item, assets_dir, ground_at):
         placed += 1
 
 
-def birds(item, assets_dir, ground_at):
-    """A loose flock: each bird a dark gliding wing pair, wings bowed, at the size of a raven or a hawk."""
-    rng = random.Random(item.get("seed", 2))
-    mat = plain("bird", (0.03, 0.03, 0.03), 0.7)
-    cx, cy, cz = item["centre"]
-    for _ in range(item["count"]):
-        span = item.get("span", 1.2) * (0.85 + 0.3 * rng.random())
-        mesh = bpy.data.meshes.new("bird")
-        h = span / 2
-        verts = [(0, 0.35 * h, 0), (-h, -0.1 * h, 0.18 * h), (-0.35 * h, -0.05 * h, 0.04 * h), (0, -0.55 * h, 0),
-                 (h, -0.1 * h, 0.18 * h), (0.35 * h, -0.05 * h, 0.04 * h)]
-        mesh.from_pydata(verts, [], [(0, 1, 2), (0, 2, 3), (0, 3, 5), (0, 5, 4)])
-        mesh.materials.append(mat)
-        ob = bpy.data.objects.new("bird", mesh)
-        bpy.context.scene.collection.objects.link(ob)
-        s = item.get("spread", 20.0)
-        p = Vector((cx + rng.gauss(0, s), cy + rng.gauss(0, s * 0.3), cz + rng.gauss(0, s)))
-        ob.location = blender(p)
-        heading = item.get("heading", 0.0) + rng.gauss(0, 25)
-        ob.rotation_euler = Euler((rng.gauss(0, 0.15), rng.gauss(0, 0.3), math.radians(-heading)))
-
-
 def place(item, assets_dir, ground_at):
-    {"person": person, "tent": tent, "scatter": scatter, "birds": birds, "puddle": puddle}[item["kind"]](item, assets_dir, ground_at)
+    {"person": person, "tent": tent, "scatter": scatter, "puddle": puddle}[item["kind"]](item, assets_dir, ground_at)

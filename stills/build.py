@@ -32,11 +32,12 @@ def image(path, colour, shrink=1):
     return img
 
 
-def surface_material(name, albedo, normal, roughness, reach=None, shrink=1, wet=0.0):
+def surface_material(name, albedo, normal, roughness, reach=None, shrink=1, wet=0.0, ripples=False):
     """The baked colour, the baked world-space normal turned into Blender's axes, and with a `reach`, the surface moved
     along its normal by the height in the normal map's alpha, which spans `reach` metres either side of the mesh. Maps
     are shrunk by `shrink` where the view cannot resolve them. After rain (`wet` above 0) the surface is darker and
-    glossy where water still films it, in patches as it dries."""
+    glossy where water still films it, in patches as it dries. With `ripples`, open level sand is combed by the wind into
+    ripples a hand apart, finer than its maps hold."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -93,6 +94,8 @@ def surface_material(name, albedo, normal, roughness, reach=None, shrink=1, wet=
     norm.operation = "NORMALIZE"
     links.new(comb.outputs[0], norm.inputs[0])
     links.new(norm.outputs[0], bsdf.inputs["Normal"])
+    if ripples:
+        sand_ripples(n, links, norm, bsdf)
     if reach:
         nrm.image.alpha_mode = "CHANNEL_PACKED"
         disp = n.new("ShaderNodeDisplacement")
@@ -104,6 +107,59 @@ def surface_material(name, albedo, normal, roughness, reach=None, shrink=1, wet=
     return m
 
 
+def sand_ripples(n, links, norm, bsdf):
+    """Ripples across the wind, their crests wandering and forking, on ground level enough for sand to lie in them."""
+    pos = n.new("ShaderNodeNewGeometry")
+    warp = n.new("ShaderNodeTexNoise")
+    warp.inputs["Scale"].default_value = 0.53
+    warp.inputs["Detail"].default_value = 6
+    links.new(pos.outputs["Position"], warp.inputs["Vector"])
+    sep = n.new("ShaderNodeSeparateXYZ")
+    links.new(pos.outputs["Position"], sep.inputs[0])
+    across = n.new("ShaderNodeMath")
+    across.operation = "MULTIPLY_ADD"
+    across.inputs[1].default_value = 0.8
+    links.new(sep.outputs["X"], across.inputs[0])
+    links.new(sep.outputs["Y"], across.inputs[2])
+    wander = n.new("ShaderNodeMath")
+    wander.operation = "MULTIPLY_ADD"
+    wander.inputs[1].default_value = 1.4
+    links.new(warp.outputs["Fac"], wander.inputs[0])
+    links.new(across.outputs[0], wander.inputs[2])
+    phase = n.new("ShaderNodeMath")
+    phase.operation = "MULTIPLY"
+    phase.inputs[1].default_value = 2 * math.pi / 0.11
+    links.new(wander.outputs[0], phase.inputs[0])
+    wave = n.new("ShaderNodeMath")
+    wave.operation = "SINE"
+    links.new(phase.outputs[0], wave.inputs[0])
+    level = n.new("ShaderNodeSeparateXYZ")
+    links.new(norm.outputs[0], level.inputs[0])
+    flat = n.new("ShaderNodeMapRange")
+    flat.inputs["From Min"].default_value = 0.96
+    flat.inputs["From Max"].default_value = 0.995
+    flat.inputs["To Max"].default_value = 0.5
+    links.new(level.outputs["Z"], flat.inputs["Value"])
+    # Where the wind scoured or the sand is coarse, ripples fade out.
+    patchy = n.new("ShaderNodeTexNoise")
+    patchy.inputs["Scale"].default_value = 0.08
+    links.new(pos.outputs["Position"], patchy.inputs["Vector"])
+    fade = n.new("ShaderNodeMapRange")
+    fade.inputs["From Min"].default_value = 0.35
+    fade.inputs["From Max"].default_value = 0.65
+    links.new(patchy.outputs["Fac"], fade.inputs["Value"])
+    strength = n.new("ShaderNodeMath")
+    strength.operation = "MULTIPLY"
+    links.new(flat.outputs[0], strength.inputs[0])
+    links.new(fade.outputs[0], strength.inputs[1])
+    bump = n.new("ShaderNodeBump")
+    bump.inputs["Distance"].default_value = 0.004
+    links.new(strength.outputs[0], bump.inputs["Strength"])
+    links.new(wave.outputs[0], bump.inputs["Height"])
+    links.new(norm.outputs[0], bump.inputs["Normal"])
+    links.new(bump.outputs[0], bsdf.inputs["Normal"])
+
+
 def piece(scene_dir, name, entry, roughness, cut=None, shrink=1, wet=0.0):
     path = os.path.join(scene_dir, entry["mesh"])
     bpy.ops.wm.ply_import(filepath=path, forward_axis="NEGATIVE_Z", up_axis="Y")
@@ -111,7 +167,7 @@ def piece(scene_dir, name, entry, roughness, cut=None, shrink=1, wet=0.0):
     ob.name = name
     reach = entry.get("height_reach")
     ob.data.materials.append(
-        surface_material(name, os.path.join(scene_dir, entry["albedo"]), os.path.join(scene_dir, entry["normal"]), roughness, reach, shrink, wet)
+        surface_material(name, os.path.join(scene_dir, entry["albedo"]), os.path.join(scene_dir, entry["normal"]), roughness, reach, shrink, wet, name.startswith("land"))
     )
     for poly in ob.data.polygons:
         poly.use_smooth = True
@@ -577,7 +633,9 @@ def main():
     for key, entry in pieces.items():
         # A close view's rock and land past its patch need far fewer texels than they were baked with.
         far = 1 if key.startswith("patch") else shot.get("shrink", 1)
-        piece(scene_dir, key, entry, rough, cuts if key.startswith("rock") else None, far, shot.get("wet", 0.0))
+        # Rain has run off the rock; it stands in the sand.
+        wet = shot.get("wet", 0.0) if key.startswith("land") else 0.0
+        piece(scene_dir, key, entry, rough, cuts if key.startswith("rock") else None, far, wet)
     world(shot)
     props(shot, assets_dir)
     haze(shot)

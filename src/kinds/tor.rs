@@ -3,7 +3,7 @@ use crate::cover::{Coats, WATER};
 use crate::noise::perlin;
 #[cfg(not(target_arch = "spirv"))]
 use crate::shape::{control, Control, Rng};
-use crate::shape::{grain, rect, rounded_box, smoothstep, warp};
+use crate::shape::{grain, rect, rounded_box, smax, smoothstep, warp};
 #[cfg(not(target_arch = "spirv"))]
 use crate::talus::{Debris, SWELL};
 #[cfg(not(target_arch = "spirv"))]
@@ -42,6 +42,11 @@ const BEARING: f32 = 0.2;
 #[cfg(not(target_arch = "spirv"))]
 const NARROWEST: f32 = 0.45;
 const GRAIN: f32 = 0.015;
+// Weathering rounds a broken corner's arris over this many metres.
+const ARRIS: f32 = 0.06;
+// Where two blocks meet, weathering along their joint has opened a groove this wide at the surface, closing this deep.
+const JOINT: f32 = 0.05;
+const JOINT_DEPTH: f32 = 0.08;
 
 words! {
     struct Chip {
@@ -97,7 +102,7 @@ impl Block {
         if stage.has(Stage::Structure, 1) {
             for i in 0..self.chips.len() {
                 let c = self.chips.get(w, i);
-                d = d.max(c.normal.dot(q) - c.offset);
+                d = smax(d, c.normal.dot(q) - c.offset, ARRIS);
             }
         }
         // Dividing y by the thinning steepens the block's field by up to its inverse, and by the taper times the height
@@ -236,9 +241,14 @@ fn slab(r: &mut Rng, heap: &mut Heap, center: Vec3, half: Vec3, turn: f32) -> Ve
 impl Carve for Tor {
     fn carve(&self, w: &[u32], p: Vec3, stage: Stage) -> f32 {
         let pw = p + warp(p, self.warp_freq, self.nseed) * self.warp_amp;
-        let mut d = f32::MAX;
+        let (mut d, mut next) = (f32::MAX, f32::MAX);
         for i in 0..self.blocks.len() {
-            d = d.min(self.blocks.get(w, i).field(w, pw, stage));
+            let b = self.blocks.get(w, i).field(w, pw, stage);
+            next = next.min(b.max(d));
+            d = d.min(b);
+        }
+        if stage.has(Stage::Structure, 1) {
+            d = d.max((0.5 * (JOINT - (next - d))).min(d + JOINT_DEPTH));
         }
         // No block weathered flat: its faces swell and sink by a few centimetres over a metre or two.
         d += 0.09 * perlin(p * 0.7, self.nseed ^ 4321);

@@ -116,7 +116,7 @@ its edges and stop inside it, and loses some corners, though from standing heigh
 Granite that swelled as the rock above it wore away and shed curved sheets parallel to its surface (exfoliation).
 A dome is a long whaleback, a round bornhardt, a rounded knob or a sugarloaf taller than it is wide; sunk deep, it
 meets the sand at a shallow angle, and sunk little its flanks stand steep from it. Up to two lesser domes grow out of
-its flanks, joined to it by saddles. Its skin is sixteen sheets, each 10 to 15 cm thick. How many have come off
+its flanks, joined to it by saddles. Its skin is sixteen sheets, each 14 to 20 cm thick. How many have come off
 follows broad lobes, fewer on the crown than down the flanks, so an outer sheet mostly ends upslope of the one beneath
 it, its broken edge facing down the slope like a slate's; where each sheet ends wanders on its own, so they break into
 separate pieces whose edges step in low arcs over the dome. Along the crest lies a thicker outer sheet,
@@ -292,7 +292,7 @@ loose to hover over the gap. Its floor is square to its walls. Partings
 do not crack: a soft bed's recess shows them. Where rock broke, the
 field rounds nothing: block faces, crack walls, a cuesta's dip slope, the rims of columns and the edges of a dome's
 sheets meet in true creases, and the masses of bedded rock are cut square. What stays round is weathering: a soft bed
-worn back under a hard one, a tor's blocks (corestones, rounded underground before they were bared), and the blends between masses, which only fill the corners between them. A column's top rises
+worn back under a hard one, a tor's blocks (corestones, rounded underground before they were bared) and the arrises of their broken corners, and the blends between masses, which only fill the corners between them. A column's top rises
 or sinks from its rim in flat facets. A cuesta's beds are at least 50 cm thick; its dip slope runs along the beds through the middle of one, so it leaves no
 plate of a bed thinner than a cell; and its faces carry no flutes, which would notch the lip of every bed they cross.
 Where a dome's sheet broke away is decided on its surface and carried inward along the normal, so each broken edge stands
@@ -361,8 +361,8 @@ when the one above it fell, a fallen block. The rind is rougher than a fresh bre
 or streaks and less moss.
 
 - Dust and sand lie on ledges, thickest in hollows and low down.
-- Lichen crusts open rock that faces the sky, less where an overhang keeps the rain off, in colonies of grey,
-  pale green, sage and orange.
+- Lichen crusts open rock that faces the sky, less where an overhang keeps the rain off, grey, pale green, sage and
+  orange from afar.
 - Moss grows in damp shade: low on the rock, in hollows and cracks, where the rain reaches, as a thin dull olive
   felt the rock shows through; fallen pieces, lying in the open, carry little.
 - Streaks start at a lip, or high on a face, and run down its fall line, fading and breaking off at lengths of
@@ -378,8 +378,9 @@ carries lichen, moss and veins, limestone moss and dark water streaks. A tor is 
 four are drawn per pixel by `coat` in `DETAIL_WGSL`, from values each vertex carries (`Vertex::cover`), so a lichen's
 lacy edge or a vein a centimetre wide is sharp below the mesh cell; an OBJ export carries the vertex colour only.
 Closer than a few metres the layers gain what a hand lens would show (`skin`): a lichen crust stands a millimetre
-proud, split into areoles, its edge ragged down to a fraction of a millimetre and rimmed in black, with stray colonies
-beyond it and colonies of yellow-green, orange, grey and chalky white meeting along dark lines; a scar where the rind
+proud in round colonies, more and wider where there is more lichen, split into areoles over a black under-layer that
+shows between them and where colonies meet, with black fruiting discs; colonies of yellow-green,
+grey-green, sooty grey, orange and chalky white share a face; dust lodges only in pits, cracks and between grains; a scar where the rind
 flaked off steps down by the rind's thickness into shallow dishes of fresh rock; varnish is mottled, thin over grains
 and dark where it pooled. Where a scar lies and how much a streak stains come per vertex too (`Vertex::weather`).
 `--layers` names the layers to draw (`all`, `none`, or a list such as `dust,veins`), and `Formation::with_layers`
@@ -527,17 +528,17 @@ tall, each pixel drawn four times as wide:
 
 ![eight stills, path traced](docs/stills/path-traced.jpg)
 
-Left to right, top to bottom: butte seed 15 lit through a break in a storm over standing rain, columns seed 6 with a
-camp in low sun, hoodoos seed 77 against the sun through dust, arch seed 1 over a puddle at sunrise, tor seed 42 under
+Left to right, top to bottom: butte seed 15 lit through a break in a storm over standing rain, columns seed 6 in low
+sun over desert shrubs, hoodoos seed 77 against the sun through dust, arch seed 1 over a puddle at sunrise, tor seed 42 under
 the moon and the Milky Way beside a lit tent; then close views of lichen colonies on tor seed 42, varnish and cracks on
 the butte's cliff, and the sheets near a dome's crest (dome seed 12).
 
 The [stills release](https://github.com/bddap-bot/outcrop/releases/tag/stills) holds them at 3840×2160, path traced:
 sunlight and sky light from a physical sky model (or the moon and a night sky of stars and the Milky Way's band),
 global illumination, air that thins with height and scatters forward around a low sun, dust or fog lying low, a deck of
-cloud that throws its shadows and can break where the sun comes through, rock and sand darkened and glossy after rain,
-standing water, and depth of field. Three are close views of fine detail; the others stand people, a tent, plants or
-birds beside the rock for scale.
+cloud that throws its shadows and can break where the sun comes through, sand darkened and glossy after rain and combed
+by the wind into ripples, standing water, and depth of field. Three are close views of fine detail; the others stand
+people, a tent or plants beside the rock for scale.
 
 `outcrop scene` writes what an offline renderer needs and nothing it must work out again: the formation's mesh, cut
 into strips that each get maps of their own, so the rock carries about 160 texels per metre; the land in three rings

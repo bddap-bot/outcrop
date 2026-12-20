@@ -36,11 +36,60 @@ fn wavy(bed: f32, p: vec3<f32>) -> f32 {
     return bed + 0.03 * (vnoise(p * 2.3) - 0.5);
 }
 
-// Height in metres. m is Vertex::detail: bed coordinate, lamination, grain, cracks.
-fn relief(p: vec3<f32>, bed: f32, m: vec4<f32>, fp: f32) -> f32 {
+// Rock breaks along planes: a face is a mosaic of flat facets, each tilted a little from the next, meeting in creases
+// that weathering has rounded. Each nearby facet's plane is weighed by how near its centre lies. In cell units.
+fn facet(p: vec3<f32>) -> f32 {
+    let i = floor(p);
+    var h = 0.0;
+    var total = 0.0;
+    for (var k = 0; k < 27; k++) {
+        let c = i + vec3<f32>(f32(k % 3) - 1.0, f32((k / 3) % 3) - 1.0, f32(k / 9) - 1.0);
+        let s = c + hash33(fold(c));
+        let tilt = hash33(fold(c) + 3.7) - 0.5;
+        let weight = exp(-12.0 * distance(p, s));
+        h += weight * (dot(p - s, tilt) + 0.6 * (hash3(fold(c) + 0.5) - 0.5));
+        total += weight;
+    }
+    return h / total;
+}
+
+struct Relief {
+    // Metres above the mesh.
+    height: f32,
+    // What of it darkens or lightens the rock: hollows and cracks, not the tilt of a facet.
+    shade: f32,
+};
+
+// A slow wander that keeps facets and grains off any lattice.
+fn flow(p: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(vnoise(p * 6.0), vnoise(p * 6.0 + 4.0), vnoise(p * 6.0 + 8.0)) - 0.5;
+}
+
+// Where p lies among the mineral grains.
+fn grain_at(p: vec3<f32>) -> vec3<f32> {
+    return p * 420.0 + 2.0 * flow(p);
+}
+
+// m is Vertex::detail: bed coordinate, lamination, grain, cracks.
+fn relief(p: vec3<f32>, bed: f32, m: vec4<f32>, fp: f32) -> Relief {
+    let wander = flow(p);
+    var flakes = 0.0;
+    var chips = 0.0;
+    var grains = 0.0;
+    if (keep(32.0, fp) > 0.0) {
+        flakes = 0.006 * m.z * keep(32.0, fp) * facet((p + 0.04 * wander) * vec3<f32>(14.0, 22.0, 14.0));
+    }
+    if (keep(110.0, fp) > 0.0) {
+        chips = 0.0018 * m.z * keep(110.0, fp) * facet((p + 0.01 * wander) * vec3<f32>(55.0, 75.0, 55.0) + 13.0);
+    }
+    // Grains a couple of millimetres across, each standing a little proud or sunk, with a groove between neighbours.
+    if (keep(420.0, fp) > 0.0) {
+        let g = cells(grain_at(p));
+        grains = m.z * keep(420.0, fp) * (0.00022 * smoothstep(0.0, 0.3, g.f2 - g.f1) + 0.00018 * (g.id - 0.5));
+    }
     var h = 0.0;
     var f = 9.0;
-    var a = 0.011;
+    var a = 0.008;
     for (var i = 0; i < 8; i++) {
         h += a * m.z * keep(f, fp) * (vnoise(p * f + f32(i) * 17.3) - 0.5);
         f *= 2.17;
@@ -57,7 +106,7 @@ fn relief(p: vec3<f32>, bed: f32, m: vec4<f32>, fp: f32) -> f32 {
     let jag = p + 0.003 * keep(150.0, fp) * (vec3<f32>(vnoise(p * 150.0), vnoise(p * 150.0 + 5.0), vnoise(p * 150.0 + 9.0)) - 0.5);
     let q = jag + 0.25 * vec3<f32>(vnoise(p * 3.0), vnoise(p * 3.0 + 9.0), vnoise(p * 3.0 + 23.0));
     let line = min(abs(vnoise(q * 1.7 + 3.0) - 0.5), 1.5 * abs(vnoise(q * vec3<f32>(3.1, 1.3, 3.1) + 11.0) - 0.5));
-    let run = smoothstep(0.4, 0.62, vnoise(p * 0.8 + 31.0)) * m.w;
+    let run = smoothstep(0.5, 0.7, vnoise(p * 0.8 + 31.0)) * m.w;
     // A crack opens and closes along its run, deepest where it is widest, and finer cracks branch off between them.
     let gape = vnoise(p * 4.3 + 51.0);
     let open = 0.2 + 1.8 * gape * gape;
@@ -65,27 +114,42 @@ fn relief(p: vec3<f32>, bed: f32, m: vec4<f32>, fp: f32) -> f32 {
     let twig = abs(vnoise(q * vec3<f32>(6.1, 4.3, 6.1) + 71.0) - 0.5);
     let sprig = smoothstep(0.45, 0.7, vnoise(p * 2.6 + 61.0)) * m.w * (0.3 + 1.4 * vnoise(p * 11.0 + 81.0));
     h -= 0.002 * sprig * keep(90.0, fp) * (1.0 - smoothstep(0.0, 0.002 * sprig + 2.5 * fp, twig));
-    return h;
+    var out: Relief;
+    out.shade = h + grains;
+    out.height = h + grains + flakes + chips;
+    return out;
 }
 
-// The two nearest of points scattered one to a unit cell: their distances, and a value fixed per nearest point.
-fn cells(p: vec3<f32>) -> vec3<f32> {
+// The two nearest of points scattered one to a unit cell: their distances, a value fixed per nearest point, and where
+// that point lies.
+struct Cells {
+    f1: f32,
+    f2: f32,
+    id: f32,
+    at: vec3<f32>,
+};
+
+fn cells(p: vec3<f32>) -> Cells {
     let i = floor(p);
-    var f1 = 9.0;
-    var f2 = 9.0;
-    var id = 0.0;
+    var out: Cells;
+    out.f1 = 9.0;
+    out.f2 = 9.0;
+    out.id = 0.0;
+    out.at = p;
     for (var k = 0; k < 27; k++) {
         let c = i + vec3<f32>(f32(k % 3) - 1.0, f32((k / 3) % 3) - 1.0, f32(k / 9) - 1.0);
-        let d = distance(p, c + hash33(fold(c)));
-        if (d < f1) {
-            f2 = f1;
-            f1 = d;
-            id = hash3(fold(c) + 0.5);
-        } else if (d < f2) {
-            f2 = d;
+        let s = c + hash33(fold(c));
+        let d = distance(p, s);
+        if (d < out.f1) {
+            out.f2 = out.f1;
+            out.f1 = d;
+            out.id = hash3(fold(c) + 0.5);
+            out.at = s;
+        } else if (d < out.f2) {
+            out.f2 = d;
         }
     }
-    return vec3<f32>(f1, f2, id);
+    return out;
 }
 
 // A layer's edge, lacy below the mesh cell down to a fraction of a millimetre; each octave fades to its mean where a
@@ -105,21 +169,22 @@ fn ragged(p: vec3<f32>, fp: f32, s: f32) -> f32 {
 // Only a view this close resolves what the layers add to the rock's height; from half of it out to it they fade flat.
 const SKIN_NEAR: f32 = 0.003;
 
-// What lies on the rock at a millimetre: lichen crusts split into areoles, with stray colonies beyond a crust's edge;
-// scars where the rind flaked off, stepped down by its thickness; moss felt.
+// What lies on the rock at a millimetre: lichen colonies, each round from where it started and lobed at its edge, their
+// crust split into areoles over a black under-layer that shows between them, scattered as islands at the rim, with
+// black fruiting discs sunk in some; scars where the rind flaked off, stepped down by its thickness; moss felt.
 struct Skin {
     // Metres above the bare rock.
     height: f32,
-    // The lichen's value, crust where it is above 0, stray colonies included.
+    // The lichen's value, crust where it is above 0.
     lichen: f32,
-    // 1 in the seams between areoles.
-    seam: f32,
+    // How far in from its colony's edge, in metres: 0 at the rim, more toward where it started.
+    grown: f32,
+    // 1 where the black under-layer shows: between areoles and where two colonies meet.
+    black: f32,
     // Fixed per areole.
     tone: f32,
     // Fixed per colony: which kind of lichen grows there.
     colony: f32,
-    // 1 on the dark line where two colonies meet.
-    border: f32,
     // The scar's value: bare fresh rock where it is above 0.
     scar: f32,
 };
@@ -128,32 +193,47 @@ struct Skin {
 fn skin(p: vec3<f32>, c: vec4<f32>, w: vec2<f32>, fp: f32) -> Skin {
     var out: Skin;
     out.lichen = c.y + ragged(p, fp, 0.0);
-    out.scar = w.x - 0.5 + 0.8 * ragged(p, fp, 41.0);
-    out.seam = 0.0;
+    out.scar = w.x - 0.5 + 1.6 * ragged(p, fp, 41.0);
+    out.grown = 0.0;
+    out.black = 0.0;
     out.tone = 0.5;
     out.colony = 0.0;
-    out.border = 0.0;
     out.height = 0.0;
     if (fp > SKIN_NEAR) {
         return out;
     }
     let fade = 1.0 - smoothstep(0.5 * SKIN_NEAR, SKIN_NEAR, fp);
-    let stray = cells(p * 160.0);
-    let r = 0.12 + 0.25 * fract(stray.z * 7.0);
-    let near = smoothstep(-0.2, -0.02, out.lichen);
-    out.lichen = max(out.lichen, select(-1.0, 0.25 * (r - stray.x) - 0.3 * r * (1.0 - near) - (1.0 - fade), stray.z < 0.25));
-    let areole = cells(p * 330.0);
-    out.seam = fade * (1.0 - smoothstep(0.03, 0.1, areole.y - areole.x));
-    out.tone = mix(0.5, areole.z, fade);
-    let bent = p * 4.0 + 1.2 * vec3<f32>(vnoise(p * 7.0), vnoise(p * 7.0 + 4.0), vnoise(p * 7.0 + 8.0)) + 0.15 * vec3<f32>(vnoise(p * 60.0), vnoise(p * 60.0 + 4.0), 0.0);
-    let colony = cells(bent);
-    out.colony = colony.z;
-    out.border = fade * (1.0 - smoothstep(0.01, 0.05, colony.y - colony.x));
-    let crust = 0.002 * smoothstep(0.0, 0.05, out.lichen) * (1.0 - 0.8 * out.seam) * (0.6 + 0.6 * (1.0 - areole.x * areole.x));
+    // Where the vertices carry more lichen, more colonies have started and each has grown wider, until they crowd.
+    let crowd = smoothstep(-0.45, 0.35, c.y);
+    let lobes = 0.25 * vec3<f32>(vnoise(p * 30.0), vnoise(p * 30.0 + 4.0), vnoise(p * 30.0 + 8.0)) + 0.06 * vec3<f32>(vnoise(p * 140.0), vnoise(p * 140.0 + 4.0), vnoise(p * 140.0 + 8.0));
+    let col = cells(p * 9.0 + lobes);
+    let started = hash3(fold(floor(col.at)) + 9.1) < 1.1 * crowd - 0.05;
+    let reach = (0.1 + 0.5 * crowd) * (0.55 + 0.9 * fract(col.id * 13.0));
+    let grown = select(-0.05, (reach - col.f1) / 9.0 + 0.004, started);
+    out.lichen = mix(out.lichen, grown * 40.0, fade);
+    out.grown = grown;
+    out.colony = col.id;
+    let meet = 1.0 - smoothstep(0.015, 0.05, col.f2 - col.f1);
+
+    // Areoles of two sizes in patches, so no stretch is a regular tiling.
+    let fine = cells(p * 360.0 + 0.4 * lobes);
+    let coarse = cells(p * 200.0 + 0.3 * lobes + 5.0);
+    var a = fine;
+    if (vnoise(p * 45.0 + 3.0) > 0.5) {
+        a = coarse;
+    }
+    // Areoles are scattered islands at a colony's rim and close up toward its middle.
+    let gap = 0.03 + 0.25 * (1.0 - smoothstep(0.0, 0.015, grown));
+    let plate = smoothstep(gap, gap + 0.08, a.f2 - a.f1) * step(0.05, a.id);
+    let fruit = cells(p * 420.0);
+    let disc = (1.0 - smoothstep(0.16, 0.24, fruit.f1)) * step(fruit.id, 0.12) * smoothstep(0.006, 0.014, grown);
+    out.black = fade * max(max(1.0 - plate, disc), meet);
+    out.tone = mix(0.5, a.id, fade);
+    let crust = smoothstep(0.0, 0.001, grown) * (0.0014 * plate * smoothstep(gap, gap + 0.3, a.f2 - a.f1) + 0.0003 - 0.0005 * disc);
     let dish = cells(p * 45.0);
     let bared = smoothstep(-0.02, 0.02, out.scar);
     let moss = 0.003 * smoothstep(0.0, 0.1, c.z + ragged(p, fp, 19.0)) * (0.5 + vnoise(p * 300.0));
-    out.height = fade * (crust * (1.0 - bared) - bared * (0.0025 + 0.0015 * (1.0 - dish.x * dish.x)) + moss);
+    out.height = fade * (crust * (1.0 - bared) - bared * (0.0025 + 0.0015 * (1.0 - dish.f1 * dish.f1)) + moss);
     return out;
 }
 
@@ -162,6 +242,8 @@ struct Detail {
     albedo: f32,
     // The relief's height in metres.
     height: f32,
+    // Its hollows: pits, cracks and the grooves between grains, without the tilt of facets.
+    shade: f32,
 };
 
 // footprint is the width of a pixel at this fragment, in metres.
@@ -170,21 +252,26 @@ fn detail(p: vec3<f32>, geo: vec3<f32>, m: vec4<f32>, c: vec4<f32>, w: vec2<f32>
     let k = array<vec3<f32>, 4>(vec3(1., -1., -1.), vec3(-1., -1., 1.), vec3(-1., 1., -1.), vec3(1., 1., 1.));
     var g = vec3<f32>(0.0);
     var mean = 0.0;
+    var shade = 0.0;
     for (var t = 0; t < 4; t++) {
-        let h = relief(p + k[t] * e, m.x + dot(k[t] * e, bed_normal), m, footprint);
-        g += k[t] * (h + skin(p + k[t] * e, c, w, footprint).height);
-        mean += h * 0.25;
+        let r = relief(p + k[t] * e, m.x + dot(k[t] * e, bed_normal), m, footprint);
+        g += k[t] * (r.height + skin(p + k[t] * e, c, w, footprint).height);
+        mean += r.height * 0.25;
+        shade += r.shade * 0.25;
     }
     g /= 4.0 * e;
     var out: Detail;
     out.normal = normalize(geo - 1.6 * (g - geo * dot(g, geo)));
     out.height = mean;
-    out.albedo = clamp(1.04 + mean * 42.0, 0.62, 1.25);
+    out.shade = shade;
+    out.albedo = clamp(1.04 + shade * 30.0, 0.75, 1.2);
     out.albedo *= 1.0 + m.y * keep(31.0, footprint) * 0.22 * (vnoise1(wavy(m.x, p) * 31.0 + 40.0) - 0.5);
-    out.albedo *= 1.0 + keep(60.0, footprint) * 0.18 * (vnoise(p * 60.0) - 0.5);
-    // Grains of different minerals, a couple of millimetres across and smaller, keep a close face matte.
-    out.albedo *= 1.0 + keep(150.0, footprint) * 0.35 * m.z * (vnoise(p * 150.0) - 0.5);
-    out.albedo *= 1.0 + keep(600.0, footprint) * 0.3 * m.z * (hash3(floor(p * 600.0)) - 0.5);
+    // Grains of different minerals: most near the rock's mean, a few dark, a few pale and glassy.
+    if (keep(420.0, footprint) > 0.0) {
+        let id = cells(grain_at(p)).id;
+        let mineral = select(select(0.25 * (id - 0.5), 0.3, id > 0.85), -0.55, id < 0.08);
+        out.albedo *= 1.0 + keep(420.0, footprint) * m.z * mineral;
+    }
     return out;
 }
 
@@ -210,24 +297,29 @@ struct Coat {
 };
 
 // c is Vertex::cover, w Vertex::weather and k the skin at p.
-fn coat(p: vec3<f32>, rock: vec3<f32>, c: vec4<f32>, w: vec2<f32>, k: Skin, fp: f32) -> Coat {
+// h is the relief's hollows there.
+fn coat(p: vec3<f32>, rock: vec3<f32>, c: vec4<f32>, w: vec2<f32>, k: Skin, h: f32, fp: f32) -> Coat {
     let lace = ragged(p, fp, 0.0);
     let speck = vnoise(p * 90.0 + 11.0) - 0.5;
     let near = keep(150.0, fp);
     // The vertices' colour blurs a scar's rim over a cell; close up it steps where the rind does.
-    var a = rock * pow(1.45, keep(60.0, fp) * (above(k.scar) - w.x));
+    var a = rock * pow(1.3, keep(60.0, fp) * (above(k.scar) - w.x));
     // Varnish is a film a few hundredths of a millimetre thick: thin and broken over grains, dark where it pooled.
     a *= 1.0 + w.y * keep(80.0, fp) * 0.7 * (vnoise(p * 80.0 + 91.0) + 0.6 * vnoise(p * 230.0 + 93.0) - 0.8);
 
     // A vein's fill is milky in places and stained with the rock around it in others.
-    let fill = mix(rock, linear(vec3<f32>(0.80, 0.79, 0.75)), 0.35 + 0.4 * vnoise(p * 3.0 + 5.0)) * (1.0 + 0.3 * keep(25.0, fp) * (vnoise(p * 25.0) - 0.5));
+    let fill = mix(rock, linear(vec3<f32>(0.80, 0.79, 0.75)), 0.08 + 0.17 * vnoise(p * 3.0 + 5.0)) * (1.0 + 0.3 * keep(25.0, fp) * (vnoise(p * 25.0) - 0.5));
     // A vein's walls are stained darker where water ran along them.
-    a *= 1.0 - 0.25 * (within(c.w * 0.6) - within(c.w));
+    a *= 1.0 - 0.12 * (within(c.w * 0.6) - within(c.w));
     a = mix(a, fill, 0.85 * within(c.w));
 
-    let dust = smoothstep(-0.12, 0.2, c.x + lace);
-    let sand = mix(rock, linear(vec3<f32>(0.80, 0.70, 0.54)), 0.85) * (1.0 + 0.25 * keep(90.0, fp) * speck);
-    a = mix(a, sand, 0.9 * dust);
+    // Dust lies on ledges and in hollows; close up it is grit lodged in pits, cracks and between grains, filling them to
+    // an edge, not a haze over the rock.
+    let ledge = smoothstep(0.0, 0.12, c.x + 0.3 * lace);
+    let lodged = ledge * smoothstep(0.003, 0.0045, -h);
+    let dust = mix(smoothstep(0.0, 0.12, c.x + 0.3 * lace - 60.0 * h), lodged, keep(60.0, fp));
+    let sand = mix(rock * 1.2, linear(vec3<f32>(0.80, 0.70, 0.54)), 0.6) * (1.0 + 0.25 * keep(90.0, fp) * speck);
+    a = mix(a, sand, 0.8 * dust);
 
     let hue = vnoise(p * 0.8 + 5.0);
     var lichen = mix(linear(vec3<f32>(0.42, 0.45, 0.38)), linear(vec3<f32>(0.52, 0.53, 0.48)), smoothstep(0.35, 0.65, vnoise(p * 2.1 + 19.0)));
@@ -236,16 +328,20 @@ fn coat(p: vec3<f32>, rock: vec3<f32>, c: vec4<f32>, w: vec2<f32>, k: Skin, fp: 
     // A crust's rim, where it is still growing, is paler than its centre.
     lichen *= mix(1.1, 0.85, smoothstep(0.0, 0.2, c.y + lace)) * (1.0 + 0.45 * keep(90.0, fp) * speck);
     a = mix(a, lichen, 0.55 * above(c.y + lace));
-    // Close up a crust is opaque, split into areoles a little lighter or darker than each other, and edged in black
-    // where it grows.
-    // Colonies of a few kinds share a face: grey-green, yellow-green, orange and chalky white crusts.
-    var kind = lichen;
-    kind = mix(kind, linear(vec3<f32>(0.62, 0.64, 0.30)), step(0.55, k.colony) * step(k.colony, 0.75));
-    kind = mix(kind, linear(vec3<f32>(0.88, 0.6, 0.08)), step(0.75, k.colony) * step(k.colony, 0.88));
-    kind = mix(kind, linear(vec3<f32>(0.66, 0.66, 0.61)), step(0.88, k.colony));
-    let crust = kind * (0.8 + 0.4 * k.tone) * (1.0 - 0.65 * k.seam) * (1.0 + 0.3 * keep(900.0, fp) * (vnoise(p * 900.0 + 7.0) - 0.5));
-    a = mix(a, crust, near * 0.9 * above(k.lichen));
-    a *= 1.0 - near * 0.7 * max(above(k.lichen) - above(k.lichen - 0.02), k.border * above(k.lichen));
+    // Close up a crust is opaque: areoles a little lighter or darker than each other over the black under-layer,
+    // greyer toward the middle where the colony is oldest. Colonies of a few kinds share a face: map-green, grey-green,
+    // sooty grey, orange and chalky white crusts.
+    var kind = linear(vec3<f32>(0.62, 0.64, 0.34));
+    kind = mix(kind, linear(vec3<f32>(0.58, 0.60, 0.52)), step(0.45, k.colony));
+    kind = mix(kind, linear(vec3<f32>(0.33, 0.32, 0.27)), step(0.68, k.colony));
+    kind = mix(kind, linear(vec3<f32>(0.70, 0.47, 0.22)), step(0.84, k.colony));
+    kind = mix(kind, linear(vec3<f32>(0.76, 0.75, 0.70)), step(0.9, k.colony));
+    let aged = mix(1.0, 0.8, smoothstep(0.01, 0.05, k.grown));
+    let shift = vec3<f32>(1.0 + 0.12 * (fract(k.tone * 7.0) - 0.5), 1.0, 1.0 - 0.2 * (fract(k.tone * 13.0) - 0.5));
+    kind = mix(kind, vec3<f32>(dot(kind, vec3<f32>(0.3, 0.59, 0.11))), 0.25);
+    let crust = kind * shift * aged * (0.72 + 0.56 * k.tone) * (1.0 + 0.3 * keep(900.0, fp) * (vnoise(p * 900.0 + 7.0) - 0.5));
+    let black = linear(vec3<f32>(0.05, 0.05, 0.045));
+    a = mix(a, mix(crust, black, k.black), near * above(k.lichen));
 
     // Moss on rock is a thin dull felt, olive to grey-green, through which the rock still shows in places.
     var moss = mix(linear(vec3<f32>(0.21, 0.22, 0.16)), linear(vec3<f32>(0.30, 0.31, 0.22)), vnoise(p * 3.0 + 29.0));
@@ -273,13 +369,15 @@ fn material(p: vec3<f32>, geo: vec3<f32>, col: vec3<f32>, m: vec4<f32>, c: vec4<
     var n = geo;
     let s = skin(p, c, w, fp);
     var height = s.height;
+    var hollows = 0.0;
     if (relief) {
         let d = detail(p, geo, m, c, w, bed_normal, fp);
         n = d.normal;
         albedo *= d.albedo;
         height += d.height;
+        hollows = d.shade;
     }
-    let k = coat(p, albedo, c, w, s, fp);
+    let k = coat(p, albedo, c, w, s, hollows, fp);
     var out: Material;
     out.albedo = k.albedo;
     out.normal = normalize(mix(n, geo, k.soften));
