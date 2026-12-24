@@ -13,7 +13,6 @@ import os
 import sys
 
 import bpy
-from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(__file__))
 import shots  # noqa: E402
@@ -25,17 +24,14 @@ def clear():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def image(path, colour, shrink=1):
+def image(path, colour):
     img = bpy.data.images.load(path, check_existing=True)
     img.colorspace_settings.name = "sRGB" if colour else "Non-Color"
-    if shrink > 1:
-        img.scale(img.size[0] // shrink, img.size[1] // shrink)
     return img
 
 
-def surface_material(name, albedo, normal, roughness, reach=None, shrink=1):
-    """The baked colour, the baked world-space normal turned into Blender's axes, and with a `reach`, the surface moved
-    along its normal by the height in the normal map's alpha, which spans `reach` metres either side of the mesh."""
+def surface_material(name, albedo, normal, roughness):
+    """The baked colour and the baked world-space normal turned into Blender's axes."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -44,11 +40,11 @@ def surface_material(name, albedo, normal, roughness, reach=None, shrink=1):
     bsdf.inputs["Roughness"].default_value = roughness
     bsdf.inputs["Specular IOR Level"].default_value = 0.25
     col = n.new("ShaderNodeTexImage")
-    col.image = image(albedo, True, shrink)
+    col.image = image(albedo, True)
     col.interpolation = "Cubic"
     links.new(col.outputs["Color"], bsdf.inputs["Base Color"])
     nrm = n.new("ShaderNodeTexImage")
-    nrm.image = image(normal, False, shrink)
+    nrm.image = image(normal, False)
     nrm.interpolation = "Linear"
     unpack = n.new("ShaderNodeVectorMath")
     unpack.operation = "MULTIPLY_ADD"
@@ -69,85 +65,15 @@ def surface_material(name, albedo, normal, roughness, reach=None, shrink=1):
     norm.operation = "NORMALIZE"
     links.new(comb.outputs[0], norm.inputs[0])
     links.new(norm.outputs[0], bsdf.inputs["Normal"])
-    if reach:
-        nrm.image.alpha_mode = "CHANNEL_PACKED"
-        disp = n.new("ShaderNodeDisplacement")
-        disp.inputs["Midlevel"].default_value = 0.5
-        disp.inputs["Scale"].default_value = 2.0 * reach
-        links.new(nrm.outputs["Alpha"], disp.inputs["Height"])
-        links.new(disp.outputs[0], n["Material Output"].inputs["Displacement"])
-        m.displacement_method = "DISPLACEMENT"
     return m
 
 
-def piece(scene_dir, name, entry, roughness, cut=None, shrink=1):
-    path = os.path.join(scene_dir, entry["mesh"])
-    bpy.ops.wm.ply_import(filepath=path, forward_axis="NEGATIVE_Z", up_axis="Y")
+def piece(scene_dir, name, entry, roughness):
+    bpy.ops.wm.ply_import(filepath=os.path.join(scene_dir, entry["mesh"]), forward_axis="NEGATIVE_Z", up_axis="Y")
     ob = bpy.context.selected_objects[0]
     ob.name = name
-    reach = entry.get("height_reach")
-    ob.data.materials.append(
-        surface_material(name, os.path.join(scene_dir, entry["albedo"]), os.path.join(scene_dir, entry["normal"]), roughness, reach, shrink)
-    )
-    for poly in ob.data.polygons:
-        poly.use_smooth = True
-    if reach:
-        ob["reach"] = reach
-    if cut:
-        remove_inside(ob, cut)
-    return ob
-
-
-def displace_in_view(cam):
-    """Dices the faces of each piece with a height map that the camera frames to a few pixels and moves them by it, so
-    the relief shadows itself and breaks the outline. Dicing costs memory per face diced, so the faces out of frame
-    stay as they are, in a copy that still casts its shadows."""
-    import bmesh
-    from bpy_extras.object_utils import world_to_camera_view
-
-    scene = bpy.context.scene
-    for ob in [o for o in scene.objects if "reach" in o]:
-        mw = ob.matrix_world
-        seen = []
-        for v in ob.data.vertices:
-            q = world_to_camera_view(scene, cam, mw @ v.co)
-            seen.append(q.z > 0 and -0.05 < q.x < 1.05 and -0.05 < q.y < 1.05)
-        rest = ob.copy()
-        rest.data = ob.data.copy()
-        scene.collection.objects.link(rest)
-        flat = ob.active_material.copy()
-        flat.displacement_method = "BUMP"
-        rest.data.materials[0] = flat
-        for target, keep in ((ob, True), (rest, False)):
-            bm = bmesh.new()
-            bm.from_mesh(target.data)
-            doomed = [f for f in bm.faces if any(seen[v.index] for v in f.verts) != keep]
-            bmesh.ops.delete(bm, geom=doomed, context="FACES")
-            bm.to_mesh(target.data)
-            bm.free()
-        sub = ob.modifiers.new("dice", "SUBSURF")
-        sub.subdivision_type = "SIMPLE"
-        sub.use_adaptive_subdivision = True
-        sub.adaptive_space = "PIXEL"
-        sub.adaptive_pixel_size = 2.0
-
-
-def remove_inside(ob, boxes):
-    """Deletes the faces of `ob` whose every corner lies in one of `boxes`, in the crate's coordinates, which the PLY
-    importer keeps as the mesh's own under the object's turn to z up."""
-    import bmesh
-
-    bm = bmesh.new()
-    bm.from_mesh(ob.data)
-
-    def inside(v):
-        q = v.co
-        return any(all(lo[i] <= q[i] <= hi[i] for i in range(3)) for lo, hi in boxes)
-
-    doomed = [f for f in bm.faces if all(inside(v) for v in f.verts)]
-    bmesh.ops.delete(bm, geom=doomed, context="FACES")
-    bm.to_mesh(ob.data)
-    bm.free()
+    ob.data.materials.append(surface_material(name, os.path.join(scene_dir, entry["albedo"]), os.path.join(scene_dir, entry["normal"]), roughness))
+    ob.data.shade_smooth()
 
 
 def world(shot):
@@ -208,57 +134,23 @@ def haze(shot):
     box.data.materials.append(m)
 
 
-def facing(eye, look, distance, turn):
-    """A close view: where the line from `eye` to `look` first meets the rock, and an eye `distance` out from there
-    along the surface's mean normal around it, turned by `turn` (degrees about the vertical, then up)."""
-    deps = bpy.context.evaluated_depsgraph_get()
-    ahead = (look - eye).normalized()
-    side = ahead.cross(Vector((0, 0, 1))).normalized()
-    up = side.cross(ahead)
-    hit = None
-    normal = Vector()
-    for i in range(-3, 4):
-        for j in range(-3, 4):
-            d = (look + side * (0.05 * i) + up * (0.05 * j) - eye).normalized()
-            ok, at, n, *_ = bpy.context.scene.ray_cast(deps, eye, d)
-            if ok:
-                normal += n
-                if i == 0 and j == 0:
-                    hit = at
-    assert hit is not None, "the close view's line meets no rock"
-    normal.normalize()
-    from mathutils import Matrix
-
-    n = Matrix.Rotation(math.radians(turn[0]), 3, "Z") @ normal
-    across = n.cross(Vector((0, 0, 1))).normalized()
-    n = Matrix.Rotation(math.radians(turn[1]), 3, across) @ n
-    return hit + n * distance, hit
-
-
 def camera(shot):
     c = shot["camera"]
     cam = bpy.data.cameras.new("camera")
     cam.lens = c["lens"]
     cam.shift_x = c.get("shift", 0.0)
     cam.shift_y = c.get("rise", 0.0)
-    cam.sensor_width = 36.0
+    cam.sensor_width = shots.FILM
     cam.sensor_fit = "HORIZONTAL"
     cam.clip_start = 0.05
     cam.clip_end = 100000.0
     ob = bpy.data.objects.new("camera", cam)
     bpy.context.scene.collection.objects.link(ob)
     eye, look = blender(c["eye"]), blender(c["look"])
-    if "distance" in c:
-        eye, look = facing(eye, look, c["distance"], c.get("turn", (0.0, 0.0)))
     ob.location = eye
     ob.rotation_euler = (look - eye).to_track_quat("-Z", "Y").to_euler()
     if "roll" in c:
         ob.rotation_euler.rotate_axis("Z", math.radians(c["roll"]))
-    if "fstop" in c:
-        cam.dof.use_dof = True
-        cam.dof.aperture_fstop = c["fstop"]
-        focus = blender(c["focus"]) if "focus" in c else look
-        cam.dof.focus_distance = (focus - eye).length
     bpy.context.scene.camera = ob
     return ob
 
@@ -280,8 +172,7 @@ def settings(shot, batch, scale, region):
     cy.transparent_max_bounces = 16
     cy.sample_clamp_indirect = 10.0
     cy.use_light_tree = True
-    cy.max_subdivisions = 6
-    w, h = shot.get("size", (3840, 2160))
+    w, h = shots.SIZE
     s.render.resolution_x = int(w * scale)
     s.render.resolution_y = int(h * scale)
     if region:
@@ -304,28 +195,15 @@ def main():
     shot = shots.SHOTS[name]
     meta = json.load(open(os.path.join(scene_dir, "scene.json")))
     clear()
-    pieces = meta["pieces"]
-    # The coarse rock gives way to a patch a few of the patch's cells inside the patch's sides and top, so the two
-    # overlap there by about half a coarse cell and no crack opens between them.
-    cuts = [
-        ((b[0] + m, b[1] - 1, b[2] + m), (b[3] - m, b[4] - m, b[5] - m))
-        for e in pieces.values()
-        if "box" in e
-        for b, m in [(e["box"], 4 * e["voxel"] + 0.5 * meta["voxel"])]
-    ]
-    rough = shot.get("roughness", 0.9)
-    for key, entry in pieces.items():
-        # A close view's rock and land past its patch need far fewer texels than they were baked with.
-        far = 1 if key.startswith("patch") else shot.get("shrink", 1)
-        piece(scene_dir, key, entry, rough, cuts if key.startswith("rock") else None, far)
+    for key, entry in meta["pieces"].items():
+        piece(scene_dir, key, entry, shot.get("roughness", 0.9))
     world(shot)
 
     if "groves" in shot:
         props.plant(shot["groves"], assets_dir)
     haze(shot)
-    cam = camera(shot)
+    camera(shot)
     settings(shot, int(batch), scale, region)
-    displace_in_view(cam)
     bpy.context.scene.render.filepath = out
     bpy.ops.render.render(write_still=True)
 

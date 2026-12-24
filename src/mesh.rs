@@ -13,10 +13,10 @@ pub struct Vertex {
     pub color: [f32; 4],
     pub detail: [f32; 4],
     /// The layers drawn per pixel (`DETAIL_WGSL`'s `coat`): dust, lichen and moss cover where theirs is above 0, and a
-    /// vein where its value, the nearest vein's signed distance in half-widths, lies within ±1.
+    /// vein by its value, the nearest vein's signed distance in half-widths.
     pub cover: [f32; 4],
     /// What `coat` draws per pixel of the weathering: a scar where the rind flaked off, its rim where this is 0.5, and
-    /// how much a streak stains, 0 to about 0.7.
+    /// how much a streak stains, 0 to 0.6.
     pub weather: [f32; 2],
 }
 
@@ -65,7 +65,7 @@ const BROAD: f32 = 1.0;
 /// The field as the mesher sampled and cleaned it, on its grid: exact near the surface, interpolated elsewhere.
 pub struct Sampled {
     lo: Vec3,
-    voxel: f32,
+    pub(crate) voxel: f32,
     n: [usize; 3],
     field: Vec<f32>,
 }
@@ -133,18 +133,29 @@ impl<'a> Bulk<'a> {
     }
 }
 
-/// `f`'s mesh, or with `within` the part of it inside that box, cut open on the box's faces: rock reaching them is held
-/// by what lies past them, so none of it is dropped as floating.
-pub fn generate(f: &Formation, voxel: f32, stage: Stage, sampler: Sampler, within: Option<(Vec3, Vec3)>) -> (Mesh, Sampled, Timings) {
-    let open = within.is_some();
-    let (lo, hi) = within.unwrap_or(f.bounds());
+/// `f`'s mesh and the field it was sampled from.
+pub fn generate(f: &Formation, voxel: f32, stage: Stage, sampler: Sampler) -> (Mesh, Sampled, Timings) {
     let mut t = Timings::default();
     let bulk = Bulk::of(sampler, f, stage);
-    let (positions, indices, sampled) = contour(&|p| f.eval(p, stage), bulk, lo, hi, voxel, f.steepest().per_metre(), open, &mut t);
+    let (lo, hi) = f.bounds();
+    let (positions, indices, sampled) = contour(&|p| f.eval(p, stage), bulk, lo, hi, voxel, f.steepest().per_metre(), false, &mut t);
+    (shaded(f, stage, bulk, &sampled, &positions, &indices, voxel, &mut t), sampled, t)
+}
 
+/// The part of `f`'s mesh inside the box `lo..hi`, cut open on the box's faces: rock reaching them is held by what lies
+/// past them, so none of it is dropped as floating, and what shades it is read from `whole`, the whole rock's field.
+pub(crate) fn generate_within(f: &Formation, voxel: f32, stage: Stage, sampler: Sampler, (lo, hi): (Vec3, Vec3), whole: &Sampled) -> Mesh {
+    let mut t = Timings::default();
+    let bulk = Bulk::of(sampler, f, stage);
+    let (positions, indices, _) = contour(&|p| f.eval(p, stage), bulk, lo, hi, voxel, f.steepest().per_metre(), true, &mut t);
+    shaded(f, stage, bulk, whole, &positions, &indices, voxel, &mut t)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shaded(f: &Formation, stage: Stage, bulk: Bulk, sampled: &Sampled, positions: &[Vec3], indices: &[u32], voxel: f32, t: &mut Timings) -> Mesh {
     let t2 = std::time::Instant::now();
-    let shaded = shade(f, stage, bulk, &sampled, &positions, voxel * 0.5);
-    let (split, indices) = split_creases(&positions, &indices);
+    let shaded = shade(f, stage, bulk, sampled, positions, voxel * 0.5);
+    let (split, indices) = split_creases(positions, indices);
     let vertices = split
         .into_iter()
         .map(|(v, normal)| {
@@ -156,7 +167,7 @@ pub fn generate(f: &Formation, voxel: f32, stage: Stage, sampler: Sampler, withi
         })
         .collect();
     t.shade_ms = t2.elapsed().as_secs_f64() * 1e3;
-    (Mesh { vertices, indices }, sampled, t)
+    Mesh { vertices, indices }
 }
 
 /// The field samples the mesher takes for `f` on its grid skipping the blocks its bound rules out, then sampling every
@@ -179,7 +190,7 @@ pub struct GridPlane {
     pub dirs: [usize; 2],
     pub voxel: f32,
     pub block: usize,
-    /// Nodes along each direction; the field at each node, row by row, and whether it was evaluated exactly.
+    /// Nodes along each direction; the field at each node, row by row, and whether it lies in a block sampled at every node.
     pub nodes: [usize; 2],
     pub field: Vec<f32>,
     pub exact: Vec<bool>,
@@ -941,9 +952,6 @@ const MEETING: f32 = 0.04;
 // A face turned further than this from the first face of a vertex's group starts a group of its own.
 const CREASE_COS: f32 = 0.8;
 
-/// Where the field crosses zero between `from` and `from + dir * span`, given its values at the two ends. The field is
-/// not linear along an edge that a crease crosses, and the vertex is only as sharp as the crossings, so a few steps of
-/// false position (Illinois) refine the linear guess.
 // Where a sign change lies between two samples `a` and `b` a span apart: regula falsi, halving the value at a stuck end
 // (the Illinois variant), so a curved field still closes in from both sides.
 #[derive(Clone, Copy)]
@@ -1040,7 +1048,7 @@ fn field_faces(many: &impl Fn(&[Vec3]) -> Vec<f32>, rays: &[(Vec3, Vec3)]) -> Ve
 }
 
 /// `gradient` at many points, their samples taken together.
-/// At each point, four times `h` times the field's gradient, and the field there, from four samples `h` away.
+/// At each point, four times `h` times the field's gradient, and the field there, from four samples `h` off along each axis.
 pub(crate) fn gradients(many: &impl Fn(&[Vec3]) -> Vec<f32>, points: &[Vec3], h: f32) -> Vec<(Vec3, f32)> {
     let probes: Vec<Vec3> = points.iter().flat_map(|&p| TETRAHEDRON.map(|o| p + o * h)).collect();
     many(&probes)

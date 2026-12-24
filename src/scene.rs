@@ -1,118 +1,48 @@
 use glam::{Vec2, Vec3};
-use outcrop::{generate, setting, unburied, unwrap, Formation, Mesh, Sampled, Sampler, Stage, Vertex};
+use outcrop::{cut_for_view, mesh_for_view, setting, unwrap, Fit, Formation, Mesh, Sampled, Sampler, Stage, Vertex, View, RELIEF};
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
 use wgpu::util::DeviceExt;
 
 const BAKE: &str = include_str!("bake.wgsl");
-/// The maps' side at full size; `export` takes a smaller one for a quick look, and every density below shrinks with it.
-pub const MAP: u32 = 8192;
-/// What the rock's maps hold per metre of its surface: a pixel's width at 4K across a 25 m view.
-const ROCK_TEXELS: f32 = 160.0;
-/// What a patch's maps hold: a pixel's width at 4K across a view about two metres wide.
-const PATCH_TEXELS: f32 = 1600.0;
-/// The land in rings around the formation's axis: out to each radius, the share of a map's side it is baked into and
-/// the reach of its charts, so the ground near the rock gets the finest texels.
-const LAND: [(&str, f32, u32, f32); 3] = [("land-near", 120.0, 1, 20.0), ("land-mid", 1000.0, 1, 100.0), ("land-far", f32::INFINITY, 2, 2000.0)];
+/// About how many texels across the maps of what the picture shows run to.
+const MAP: u32 = 8192;
+/// How far their charts reach, in texels.
+const CHART_REACH: f32 = 500.0;
+/// The maps that only colour the light bouncing off what the picture does not show: their side in texels, and how far
+/// the rock's and the land's charts reach, in metres.
+const UNSEEN_MAP: u32 = 4096;
+const UNSEEN_REACH: [f32; 2] = [2.0, 2000.0];
 
-/// A box over the ground the rock is meshed again in, finer, from the formation's floor to `top`.
-pub struct Patch {
-    pub lo: Vec2,
-    pub hi: Vec2,
-    pub top: f32,
-    pub voxel: f32,
-}
-
-/// Writes into `dir` what an offline renderer needs to draw `f` in its setting: each piece (the rock, every patch, the
-/// land near and far) as a PLY mesh in metres, y up, unwrapped onto a colour map and a normal map in world space that
-/// `DETAIL_WGSL`'s `material` is baked into, a patch with a height map too, and `scene.json`, which lists them with the
-/// formation's measures. Maps are `map` texels square.
+/// Writes into `dir` what an offline renderer needs to draw `f` in its setting as `view` sees it: each piece of the rock
+/// and the land as a PLY mesh in metres, y up, unwrapped onto a colour map and a normal map in world space that
+/// `DETAIL_WGSL`'s `material` is baked into, two texels to a pixel, and its relief moving the mesh where the picture shows it, and
+/// `scene.json`, which lists them.
 #[allow(clippy::too_many_arguments)]
-pub fn export(
-    dir: &Path,
-    map: u32,
-    f: &Formation,
-    rock: &Mesh,
-    voxel: f32,
-    sampled: &Sampled,
-    standing: f32,
-    patches: &[Patch],
-    stage: Stage,
-    sampler: Sampler,
-) {
+pub fn export(dir: &Path, f: &Formation, view: &View, rock: &Mesh, sampled: &Sampled, standing: f32, stage: Stage, sampler: Sampler) {
     std::fs::create_dir_all(dir).unwrap();
     let baker = Baker::new(f.bed_normal());
     let land = setting(f, sampled, standing);
-    let ring = |t: &[u32]| {
-        let c = t.iter().map(|&i| Vec3::from(land.vertices[i as usize].pos)).sum::<Vec3>() / 3.0;
-        LAND.iter().position(|l| Vec2::new(c.x, c.z).length() < l.1).unwrap()
-    };
-    let density = map as f32 / MAP as f32;
-    let mut pieces: Vec<(String, String)> = strips(rock, ROCK_TEXELS * density, map)
-        .iter()
-        .enumerate()
-        .map(|(k, strip)| (format!("rock-{k}"), baker.piece(dir, &format!("rock-{k}"), strip, map, 2.0, false)))
-        .collect();
-    for (k, &(name, _, share, reach)) in LAND.iter().enumerate() {
-        let part = Mesh { vertices: land.vertices.clone(), indices: land.indices.chunks(3).filter(|t| ring(t) == k).flatten().copied().collect() };
-        pieces.push((name.to_string(), baker.piece(dir, name, &part, map / share, reach, false)));
-    }
-    let floor = f.bounds().0.y;
-    for (k, p) in patches.iter().enumerate() {
-        let (lo, hi) = (Vec3::new(p.lo.x, floor, p.lo.y), Vec3::new(p.hi.x, p.top, p.hi.y));
-        let (mesh, _, t) = generate(f, p.voxel, stage, sampler, Some((lo, hi)));
-        println!("patch {k}: {} tris at {} m, field {:.0} ms", mesh.triangles(), p.voxel, t.field_ms);
-        for (j, strip) in strips(&unburied(&mesh, floor + p.voxel), PATCH_TEXELS * density, map).iter().enumerate() {
-            let name = format!("patch-{k}-{j}");
-            let mut entry = baker.piece(dir, &name, strip, map, 0.5, true);
-            entry.push_str(&format!(r#", "box": [{}, {}, {}, {}, {}, {}], "voxel": {}"#, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, p.voxel));
-            pieces.push((name, entry));
+    let rock = mesh_for_view(f, view, rock, sampled, stage, sampler);
+    let [rock, land] = cut_for_view(view, [&rock, &land], MAP);
+    let mut pieces = Vec::new();
+    for ((name, part), reach) in [("rock", rock), ("land", land)].into_iter().zip(UNSEEN_REACH) {
+        let mut seen: Vec<Lifted> = Vec::new();
+        for (k, p) in part.seen.iter().enumerate() {
+            let (mesh, uv, height, size) = baker.piece(dir, &format!("{name}-{k}"), &p.mesh, Fit::PerMetre(p.texels), CHART_REACH / p.texels);
+            seen.push(Lifted::new(mesh, uv, &height, size as usize));
+        }
+        close(&mut seen);
+        let (unseen, uv, ..) = baker.piece(dir, &format!("{name}-unseen"), &part.unseen, Fit::Across(UNSEEN_MAP), reach);
+        let names = (0..seen.len()).map(|k| format!("{name}-{k}")).chain([format!("{name}-unseen")]);
+        for (name, (mesh, uv)) in names.zip(seen.iter().map(|l| (&l.mesh, &l.uv)).chain([(&unseen, &uv)])) {
+            write_ply(mesh, uv, &dir.join(format!("{name}.ply"))).unwrap();
+            pieces.push(format!(r#"    "{name}": {{"mesh": "{name}.ply", "albedo": "{name}-albedo.png", "normal": "{name}-normal.png"}}"#));
         }
     }
-    let (lo, hi) = f.bounds();
-    let bed = f.bed_normal();
-    let json = format!(
-        "{{\n  \"kind\": \"{}\", \"seed\": {}, \"voxel\": {voxel}, \"standing\": {standing},\n  \"bounds\": [{}, {}, {}, {}, {}, {}], \"top\": {},\n  \"bed\": [{}, {}, {}],\n  \"pieces\": {{\n{}\n  }}\n}}\n",
-        f.kind.name(),
-        f.seed,
-        lo.x,
-        lo.y,
-        lo.z,
-        hi.x,
-        hi.y,
-        hi.z,
-        f.top(),
-        bed.x,
-        bed.y,
-        bed.z,
-        pieces.iter().map(|(n, e)| format!("    \"{n}\": {{{e}}}")).collect::<Vec<_>>().join(",\n")
-    );
+    let json = format!("{{\n  \"kind\": \"{}\", \"seed\": {},\n  \"pieces\": {{\n{}\n  }}\n}}\n", f.kind.name(), f.seed, pieces.join(",\n"));
     std::fs::write(dir.join("scene.json"), json).unwrap();
-}
-
-/// The rock cut across x into strips of equal area, as many as maps `map` texels square need to hold `texels` per metre.
-fn strips(rock: &Mesh, texels: f32, map: u32) -> Vec<Mesh> {
-    let tris: Vec<(f32, f32)> = rock
-        .indices
-        .chunks(3)
-        .map(|t| {
-            let p = [0, 1, 2].map(|k| Vec3::from(rock.vertices[t[k] as usize].pos));
-            ((p[0].x + p[1].x + p[2].x) / 3.0, 0.5 * (p[1] - p[0]).cross(p[2] - p[0]).length())
-        })
-        .collect();
-    let area: f32 = tris.iter().map(|t| t.1).sum();
-    // Charts and their gutters fill about half a map.
-    let count = (area * texels * texels / (0.5 * (map * map) as f32)).ceil().max(1.0) as usize;
-    let mut order: Vec<usize> = (0..tris.len()).collect();
-    order.sort_by(|&a, &b| tris[a].0.total_cmp(&tris[b].0));
-    let mut out = vec![Vec::new(); count];
-    let mut so_far = 0.0;
-    for i in order {
-        let k = ((so_far / area * count as f32) as usize).min(count - 1);
-        out[k].extend_from_slice(&rock.indices[i * 3..i * 3 + 3]);
-        so_far += tris[i].1;
-    }
-    out.into_iter().map(|indices| Mesh { vertices: rock.vertices.clone(), indices }).collect()
 }
 
 struct Baker {
@@ -124,15 +54,12 @@ struct Baker {
 
 const ALBEDO: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const NORMAL: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-/// The height map's span either side of the mesh, in metres; `bake.wgsl` reads it as `REACH`.
-const HEIGHT_REACH: f32 = 0.03;
-
 impl Baker {
     fn new(bed: Vec3) -> Self {
         let (device, queue, _) = crate::opening(crate::device);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
-            source: wgpu::ShaderSource::Wgsl(format!("const REACH: f32 = {HEIGHT_REACH};\n{}{BAKE}", outcrop::DETAIL_WGSL).into()),
+            source: wgpu::ShaderSource::Wgsl(format!("const REACH: f32 = {RELIEF};\n{}{BAKE}", outcrop::DETAIL_WGSL).into()),
         });
         let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
@@ -179,41 +106,28 @@ impl Baker {
         Baker { device, queue, pipe, bind }
     }
 
-    /// Unwraps `mesh` onto maps `size` texels square in charts reaching `reach` metres, bakes them, and writes the piece
-    /// as `name.ply`, `name-albedo.png` and `name-normal.png`, with `height` the height map in the normal map's alpha.
-    /// Returns its entry in `scene.json`.
-    fn piece(&self, dir: &Path, name: &str, mesh: &Mesh, size: u32, reach: f32, height: bool) -> String {
+    /// Unwraps `mesh` onto maps that `fit` in charts reaching `reach` metres, bakes them, and writes `name-albedo.png` and
+    /// `name-normal.png`. Returns the unwrapped mesh, its place on the maps, the height map and the maps' side.
+    fn piece(&self, dir: &Path, name: &str, mesh: &Mesh, fit: Fit, reach: f32) -> (Mesh, Vec<[f32; 2]>, Vec<[u8; 4]>, u32) {
         let t = std::time::Instant::now();
-        let (mesh, uv, _) = unwrap(mesh, size, reach);
-        let [albedo, normal] = self.maps(&mesh, &uv, size, height);
-        write_ply(&mesh, &uv, &dir.join(format!("{name}.ply"))).unwrap();
-        let write = |map: &str, colour, depth, bytes: &[u8]| {
+        let (mesh, uv, _, size) = unwrap(mesh, fit, reach);
+        let [albedo, normal, height] = self.maps(&mesh, &uv, size);
+        let texels = texels_per_metre(&mesh, &uv, size);
+        for (map, data) in [("albedo", &albedo), ("normal", &normal)] {
             let file = std::io::BufWriter::new(std::fs::File::create(dir.join(format!("{name}-{map}.png"))).unwrap());
             let mut e = png::Encoder::new(file, size, size);
-            e.set_color(colour);
-            e.set_depth(depth);
-            e.write_header().unwrap().write_image_data(bytes).unwrap();
-        };
-        let rgb = |data: &[[u8; 4]]| data.iter().flat_map(|t| [t[0], t[1], t[2]]).collect::<Vec<u8>>();
-        write("albedo", png::ColorType::Rgb, png::BitDepth::Eight, &rgb(&albedo));
-        if height {
-            write("normal", png::ColorType::Rgba, png::BitDepth::Eight, normal.as_flattened());
-        } else {
-            write("normal", png::ColorType::Rgb, png::BitDepth::Eight, &rgb(&normal));
+            e.set_color(png::ColorType::Rgb);
+            e.set_depth(png::BitDepth::Eight);
+            let rgb: Vec<u8> = data.iter().flat_map(|t| [t[0], t[1], t[2]]).collect();
+            e.write_header().unwrap().write_image_data(&rgb).unwrap();
         }
-        let texels = texels_per_metre(&mesh, &uv, size);
         println!("{name}: {} tris, {size}² maps, {texels:.0} texels per metre, {:.1} s", mesh.triangles(), t.elapsed().as_secs_f64());
-        let mut entry =
-            format!(r#""mesh": "{name}.ply", "albedo": "{name}-albedo.png", "normal": "{name}-normal.png", "texels_per_metre": {texels}"#);
-        if height {
-            entry.push_str(&format!(r#", "height_reach": {HEIGHT_REACH}"#));
-        }
-        entry
+        (mesh, uv, height, size)
     }
 
-    /// The colour map (sRGB) and the normal map (world space, half of one plus a half), with `height` the height in the
-    /// normal map's alpha, each texel outside every chart taking its nearest chart's.
-    fn maps(&self, mesh: &Mesh, uv: &[[f32; 2]], size: u32, height: bool) -> [Vec<[u8; 4]>; 2] {
+    /// The colour map (sRGB), the normal map (world space, half of one plus a half) and the height map (in red), each
+    /// texel outside every chart taking its nearest chart's.
+    fn maps(&self, mesh: &Mesh, uv: &[[f32; 2]], size: u32) -> [Vec<[u8; 4]>; 3] {
         let d = &self.device;
         let target = |format| {
             d.create_texture(&wgpu::TextureDescriptor {
@@ -268,14 +182,7 @@ impl Baker {
             rp.draw_indexed(0..mesh.indices.len() as u32, 0, 0..1);
         }
         self.queue.submit([enc.finish()]);
-        let [albedo, normal, heights] = targets;
-        let mut normal = dilate(self.read(&normal, size), size as usize);
-        if height {
-            for (n, h) in normal.iter_mut().zip(dilate(self.read(&heights, size), size as usize)) {
-                n[3] = h[0];
-            }
-        }
-        [dilate(self.read(&albedo, size), size as usize), normal]
+        targets.map(|t| dilate(self.read(&t, size), size as usize))
     }
 
     fn read(&self, t: &wgpu::Texture, size: u32) -> Vec<[u8; 4]> {
@@ -319,6 +226,41 @@ fn dilate(mut texels: Vec<[u8; 4]>, size: usize) -> Vec<[u8; 4]> {
     texels
 }
 
+/// A mesh, its place on its maps, and how far the height map at each vertex moves it along its normal.
+struct Lifted {
+    mesh: Mesh,
+    uv: Vec<[f32; 2]>,
+    moves: Vec<Vec3>,
+}
+
+impl Lifted {
+    fn new(mesh: Mesh, uv: Vec<[f32; 2]>, height: &[[u8; 4]], size: usize) -> Self {
+        let texel = |x: usize, y: usize| height[y.min(size - 1) * size + x.min(size - 1)][0] as f32 / 255.0;
+        let moves = mesh.vertices.iter().zip(&uv).map(|(v, at)| {
+            let q = (Vec2::from(*at) * size as f32 - 0.5).max(Vec2::ZERO);
+            let (x, y, f) = (q.x as usize, q.y as usize, q.fract());
+            let row = |y: usize| texel(x, y) + (texel(x + 1, y) - texel(x, y)) * f.x;
+            RELIEF * (2.0 * (row(y) + (row(y + 1) - row(y)) * f.y) - 1.0) * Vec3::from(v.normal)
+        });
+        Lifted { moves: moves.collect(), mesh, uv }
+    }
+}
+
+/// Moves the vertices, those in one place as one, by their mean, so no chart's, crease's or part's edge opens.
+fn close(parts: &mut [Lifted]) {
+    let mut sums: HashMap<[u32; 3], (Vec3, f32)> = HashMap::new();
+    for p in parts.iter() {
+        for (v, by) in p.mesh.vertices.iter().zip(&p.moves) {
+            let sum = sums.entry(v.pos.map(f32::to_bits)).or_default();
+            *sum = (sum.0 + *by, sum.1 + 1.0);
+        }
+    }
+    for v in parts.iter_mut().flat_map(|p| &mut p.mesh.vertices) {
+        let (sum, count) = sums[&v.pos.map(f32::to_bits)];
+        v.pos = (Vec3::from(v.pos) + sum / count).into();
+    }
+}
+
 /// The square root of the ratio of the charts' area on the map to the surface's.
 fn texels_per_metre(mesh: &Mesh, uv: &[[f32; 2]], size: u32) -> f32 {
     let (mut flat, mut surface) = (0.0f64, 0.0f64);
@@ -352,4 +294,25 @@ fn write_ply(mesh: &Mesh, uv: &[[f32; 2]], path: &Path) -> std::io::Result<()> {
         }
     }
     w.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parts_that_meet_at_a_crease_still_meet_once_lifted() {
+        let part = |far: Vec3, normal: Vec3, height: u8| {
+            let vertices = [Vec3::ZERO, Vec3::Z, far].map(|p| Vertex { pos: p.into(), normal: normal.into(), ..bytemuck::Zeroable::zeroed() });
+            let mesh = Mesh { vertices: vertices.to_vec(), indices: vec![0, 1, 2] };
+            Lifted::new(mesh, vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], &[[height; 4]; 4], 2)
+        };
+        let mut parts = [part(Vec3::X, Vec3::Y, 255), part(Vec3::Y, Vec3::X, 100)];
+        close(&mut parts);
+        let shared = |p: &Lifted| p.mesh.vertices.iter().map(|v| Vec3::from(v.pos)).filter(|p| p.x < 0.1 && p.y < 0.1).collect::<Vec<_>>();
+        let (a, b) = (shared(&parts[0]), shared(&parts[1]));
+        assert_eq!(a.len(), 2, "the ends of the shared edge");
+        assert_eq!(a, b);
+        assert!(a.iter().all(|p| p.y > 0.4 * RELIEF), "the relief moves the shared edge: {a:?}");
+    }
 }

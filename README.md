@@ -92,7 +92,7 @@ granite slabs.
 A butte is a cliff of hard cap rock standing on the softer beds below it, which have weathered back from under it into a
 broad sloping skirt. Down the skirt each hard bed stands as a short cliff at its lip, steeper than the soft beds, with a
 bench on it 0.4 to 1.5 m wide where the soft bed above has retreated, so the skirt steps out by metres from the cliff's
-foot to the ground. Clefts cut down through the cap along its joints and leave buttresses between them. Seeds give a broad cap, a mesa wider still, or a narrow tower. A bed's colour grades into its neighbours' across a
+foot to the ground. Clefts cut down through the cap and leave buttresses between them. Seeds give a broad cap, a mesa wider still, or a narrow tower. A bed's colour grades into its neighbours' across a
 contact that wanders, and the bed above stains the one below in streaks that fade downward; the beds of the cap are near
 one colour.
 
@@ -108,13 +108,13 @@ deep.
 A tor is granite parted by sheeting joints into slabs, some thin and some thick, stacked in
 one pile or two, or spread in a low cluster. Upright joints split some slabs into two blocks and a few into three at uneven places,
 each turned and tipped a little off the slab, and the joints between them stand open. Weathering rounded every block on
-its own, so the joints show as dark gaps. Each block also thins toward one end, takes short fractures that run in from
+its own, so the joints show as dark gaps. Each block also thins toward one end, most take short fractures that run in from
 its edges and stop inside it, and loses some corners, though from standing height none of that shows.
 
 ### dome
 
 Granite that swelled as the rock above it wore away and shed curved sheets parallel to its surface (exfoliation).
-A dome is a long whaleback, a round bornhardt, a rounded knob or a sugarloaf taller than it is wide; sunk deep, it
+A dome is a long whaleback, a round bornhardt, a rounded knob or a sugarloaf; sunk deep, it
 meets the sand at a shallow angle, and sunk little its flanks stand steep from it. Up to two lesser domes grow out of
 its flanks, joined to it by saddles. Its skin is sixteen sheets, each 14 to 20 cm thick. How many have come off
 follows broad lobes, fewer on the crown than down the flanks, so an outer sheet mostly ends upslope of the one beneath
@@ -141,7 +141,7 @@ dome rises from its swell) and which way the edges face.
 Without `--kind`, seeds take the kinds in turn: seed 17 is the second kind's seed 2 (17 is 2 × 8 + 1), the same rock
 as `--kind cuesta --seed 2`. A kind's form, palette and proportion (how far its height is scaled), and the columns'
 bow, are each drawn from a random stream of their own for that kind, independent of each other, of the same seed of
-another kind and of everything else. Everything else (how many blocks, spires or blades, and where) is drawn from the
+another kind and of everything else. Most of the rest (how many blocks, spires or blades, and where) is drawn from the
 seed's main stream. These are seeds 0 to 35, eight to a row, so each column is one kind:
 
 ![seeds 0 to 35](docs/seeds.jpg)
@@ -157,8 +157,8 @@ formed. What a stage does depends on the kind:
 ![the four stages of a group of hoodoos](docs/stages.jpg)
 
 1. Mass. Simple shapes, blended and for some kinds warped by noise, give the bulk outline.
-2. Strata. The bedded kinds (butte, cuesta, arch, hoodoos) are sliced into beds along a tilted,
-   gently folded axis; each bed has a hardness, and soft beds weather back further than hard ones.
+2. Strata. The bedded kinds (butte, cuesta, arch, hoodoos) are sliced into beds along a tilted
+   axis, gently folded in all but a butte; each bed has a hardness, and soft beds weather back further than hard ones.
    A tor's upright joints open between the blocks of a slab.
    Karst gets only faint level ledges. Columns have no beds: this is where their cooling cracks
    appear. A dome's layers are the sheets it sheds.
@@ -184,7 +184,7 @@ arch stand in their own bedrock, so they rise from a low swell of weathered grou
 height, at 12° to 18°, with what broke off them strewn past it. The slope falls away from the rock by how far each point of the ground lies from the rock's
 outline, the outline being where the rock stands at any height the slope reaches. Its height rises and falls by up to
 30% around the foot and gathers into cones of rubble about one of the rock's heights apart along the
-foot. Below a cliff it does not stop at the plain: low on the slope its fall flattens to a third as steep and runs on
+foot. Below a cliff, the columns' aside, it does not stop at the plain: low on the slope its fall flattens to a third as steep and runs on
 about as far again, pieces and all, before it gives out in the sand, so the toe wanders with the cones instead of
 meeting the plain on a level line. Loose stones carry on from where it gives out.
 
@@ -236,7 +236,7 @@ it, which darkens the sand at the foot. Haze thins with height and is blue again
 hills separate from the far ones and the far ones from the sky. `--sun-az` and `--sun-el` place the sun, `--fov`
 sets the lens, `--haze` the haze and `--cloud` how much of the sky is under cloud.
 
-One still of each kind at 3840×2160, each with its own camera, lens, time of day and weather (`docs/render.sh` lists
+One still of each kind at 3840×2160 (`docs/render.sh` lists
 them):
 
 ![butte, cuesta, tor, columns, arch, hoodoos, karst and dome in their settings](docs/setting.jpg)
@@ -408,8 +408,9 @@ cargo run --release -- gen --kind butte --seed 3 --lods 4 --glb butte.glb
 `--stage 1` to `--stage 3` stop the build-up early, as in the picture of the stages. `--pass normals` draws the mesh's
 normals as colour and `--pass wire` its triangles' edges over the lit rock. `samples` counts the field samples the
 mesher takes skipping blocks and at every node, and says whether the two meshes are the same; `plane` writes one plane
-of the mesher's grid as JSON: the field as sampled, which nodes were evaluated exactly, and each block's test. Running it with no
-arguments lists every option. `docs/render.sh` regenerates the pictures on this page but `camera.jpg` and `edges.jpg`.
+of the mesher's grid as JSON: the field as sampled, which nodes were evaluated exactly, and each block's test. Running
+it with no arguments lists every option. `docs/render.sh` regenerates the pictures on this page but `camera.jpg`,
+`edges.jpg`, `lod.jpg` (`docs/lod.sh` does) and `stills/path-traced.jpg`.
 
 The default shot is a person's: the eye 1.7 m above the ground, 1.2 formation heights out from the near side
 of the rock and its talus (further when the formation would not fit the frame), looking at 45% of its height.
@@ -514,7 +515,7 @@ in `docs/lod.log`):
 | level | stands in for a cell of | triangles | bytes in the file | maps |
 |---|---|---|---|---|
 | 0 | 6 cm | 1,883,460 | 108.8 MB | none |
-| 1 | 12 cm | 470,864 | 44.8 MB | 2048² |
+| 1 | 12 cm | 470,864 | 44.7 MB | 2048² |
 | 2 | 24 cm | 117,716 | 12.9 MB | 1024² |
 | 3 | 48 cm | 29,428 | 3.6 MB | 512² |
 
@@ -538,17 +539,21 @@ The [stills release](https://github.com/bddap-bot/outcrop/releases/tag/stills) h
 The light comes from a physical model of the sky and sun. The path tracer follows light bouncing off the ground
 and the rock, and in the wide views through a layer of dust that thins with height.
 
-`outcrop scene` writes what an offline renderer needs and nothing it must work out again: the formation's mesh, cut
-into strips that each get maps of their own, so the rock carries about 160 texels per metre; the land in three rings
-around the formation's axis, finest near it; and for a close view a patch, a box of ground in which the rock is meshed
-again at a centimetre or so, cut into strips like the rock, and mapped at about 0.6 mm, about a pixel's width at
-full size in the close views. Each piece is a PLY mesh with a colour map and a normal
-map in world space, both baked from `DETAIL_WGSL`'s `material` (the same function the viewer shades each pixel with)
-by drawing the mesh into its own unwrapped charts on the GPU, so grain, laminae, cracks, lichen, moss and veins reach
-the path tracer from the one definition. Each chart is projected onto the plane of the triangle it grows from and takes
-in only triangles within 40° of it, so no texel is stretched by more than a third. A patch's normal map carries in its
-alpha the height `material` gives the surface, a few centimetres either way, and the renderer dices the part of the
-patch in frame to a couple of pixels and moves it by that height, so crusts, scars and cracks cast their own shadows.
+`outcrop scene` writes what an offline renderer needs for one camera, and nothing it must work out again. The width a
+pixel covers on the rock sets how fine it is, near and far alike, so no budget is tuned per picture. The space the
+camera frames is halved into boxes of up to 128 cells a side, and each with rock in sight is meshed again at a cell
+four pixels wide. What the picture shows is then cut, nearest first, into parts that each fill a colour map and a
+normal map with about two texels to a pixel. Rock and land out of sight are thinned and get one coarse map each: they
+only cast shadows and bounce light. The land and its loose stones keep their own mesh, with maps as fine as the
+rock's. In the library this is `View` with `mesh_for_view` and `cut_for_view`.
+
+Each piece is a PLY mesh, and its maps, the normals in world space, are baked from `DETAIL_WGSL`'s `material` (the
+same function the viewer shades each pixel with) by drawing the mesh into its own unwrapped charts on the GPU, so
+grain, laminae, cracks, lichen, moss and veins reach the path tracer from the one definition. Each chart is projected
+onto the plane of the triangle it grows from and takes in triangles within 40° of it, or 60° for a stray one or two,
+so few texels are stretched by more than a third. `material` also gives the height of the surface, a few centimetres
+either way. Where the picture shows a piece, its vertices are moved by that height, so chips, crusts and cracks cast
+their own shadows and roughen the outline.
 
 `stills/render.sh` renders them all, or the ones it is given by name, with the pinned environment in
 `stills/shell.nix`: it exports each scene, fetches the shrubs (`stills/assets.json` lists each with its
@@ -556,7 +561,8 @@ page, authors and licence, all CC0) and sets up the cameras and light from `stil
 The path tracer runs on the CPU. Each still is rendered in
 batches of samples with seeds of their own, and every batch is kept as it finishes, so a run stopped part way goes on
 from where it stopped; the batches' mean is denoised with its albedo and normals and written through a filmic view
-transform. A still takes about half an hour on 16 cores. `SCALE=0.25 MAP=2048 BATCHES=1 stills/render.sh` makes quick
+transform. A still, its export included, takes one to two hours on a
+busy 16-core machine, and its export up to 9 GB of memory. `SCALE=0.25 BATCHES=1 stills/render.sh` makes quick
 previews to settle light and framing.
 
 ## Licence

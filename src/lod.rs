@@ -28,6 +28,8 @@ pub struct Maps {
 
 // Texels around each chart that only its dilation fills, so filtering does not reach the next chart.
 const GUTTER: f32 = 2.0;
+// Rows of four-byte texels are read back from a GPU only in multiples of this many.
+const ROW: f32 = 64.0;
 // A chart takes in a triangle whose normal lies within this cosine of the normal of the triangle it starts at, onto
 // whose plane it is projected: within 40° the projection stretches a texel by less than a third.
 const CHART_COS: f32 = 0.766;
@@ -39,7 +41,7 @@ const CHART_REACH: f32 = 16.0;
 /// returns the full mesh's sampled field and timings, the lighter levels' in `levels_ms`.
 pub fn levels(f: &Formation, voxel: f32, count: u32, map: u32, stage: Stage, sampler: Sampler) -> (Vec<Level>, Sampled, Timings) {
     assert!(count >= 1, "level 0 is the full mesh");
-    let (full, sampled, mut timings) = generate(f, voxel, stage, sampler, None);
+    let (full, sampled, mut timings) = generate(f, voxel, stage, sampler);
     let t = std::time::Instant::now();
     let bulk = Bulk::of(sampler, f, stage);
     let many = |points: &[Vec3]| bulk.at(&|p| f.eval(p, stage), points);
@@ -48,9 +50,9 @@ pub fn levels(f: &Formation, voxel: f32, count: u32, map: u32, stage: Stage, sam
     let mut last = unburied(&full, f.bounds().0.y + voxel);
     for k in 1..count {
         let cell = voxel * (1u32 << k) as f32;
-        last = decimate(&last, last.triangles() / 4);
+        last = decimate(&last, last.triangles() / 4, false);
         let size = (map >> (k - 1)).max(16);
-        let (mesh, uv, tangent) = unwrap(&last, size, CHART_REACH * cell);
+        let (mesh, uv, tangent, _) = unwrap(&last, Fit::Across(size), CHART_REACH * cell);
         let maps = bake(&many, &surface, &mesh, uv, tangent, size, voxel, cell);
         out.push(Level { cell, mesh, maps: Some(maps) });
     }
@@ -114,9 +116,10 @@ impl Quadric {
 
 /// The mesh cut to about `target` triangles by collapsing, cheapest first, the edge whose merged vertex strays least
 /// from the planes of the faces it gathered (Garland and Heckbert, 1997). The vertex goes to one end or the middle,
-/// keeping the attributes of the nearer end, so every vertex lies on the full mesh; open edges hold planes across
-/// them, and no collapse folds a face over or pinches the surface. Normals are the faces' around each vertex.
-fn decimate(mesh: &Mesh, target: usize) -> Mesh {
+/// keeping the attributes of the nearer end. Open edges hold planes across
+/// them, or with `rim` stay as they are, however many are left, so what is left never laps over a mesh that filled the opening. No collapse
+/// folds a face over or pinches the surface. Normals are the faces' around each vertex.
+pub(crate) fn decimate(mesh: &Mesh, target: usize, rim: bool) -> Mesh {
     let mut welded: HashMap<[u32; 3], u32> = HashMap::new();
     let mut vertices: Vec<Vertex> = Vec::new();
     let place: Vec<u32> = mesh
@@ -145,6 +148,7 @@ fn decimate(mesh: &Mesh, target: usize) -> Mesh {
             *edges.entry((a.min(b), a.max(b))).or_default() += 1;
         }
     }
+    let mut held = vec![false; pos.len()];
     for (f, t) in faces.iter().enumerate() {
         for k in 0..3 {
             let (a, b) = (t[k], t[(k + 1) % 3]);
@@ -154,26 +158,37 @@ fn decimate(mesh: &Mesh, target: usize) -> Mesh {
                 let q = Quadric::plane(n, pa, 10.0 * pa.distance_squared(pb) as f64);
                 quadric[a as usize].add(&q);
                 quadric[b as usize].add(&q);
+                held[a as usize] = rim;
+                held[b as usize] = rim;
             }
         }
     }
     let mut alive = vec![true; faces.len()];
     let mut version = vec![0u32; pos.len()];
     let mut live = faces.len();
-    let best = |q: &Quadric, pa: Vec3, pb: Vec3| {
-        [pa, pb, 0.5 * (pa + pb)].into_iter().map(|p| (q.at(p).max(0.0), p)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
+    let best = |q: &Quadric, a: u32, b: u32, pos: &[Vec3], held: &[bool]| {
+        let (pa, pb) = (pos[a as usize], pos[b as usize]);
+        let places = match (held[a as usize], held[b as usize]) {
+            (true, _) => [pa; 3],
+            (_, true) => [pb; 3],
+            _ => [pa, pb, 0.5 * (pa + pb)],
+        };
+        places.into_iter().map(|p| (q.at(p).max(0.0), p)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
     };
     let mut heap = std::collections::BinaryHeap::new();
-    let push = |heap: &mut std::collections::BinaryHeap<_>, a: u32, b: u32, quadric: &[Quadric], pos: &[Vec3], version: &[u32]| {
+    let push = |heap: &mut std::collections::BinaryHeap<_>, a: u32, b: u32, quadric: &[Quadric], pos: &[Vec3], held: &[bool], version: &[u32]| {
+        if held[a as usize] && held[b as usize] {
+            return;
+        }
         let mut q = quadric[a as usize];
         q.add(&quadric[b as usize]);
-        let (cost, _) = best(&q, pos[a as usize], pos[b as usize]);
+        let (cost, _) = best(&q, a, b, pos, held);
         // Where planes cost nothing, as on a flat, the shortest edge goes first, so no vertex gathers a fan.
         let cost = cost + SHORT * (pos[a as usize].distance_squared(pos[b as usize]) as f64).powi(2);
         heap.push(std::cmp::Reverse((cost.to_bits(), a, b, version[a as usize], version[b as usize])));
     };
     for &(a, b) in edges.keys() {
-        push(&mut heap, a, b, &quadric, &pos, &version);
+        push(&mut heap, a, b, &quadric, &pos, &held, &version);
     }
     let ring = |v: u32, around: &[Vec<u32>], faces: &[[u32; 3]], alive: &[bool]| -> Vec<u32> {
         let mut r: Vec<u32> =
@@ -197,7 +212,7 @@ fn decimate(mesh: &Mesh, target: usize) -> Mesh {
         }
         let mut q = quadric[a as usize];
         q.add(&quadric[b as usize]);
-        let (_, p) = best(&q, pos[a as usize], pos[b as usize]);
+        let (_, p) = best(&q, a, b, &pos, &held);
         let folds = [a, b].iter().any(|&v| {
             around[v as usize].iter().filter(|&&f| alive[f as usize] && !(faces[f as usize].contains(&a) && faces[f as usize].contains(&b))).any(
                 |&f| {
@@ -216,6 +231,7 @@ fn decimate(mesh: &Mesh, target: usize) -> Mesh {
             vertices[a as usize] = vertices[b as usize];
         }
         pos[a as usize] = p;
+        held[a as usize] |= held[b as usize];
         quadric[a as usize] = q;
         let moved = std::mem::take(&mut around[b as usize]);
         for &f in &moved {
@@ -238,7 +254,7 @@ fn decimate(mesh: &Mesh, target: usize) -> Mesh {
         version[a as usize] += 1;
         version[b as usize] += 1;
         for u in ring(a, &around, &faces, &alive) {
-            push(&mut heap, a.min(u), a.max(u), &quadric, &pos, &version);
+            push(&mut heap, a.min(u), a.max(u), &quadric, &pos, &held, &version);
         }
     }
     let mut index = vec![u32::MAX; pos.len()];
@@ -273,9 +289,17 @@ fn face_normal(pos: &[Vec3], t: &[u32; 3]) -> Vec3 {
     (pos[t[1] as usize] - pos[t[0] as usize]).cross(pos[t[2] as usize] - pos[t[0] as usize]).normalize_or_zero()
 }
 
-/// Cuts the mesh into charts, each a run of triangles within `reach` of its first and facing within 40° of it, projected
-/// onto its plane, and packs them into a square `size` texels across.
-pub fn unwrap(mesh: &Mesh, size: u32, reach: f32) -> (Mesh, Vec<[f32; 2]>, Vec<[f32; 4]>) {
+/// What a mesh's charts are packed to: a map this many texels across, at the finest scale that fits, or this many texels
+/// per metre, on the smallest map that holds them.
+#[derive(Clone, Copy)]
+pub enum Fit {
+    Across(u32),
+    PerMetre(f32),
+}
+
+/// Cuts the mesh into charts, each a run of triangles within `reach` of its first and facing within 40° of it but for
+/// stray ones and twos, projected onto its plane, and packs them into a square map. Returns the map's side in texels last.
+pub fn unwrap(mesh: &Mesh, fit: Fit, reach: f32) -> (Mesh, Vec<[f32; 2]>, Vec<[f32; 4]>, u32) {
     let pos = |i: u32| Vec3::from(mesh.vertices[i as usize].pos);
     let tris: Vec<[u32; 3]> = mesh.indices.chunks(3).map(|t| [t[0], t[1], t[2]]).collect();
     let normals: Vec<Vec3> = tris.iter().map(|&[a, b, c]| (pos(b) - pos(a)).cross(pos(c) - pos(a)).try_normalize().unwrap_or(Vec3::Y)).collect();
@@ -338,7 +362,7 @@ pub fn unwrap(mesh: &Mesh, size: u32, reach: f32) -> (Mesh, Vec<[f32; 2]>, Vec<[
     }
     charts.retain(|c| !c.1.is_empty());
 
-    // Each chart's plane: u along `across` and v down `up`, so the map reads unmirrored from outside the rock, then
+    // Each chart's plane: u along `across` and v along `down`, so the map reads unmirrored from outside the rock, then
     // turned to the angle whose box around the chart is smallest.
     let mut vertices = Vec::new();
     let mut flat = Vec::new();
@@ -377,7 +401,7 @@ pub fn unwrap(mesh: &Mesh, size: u32, reach: f32) -> (Mesh, Vec<[f32; 2]>, Vec<[
         rects.push((first..vertices.len(), lo, hi - lo, u, v));
     }
 
-    let (scale, places) = pack(&rects.iter().map(|r| r.2).collect::<Vec<_>>(), size as f32);
+    let (scale, size, places) = pack(&rects.iter().map(|r| r.2).collect::<Vec<_>>(), fit);
     let mut uv = vec![[0.0; 2]; vertices.len()];
     let mut tangent = vec![[0.0; 4]; vertices.len()];
     for ((range, lo, _, u, v), &corner) in rects.iter().zip(&places) {
@@ -389,15 +413,15 @@ pub fn unwrap(mesh: &Mesh, size: u32, reach: f32) -> (Mesh, Vec<[f32; 2]>, Vec<[
             tangent[i] = [along.x, along.y, along.z, w];
         }
     }
-    (Mesh { vertices, indices }, uv, tangent)
+    (Mesh { vertices, indices }, uv, tangent, size)
 }
 
-/// Shelf-packs rectangles of the given sizes in metres into a square `size` texels across, at the largest scale (texels
-/// per metre) that fits. Returns the scale and each rectangle's corner in texels, inside its gutter.
-fn pack(sizes: &[Vec2], size: f32) -> (f32, Vec<Vec2>) {
+/// Shelf-packs rectangles of the given sizes in metres into a square. Returns the scale in texels per metre, the square's
+/// side in texels and each rectangle's corner in texels, inside its gutter.
+fn pack(sizes: &[Vec2], fit: Fit) -> (f32, u32, Vec<Vec2>) {
     let mut order: Vec<usize> = (0..sizes.len()).collect();
     order.sort_by(|&a, &b| sizes[b].y.total_cmp(&sizes[a].y));
-    let place = |scale: f32| -> Option<Vec<Vec2>> {
+    let place = |scale: f32, size: f32| -> Option<Vec<Vec2>> {
         let mut at = vec![Vec2::ZERO; sizes.len()];
         let (mut x, mut y, mut shelf) = (0.0f32, 0.0f32, 0.0f32);
         for &i in &order {
@@ -416,17 +440,31 @@ fn pack(sizes: &[Vec2], size: f32) -> (f32, Vec<Vec2>) {
         Some(at)
     };
     let area: f32 = sizes.iter().map(|s| s.x * s.y).sum();
-    let (mut lo, mut hi) = (0.0, size / area.max(1e-6).sqrt());
-    for _ in 0..30 {
-        let mid = 0.5 * (lo + hi);
-        if place(mid).is_some() {
-            lo = mid;
-        } else {
-            hi = mid;
+    match fit {
+        Fit::Across(side) => {
+            let (mut lo, mut hi) = (0.0, side as f32 / area.max(1e-6).sqrt());
+            for _ in 0..30 {
+                let mid = 0.5 * (lo + hi);
+                if place(mid, side as f32).is_some() {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            let fits = place(lo, side as f32)
+                .unwrap_or_else(|| panic!("{} charts do not fit a map {side} texels square: ask for a larger map", sizes.len()));
+            (lo, side, fits)
+        }
+        Fit::PerMetre(scale) => {
+            let mut side = (area.sqrt() * scale).max(16.0);
+            loop {
+                side = (side * 1.02 / ROW).ceil() * ROW;
+                if let Some(fits) = place(scale, side) {
+                    return (scale, side as u32, fits);
+                }
+            }
         }
     }
-    let fits = place(lo).unwrap_or_else(|| panic!("{} charts do not fit a map {size} texels square: ask for a larger map", sizes.len()));
-    (lo, fits)
 }
 
 /// The full surface at every texel the charts cover: a texel's point on the light mesh is moved along the field's
@@ -652,4 +690,38 @@ pub fn write_glb(levels: &[Level], name: &str, path: &std::path::Path) -> std::i
     out.extend_from_slice(&bin);
     std::fs::write(path, out)?;
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sheet_thinned_with_its_rim_held_keeps_every_vertex_of_it() {
+        const SIDE: usize = 41;
+        let hole = |x: usize, z: usize| (15..25).contains(&x) && (12..30).contains(&z) && !(x + z).is_multiple_of(5);
+        let vertices = (0..SIDE * SIDE).map(|i| {
+            let (x, z) = ((i % SIDE) as f32, (i / SIDE) as f32);
+            Vertex { pos: [x, 0.3 * (0.5 * x).sin() * (0.4 * z).cos(), z], normal: [0.0, 1.0, 0.0], ..bytemuck::Zeroable::zeroed() }
+        });
+        let cells = (0..(SIDE - 1) * (SIDE - 1)).map(|i| (i % (SIDE - 1), i / (SIDE - 1))).filter(|&(x, z)| !hole(x, z));
+        let indices = cells.flat_map(|(x, z)| {
+            let at = |x: usize, z: usize| (z * SIDE + x) as u32;
+            [at(x, z), at(x, z + 1), at(x + 1, z), at(x + 1, z), at(x, z + 1), at(x + 1, z + 1)]
+        });
+        let sheet = Mesh { vertices: vertices.collect(), indices: indices.collect() };
+        let thin = decimate(&sheet, sheet.triangles() / 4, true);
+        assert!(thin.triangles() < sheet.triangles() / 3, "{} of {} triangles", thin.triangles(), sheet.triangles());
+        let mut sides: HashMap<(u32, u32), u32> = HashMap::new();
+        for (t, k) in sheet.indices.chunks(3).flat_map(|t| [(t, 0), (t, 1), (t, 2)]) {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            *sides.entry((a.min(b), a.max(b))).or_default() += 1;
+        }
+        let left: std::collections::HashSet<_> = thin.vertices.iter().map(|v| v.pos.map(f32::to_bits)).collect();
+        for (&(a, b), _) in sides.iter().filter(|(_, &n)| n == 1) {
+            for v in [a, b].map(|i| sheet.vertices[i as usize].pos) {
+                assert!(left.contains(&v.map(f32::to_bits)), "the rim moved at {v:?}");
+            }
+        }
+    }
 }

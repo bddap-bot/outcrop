@@ -3,20 +3,18 @@
 # the plants, path-traces each still in batches of samples on the CPU and denoises their mean. Every batch is
 # kept as it finishes, so a run stopped part way picks up where it stopped. WORK (default stills/work) holds the
 # scenes, assets and batches; the pictures land in WORK/out, full size as PNG and 2560 px wide as JPEG.
-# SCALE renders smaller for a look at the composition, MAP bakes smaller maps (texels a side) for it, and
-# BATCHES overrides how many batches each still takes.
+# SCALE renders smaller for a look at the composition, and BATCHES overrides how many batches each still takes.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 work=$(realpath -m "${WORK:-$here/work}")
 scale=${SCALE:-1}
-map=${MAP:-full}
 mkdir -p "$work/scenes" "$work/assets" "$work/batches" "$work/out"
 
 in_shell() { nix-shell "$here/shell.nix" --run "$1"; }
 query() { in_shell "cd '$here' && python3 -c \"import shots; $1\""; }
 
-# What is cached (scenes, batches) is kept under a key of everything that shapes it, so a change starts it afresh.
+# What is cached (scenes, batches) is kept under a key, so a change to the crate or the shot starts it afresh.
 crate=$(cat "$repo"/src/*.rs "$repo"/src/*.wgsl "$repo"/src/kinds/*.rs | sha256sum | cut -c1-12)
 
 mapfile -t names < <(if [ $# -gt 0 ]; then printf '%s\n' "$@"; else query 'print(*shots.SHOTS, sep=chr(10))'; fi)
@@ -26,12 +24,11 @@ bin=${CARGO_TARGET_DIR:-$repo/target}/release/outcrop
 
 declare -A scenes
 for name in "${names[@]}"; do
-  scene=$(query "print(shots.SHOTS['$name']['formation'])")
-  args=$(query "print(shots.SCENES['$scene'])")
+  args=$(query "print(shots.scene('$name', $scale))")
   key=$(printf '%s' "$crate $args" | sha256sum | cut -c1-12)
-  scenes[$name]="$work/scenes/$scene-$key-$map"
+  scenes[$name]="$work/scenes/$name-$key"
   if [ ! -f "${scenes[$name]}/scene.json" ]; then
-    (cd "$repo" && nix-shell --run "$bin scene $args ${MAP:+--map $MAP} --out '${scenes[$name]}'")
+    (cd "$repo" && nix-shell --run "$bin scene $args --out '${scenes[$name]}'")
   fi
 done
 in_shell "python3 -I '$here/assets.py' '$work/assets'"
@@ -39,7 +36,7 @@ in_shell "python3 -I '$here/assets.py' '$work/assets'"
 key=$( (echo "$crate"; cat "$here"/shots.py "$here"/assets.json "$here"/build.py "$here"/props.py) | sha256sum | cut -c1-12)
 for name in "${names[@]}"; do
   batches=${BATCHES:-$(query "print(shots.SHOTS['$name'].get('batches', 4))")}
-  dir="$work/batches/$name@$scale-$map-$key"
+  dir="$work/batches/$name@$scale-$key"
   mkdir -p "$dir"
   for ((k = 0; k < batches; k++)); do
     [ -f "$dir/$k.exr" ] && continue

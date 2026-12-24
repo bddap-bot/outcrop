@@ -1,7 +1,7 @@
 use glam::{Mat4, Vec2, Vec3};
 use outcrop::{
     generate, grid_plane, levels, samples_both_ways, setting, unburied, write_glb, write_obj, Formation, Gpu, Kind, Layer, Layers, Level, Maps, Mesh,
-    Sampled, Sampler, Stage, Vertex, EXTENT, FRONT, GROUND_COLOR,
+    Sampled, Sampler, Stage, Vertex, View, EXTENT, FRONT, GROUND_COLOR,
 };
 use rayon::prelude::*;
 use std::io::Write;
@@ -788,11 +788,10 @@ fn usage() -> String {
   [--fov deg --haze per-metre --cloud 0-1] [--pass shaded|normals|wire]
   plane: [--axis x|y|z --at metres] [--out json] the grid's plane on that block face, as the mesher samples it
   [--cpu] [--detail 0|1] [--layers all|none|dust,lichen,moss,streaks,veins] [--out png]
-  scene: --out dir [--patch x0,z0,x1,z1,top,voxel ...] [--map px ({})] meshes and baked maps for an offline
-    renderer, the rock meshed again at the patch's cell in each patch
+  scene: --out dir --eye x,y,z --look x,y,z [--focal widths --roll deg --shift widths --rise widths] meshes and baked maps for an
+    offline renderer, as fine as that camera's pixels where its picture shows them
   fly: --out raw-rgb-path [--frames n (120)] [--to-az deg (a full turn) --to-zoom x --eye-height m --to-eye-height m]",
-        Kind::ALL.map(Kind::name).join("|"),
-        scene::MAP
+        Kind::ALL.map(Kind::name).join("|")
     )
 }
 
@@ -899,23 +898,23 @@ fn main() {
         "scene" => {
             let (gpu, f, stage, voxel) = formation(&args);
             let sampler = gpu.as_ref().map_or(Sampler::Cpu, Sampler::Gpu);
-            let (mesh, sampled, _) = generate(&f, voxel, stage, sampler, None);
+            let (mesh, sampled, _) = generate(&f, voxel, stage, sampler);
             let mesh = &unburied(&mesh, f.bounds().0.y + voxel);
-            let out = standoff(&f, mesh, &shot, [az.to_radians()].into_iter(), aspect);
-            let standing = shot.eye.map_or(out, |e| Vec2::new(e.x, e.z).length()) * 1.25;
-            let patches: Vec<scene::Patch> = args
-                .windows(2)
-                .filter(|w| w[0] == "--patch")
-                .map(|w| {
-                    let v: Vec<f32> =
-                        w[1].split(',').map(|x| x.parse().unwrap_or_else(|_| panic!("--patch wants x0,z0,x1,z1,top,voxel, not {}", w[1]))).collect();
-                    assert!(v.len() == 6, "--patch wants x0,z0,x1,z1,top,voxel, not {}", w[1]);
-                    scene::Patch { lo: Vec2::new(v[0], v[1]), hi: Vec2::new(v[2], v[3]), top: v[4], voxel: v[5] }
-                })
-                .collect();
+            // A camera nearer than the default one's leaves the hills where they are.
+            let eye = shot.eye.expect("scene wants --eye");
+            let standing = standoff(&f, mesh, &Shot { look: None, ..shot }, [az.to_radians()].into_iter(), aspect).max(eye.x.hypot(eye.z)) * 1.25;
+            let off = |name: &str| arg(&args, name, 0.0f32);
+            let view = View {
+                eye,
+                look: shot.look.expect("scene wants --look"),
+                roll: off("--roll").to_radians(),
+                focal: arg(&args, "--focal", 1.0),
+                shift: Vec2::new(off("--shift"), off("--rise")),
+                width: w,
+                height: h,
+            };
             let dir: String = arg(&args, "--out", format!("{}-{}", f.kind.name(), f.seed));
-            let map: u32 = arg(&args, "--map", scene::MAP);
-            scene::export(std::path::Path::new(&dir), map, &f, mesh, voxel, &sampled, standing, &patches, stage, sampler);
+            scene::export(std::path::Path::new(&dir), &f, &view, mesh, &sampled, standing, stage, sampler);
             println!("wrote {dir}/scene.json");
         }
         "fly" => {

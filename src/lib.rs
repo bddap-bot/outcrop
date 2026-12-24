@@ -22,6 +22,8 @@ mod shape;
 mod talus;
 #[cfg(test)]
 mod thin;
+#[cfg(not(target_arch = "spirv"))]
+mod view;
 mod words;
 
 #[cfg(not(target_arch = "spirv"))]
@@ -32,7 +34,7 @@ use glam::{Vec2, Vec3};
 #[cfg(feature = "gpu")]
 pub use gpu::{Gpu, Points};
 #[cfg(not(target_arch = "spirv"))]
-pub use lod::{levels, unburied, unwrap, write_glb, Level, Maps};
+pub use lod::{levels, unburied, unwrap, write_glb, Fit, Level, Maps};
 #[cfg(not(target_arch = "spirv"))]
 pub use mesh::{generate, grid_plane, samples_both_ways, write_obj, GridPlane, Mesh, Sampled, Sampler, Timings, Vertex};
 #[cfg(not(target_arch = "spirv"))]
@@ -46,14 +48,13 @@ use spirv_std::num_traits::Float;
 use talus::Talus;
 #[cfg(not(target_arch = "spirv"))]
 use talus::{Debris, Fallen};
+#[cfg(not(target_arch = "spirv"))]
+pub use view::{cut_for_view, mesh_for_view, Part, View, Viewed, RELIEF};
 use words::{words, Maybe, Words};
 
-/// WGSL for what lies below the mesh cell. `detail(position, normal, vertex_detail, bed_normal, footprint)` takes a
-/// fragment's world position, geometric normal and interpolated `Vertex::detail`, `Formation::bed_normal`, and the
-/// width of a pixel there in metres; it returns the perturbed normal and an albedo factor. `coat(position, albedo,
-/// vertex_cover, footprint)` takes the rock's linear albedo and the interpolated `Vertex::cover`, and returns the albedo
-/// under the layers drawn per pixel and how far to smooth the normal back towards the geometric one; it reads screen
-/// derivatives, so call it in uniform control flow. It declares no bindings.
+/// WGSL for what lies below the mesh cell. `material` takes a fragment's world position, geometric normal and
+/// interpolated `Vertex` attributes, `Formation::bed_normal`, and the width of a pixel there in metres, and returns its
+/// albedo, normal and height. It declares no bindings.
 pub const DETAIL_WGSL: &str = include_str!("detail.wgsl");
 
 /// The azimuth, in degrees, the default camera stands at, and a kind with one face turns it toward.
@@ -324,7 +325,7 @@ impl Field {
         self.rock_scale[stage.number() as usize - 1]
     }
 
-    /// Negative inside the rock, positive outside, growing by between `scale` and 1 per metre away from it; with `alone`,
+    /// Negative inside the rock, positive outside, growing by at least `scale` per metre away from it; with `alone`,
     /// the body's field by itself, without its talus or the ground. The body is asked at one call: the GPU build inlines
     /// every call, so each further call would be the body's code over again.
     fn eval<B: Carve + ?Sized>(&self, body: &B, w: &[u32], p: Vec3, stage: Stage, alone: bool) -> f32 {
@@ -471,7 +472,7 @@ impl Formation {
         self.field.eval(&*self.body, &self.words, p, stage, true)
     }
 
-    /// Negative inside the rock, positive outside, growing by between `scale` and 1 per metre away from it.
+    /// Negative inside the rock, positive outside, growing by at least `scale` per metre away from it.
     pub fn eval(&self, p: Vec3, stage: Stage) -> f32 {
         self.field.eval(&*self.body, &self.words, p, stage, false)
     }

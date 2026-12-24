@@ -1,5 +1,8 @@
-use glam::Vec3;
-use outcrop::{generate, levels, write_glb, write_obj, Formation, Kind, Layer, Layers, Mesh, Sampler, Stage, Vertex, NO_VEIN};
+use glam::{Vec2, Vec3};
+use outcrop::{
+    cut_for_view, generate, levels, mesh_for_view, write_glb, write_obj, Formation, Kind, Layer, Layers, Mesh, Part, Sampler, Stage, Vertex, View,
+    NO_VEIN,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
@@ -20,7 +23,7 @@ fn staged(kind: Kind, seed: u64, stage: Stage) -> Rock {
     let rock = *ROCKS.get_or_init(Default::default).lock().unwrap().entry((kind, seed, stage)).or_insert_with(|| Box::leak(Box::default()));
     rock.get_or_init(|| {
         let f = Formation::of_kind(kind, seed);
-        let mesh = generate(&f, VOXEL, stage, Sampler::Cpu, None).0;
+        let mesh = generate(&f, VOXEL, stage, Sampler::Cpu).0;
         (f, mesh)
     })
 }
@@ -36,7 +39,7 @@ fn bytes(mesh: &Mesh) -> (&[u8], &[u8]) {
 #[test]
 fn same_seed_same_mesh() {
     for kind in Kind::ALL {
-        let make = || generate(&Formation::of_kind(kind, 3), SAME, Stage::Weathering, Sampler::Cpu, None).0;
+        let make = || generate(&Formation::of_kind(kind, 3), SAME, Stage::Weathering, Sampler::Cpu).0;
         let first = make();
         assert!(!first.indices.is_empty() && bytes(&first) == bytes(&make()), "{kind:?}");
     }
@@ -262,7 +265,7 @@ fn obj_round_trips_the_mesh() {
 }
 
 /// Each family's field, at every stage, changes by no more than its stated bound per metre wherever its value is under
-/// `NEAR`, as far out as the mesher reads it at the cells the tests mesh at: across 2 mm about each point drawn, by
+/// `NEAR`: across 2 mm about each point drawn, by
 /// central differences, and to points 2 mm and 12 mm away in a random direction, which a step between samples cannot
 /// hide from. Writes the table to `docs/bounds.tsv`.
 #[test]
@@ -343,7 +346,7 @@ fn every_field_keeps_its_bound() {
 }
 
 fn layered(kind: Kind, layers: Layers) -> Mesh {
-    generate(&Formation::of_kind(kind, 1).with_layers(layers), VOXEL, Stage::Weathering, Sampler::Cpu, None).0
+    generate(&Formation::of_kind(kind, 1).with_layers(layers), VOXEL, Stage::Weathering, Sampler::Cpu).0
 }
 
 fn covered(v: &Vertex, layer: Layer) -> bool {
@@ -436,4 +439,75 @@ fn a_tor_is_old_rock() {
         println!("tor seed {seed}: lichen crusts {lichen} of {} open vertices", open.len());
         assert!(open.len() > 200 && lichen > 0.2, "seed {seed}: lichen crusts {lichen} of {} open vertices", open.len());
     }
+}
+
+/// What a picture shows of the rock is there, whole and as fine as its pixels: along every line of sight the seen parts
+/// lie where the field first turns to rock, with cells a few pixels wide and two texels to a pixel or better.
+#[test]
+fn a_view_shows_whole_rock_as_fine_as_its_pixels() {
+    let (kind, eye, look) = (Kind::Tor, Vec3::new(10.0, 3.0, 0.0), Vec3::new(0.0, 2.5, 0.0));
+    let f = Formation::of_kind(kind, 42);
+    let shift = Vec2::new(-0.1, -0.1);
+    let view = View { eye, look, roll: 0.2, focal: 2.0, shift, width: 320, height: 160 };
+    let (mesh, sampled, _) = generate(&f, VOXEL, Stage::Weathering, Sampler::Cpu);
+    let rock = mesh_for_view(&f, &view, &mesh, &sampled, Stage::Weathering, Sampler::Cpu);
+    let [viewed] = cut_for_view(&view, [&rock], 1024);
+
+    let ahead = (look - eye).normalize();
+    let level = ahead.cross(Vec3::Y).normalize();
+    let right = level * 0.2f32.cos() + level.cross(ahead) * 0.2f32.sin();
+    let up = right.cross(ahead);
+    let (w, h) = (128usize, 64usize);
+    let mut depth = vec![f32::MAX; w * h];
+    for Part { mesh: part, texels } in &viewed.seen {
+        for t in part.indices.chunks(3) {
+            let p = [0, 1, 2].map(|k| Vec3::from(part.vertices[t[k] as usize].pos));
+            let widest = (0..3).map(|k| p[k].distance(p[(k + 1) % 3])).fold(0.0, f32::max);
+            let pixel = p.map(|p| view.pixel(p)).into_iter().fold(f32::MAX, f32::min);
+            assert!(widest < 10.0 * pixel, "a triangle {} pixels wide at {}", widest / pixel, p[0]);
+            assert!(texels * pixel > 1.98, "{} texels a pixel at {}", texels * pixel, p[0]);
+            let q = p.map(|p| {
+                let d = p - eye;
+                let z = d.dot(ahead);
+                Vec3::new((d.dot(right) / z * 2.0 - shift.x + 0.5) * w as f32, (d.dot(up) / z * 2.0 - shift.y + 0.25) * w as f32, z)
+            });
+            let area = (q[1] - q[0]).truncate().perp_dot((q[2] - q[0]).truncate());
+            let lo = q[0].min(q[1]).min(q[2]).floor().max(Vec3::ZERO);
+            let hi = q[0].max(q[1]).max(q[2]).ceil();
+            for y in lo.y as usize..(hi.y.max(0.0) as usize).min(h) {
+                for x in lo.x as usize..(hi.x.max(0.0) as usize).min(w) {
+                    let at = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                    let share = [0, 1, 2].map(|k| {
+                        let (a, b) = (q[(k + 1) % 3].truncate(), q[(k + 2) % 3].truncate());
+                        (b - a).perp_dot(at - a) / area
+                    });
+                    if share.iter().all(|&s| s >= 0.0) {
+                        let z = (0..3).map(|k| share[k] * q[k].z).sum::<f32>();
+                        depth[y * w + x] = depth[y * w + x].min(z);
+                    }
+                }
+            }
+        }
+    }
+    let (mut hits, mut wrong) = (0, 0);
+    for y in 0..h {
+        for x in 0..w {
+            let across = Vec2::new((x as f32 + 0.5) / w as f32 - 0.5 + shift.x, (y as f32 + 0.5) / w as f32 - 0.25 + shift.y) / 2.0;
+            let ray = ahead + right * across.x + up * across.y;
+            let mut z = 0.0;
+            while z < 60.0 {
+                let d = f.eval(eye + ray * z, Stage::Weathering);
+                if d < 0.002 {
+                    break;
+                }
+                z += (0.4 * d).max(0.002);
+            }
+            if z < 60.0 {
+                hits += 1;
+                wrong += ((depth[y * w + x] - z).abs() > 0.3) as usize;
+            }
+        }
+    }
+    assert!(hits > w * h / 2, "the picture is of rock: {hits}");
+    assert!(wrong * 50 < hits, "{wrong} of {hits} lines of sight meet no seen rock where the field has it");
 }
