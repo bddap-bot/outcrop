@@ -343,7 +343,7 @@ field from steepening. The escarpment is the box's other side, where the soft be
 Its joints are spread: in each bed the $k$-th joint of a set lies at $k + 0.4\,(\mathrm{hash}(k) - 0.5)$ along the
 even coordinate, so blocks run 0.6 to 1.4 spacings wide, and distances to joints are measured in the even coordinate,
 which does not jump where it crosses one. For each joint set, half the blocks take a short fracture beside a joint: a plane at 35–65% of
-the block across the set, running in from one edge 30–70% of the way across the other set and down from one parting
+the block across the set, running in from one edge 30–70% of the way across the other set and in from one parting
 35–75% of the bed, and shallowing to nothing over its last 0.8 m. Seven draws in ten ask a block to chip the edge where its face
 meets a joint or a parting not parallel to the face (the planes' nominal directions decide, so a block chips the same
 edge wherever it is asked), and fewer than that show a chip: rock within $c = U(0.1, 0.4)$ of both is removed,
@@ -428,7 +428,7 @@ y)$. Most are notches: the floor is the lower spire's top less 5–45% of it. On
 ($0.15 + 0.4e^4$), cuts down to 20–30% of the fin, and there the wall stands as separate posts.
 
 The **crown** form is a short fin of stocky spires (stretch 0.7–1.45 of the fin's width, girth 1.0–1.15 of their stretch, so
-they touch) with slots cut 30–58% down; below each slot's floor a join term widens each spire toward its neighbour over about two metres, and 60% of
+they touch) with slots cut 30–58% down; below each slot's floor a join term widens each spire toward its neighbour over about two metres, and some of
 the slots get a window worn through under them. The **tower** is a single spire. **Fins** are two fins, the back one
 lower. The whole field is multiplied by 0.35, which is a blunt fix: bed relief and taper make it change faster than
 distance, and 0.35 is the factor that keeps it under. A seed changes the form, the number and stretch of spires, which
