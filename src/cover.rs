@@ -55,7 +55,7 @@ impl Layers {
     }
 }
 
-/// `Vertex::cover[3]` where no vein is near: a vein covers only where its value lies within ±1.
+/// `Vertex::cover[3]` where no vein is near.
 pub const NO_VEIN: f32 = 1e4;
 
 /// What `DETAIL_WGSL` draws per pixel over a vertex: its `Vertex::cover` and `Vertex::weather`.
@@ -73,7 +73,7 @@ const VEIN_REACH: f32 = 0.2;
 // tenths of a radian from metre to metre; a larger reach swings its streaks sideways as they run down, into whorls.
 const STREAK_RADIUS: f32 = 2.5;
 
-/// How much of each layer a kind's rock and climate carry, 0 to about 1.
+/// How much of each layer a kind's rock and climate carry.
 #[derive(Clone, Copy)]
 pub(crate) struct Coats {
     pub dust: f32,
@@ -107,7 +107,7 @@ pub(crate) struct Exposure {
     pub shelter: f32,
     /// How far up the face, in metres, its lip lies: where water running off the rock above starts down it.
     pub lip: f32,
-    /// The face's normal over about a metre, which the fall line follows without the grain's jitter.
+    /// The face's normal over about two metres, which the fall line follows without the grain's jitter.
     pub broad: Vec3,
 }
 

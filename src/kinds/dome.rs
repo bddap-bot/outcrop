@@ -28,7 +28,7 @@ const SHEETS: usize = 16;
 #[cfg(not(target_arch = "spirv"))]
 const FLANK: (f32, f32) = (3.5, 6.0);
 const WARP: f32 = 0.7;
-// Grooves and pits make the field steeper than distance; this brings it back under.
+// Grooves and pits make the field steeper than distance; this scales it back.
 const SLOPE: f32 = 0.4;
 // The most a sheet's edge strays, in sheets, from where the stripping alone would end it.
 const STRAY: f32 = 2.0;
@@ -46,12 +46,12 @@ const STEEPEST: f32 = 4.0;
 // How deep sheets come off, as a share of the dome's tightest radius of curvature: deeper, the surface's normals cross
 // and a point inside no longer has one nearest point on it.
 const DEEPEST: f32 = 0.7;
-// A broken edge leans back by the arctangent of this from square to its sheet, for at most one sheet's depth: a square
-// edge leaves a crease at its foot that meshes as a row of teeth. Its lip closes at 63°, wider than the mesher's 55° break.
+// A broken edge leans back by the arctangent of this over `EDGE` from square to its sheet, for at most one sheet's
+// depth: a square edge leaves a crease at its foot that meshes as a row of teeth.
 const BEVEL: f32 = 0.5;
 // The spacing of the cross joints that break the crown's sheet into slabs, in metres.
 const JOINTS: f32 = 1.7;
-// How far a joint between slabs widens per metre up the slab: weathering opens it from the top.
+// How far each side of a joint between slabs leans back per metre up the slab: weathering opens it from the top.
 const LEAN: f32 = 0.2;
 // The thinnest and thickest slab, as shares of the crown sheet's thickness.
 const THINNEST: f32 = 0.6;
@@ -135,7 +135,7 @@ impl Dome {
             let reach = 1.0 / ((az.cos() / radii.x).powi(2) + (az.sin() / radii.z).powi(2)).sqrt();
             let top = (radii.y + center.y) * r.range(0.4, 0.8);
             let wide = Vec2::new(radii.x, radii.z) * r.range(0.5, 0.8);
-            // A share of each lobe lies under the ground. Under 3 m across its curve would cap how deep sheets come off.
+            // A share of each lobe lies under the ground. A semi-axis under 3 m would cap how deep sheets come off.
             let radii = Vec3::new(wide.x, top / (1.0 - r.range(0.15, 0.35)), wide.y).max(Vec3::splat(3.0));
             let out = reach * r.range(0.6, 0.95);
             Lobe { at: Vec3::new(az.cos() * out, top - radii.y - center.y, az.sin() * out), radii }

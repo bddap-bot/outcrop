@@ -179,7 +179,7 @@ struct Skin {
     lichen: f32,
     // How far in from its colony's edge, in metres: 0 at the rim, more toward where it started.
     grown: f32,
-    // 1 where the black under-layer shows: between areoles and where two colonies meet.
+    // How black it shows: the under-layer between areoles and where two colonies meet, and the fruiting discs.
     black: f32,
     // Fixed per areole.
     tone: f32,
@@ -330,7 +330,7 @@ fn coat(p: vec3<f32>, rock: vec3<f32>, c: vec4<f32>, w: vec2<f32>, k: Skin, h: f
     lichen *= mix(1.1, 0.85, smoothstep(0.0, 0.2, c.y + lace)) * (1.0 + 0.45 * keep(90.0, fp) * speck);
     a = mix(a, lichen, 0.55 * above(c.y + lace));
     // Close up a crust is opaque: areoles a little lighter or darker than each other over the black under-layer,
-    // greyer toward the middle where the colony is oldest. Colonies of a few kinds share a face: map-green, grey-green,
+    // darker toward the middle where the colony is oldest. Colonies of a few kinds share a face: map-green, grey-green,
     // sooty grey, orange and chalky white crusts.
     var kind = linear(vec3<f32>(0.62, 0.64, 0.34));
     kind = mix(kind, linear(vec3<f32>(0.58, 0.60, 0.52)), step(0.45, k.colony));

@@ -162,8 +162,8 @@ impl Karst {
     }
 }
 
-/// One over the height map's steepest slope, from its peaks, the noise that scales them and its clefts, so the field
-/// grows no faster than distance. The flutes are left out: their walls are steeper but only centimetres high.
+/// One over one more than the height map's steepest slope, from its peaks, the noise that scales them and its clefts, so
+/// the field grows no faster than distance but at the flutes, which are left out: their walls are steeper.
 #[cfg(not(target_arch = "spirv"))]
 fn steepness(peaks: &[Peak], rounded: bool, stretch: f32) -> (f32, f32) {
     let steepest = |slope: &dyn Fn(&Peak) -> f32| 1.0 / (1.0 + peaks.iter().map(slope).fold(0.0, f32::max));

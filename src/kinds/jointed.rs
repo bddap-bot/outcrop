@@ -40,8 +40,8 @@ const FALLEN: u32 = 1;
 const CUT: u32 = 2;
 
 words! {
-    /// A block's face: the block stands whole (`HELD`), falls whole (`FALLEN`), or is cut back to the plane through `at`
-    /// square to `normal` (`CUT`).
+    /// A block's face: the block stands whole (`HELD`), falls whole (`FALLEN`), or is cut back to a plane square
+    /// to `normal`, set in from `at` (`CUT`).
     struct Face {
         state: u32,
         normal: Vec3,
@@ -116,8 +116,8 @@ words! {
 }
 
 // One wall a crack opens along in bed `layer`: where the point lies across it, in a coordinate growing along `run`, its
-// half width, how far the crack may run past its ends, how deep it goes as a share of a joint's crack, and how far the
-// point is from it, in metres past either end too.
+// half width, how far inside its ends the point lies, how deep it goes as a share of a joint's crack, and how far the
+// point is from it, in metres past a fracture's ends too.
 struct Wall {
     layer: usize,
     at: f32,
@@ -143,7 +143,7 @@ words! {
         crack_gap: f32,
         crack_persistence: f32,
         flute_amp: f32,
-        /// How far, in spacings, a joint may lie from its even place.
+        /// Twice how far, in spacings, a joint may lie from its even place.
         uneven: f32,
         /// Whether blocks are broken further: their edges chipped and short fractures run into them.
         broken: bool,
@@ -471,7 +471,7 @@ impl Jointed {
         1.0 + metres * rate / (1.0 - self.uneven)
     }
 
-    // Where the k-th joint of set `j` lies in bed `layer`, in `run`'s spacings before its stagger.
+    // Where the k-th joint of set `j` lies in bed `layer`.
     fn joint_at(&self, k: i32, layer: usize, j: usize) -> f32 {
         k as f32 + self.uneven * (unit(hash(layer as i32, k, j as i32, self.nseed ^ 0x5e7)) - 0.5)
     }
@@ -505,7 +505,7 @@ impl Jointed {
             // stopped at a depth either: a depth follows the surface, which the plane meets at a grazing angle, and the
             // wedge of air between them is thinner than a cell.
             // Each block is cut by its own plane, inside its own cell only: what is removed is the union, over this
-            // block and the eight around it, of the cell beyond the plane, the cells overlapping by a little more than
+            // block and those around it, of the cell beyond the plane, the cells overlapping by a little more than
             // the grain so two cut blocks leave no seam between them. A cut that jumped at a block's edge would leave
             // the step between two blocks to wherever the grid sampled it, a serrated wall.
             let planes = self.planes(p);
@@ -703,7 +703,7 @@ words! {
 }
 
 words! {
-    // A cleft cut down through the cap along a joint, leaving buttresses between.
+    // A cleft cut down through the cap, leaving buttresses between.
     struct Slot {
         at: Vec2,
         half: Vec2,

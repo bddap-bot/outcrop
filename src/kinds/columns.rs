@@ -54,7 +54,7 @@ const BROW_WANDER: f32 = 1.6;
 const BROW_FREQ: f32 = 0.18;
 // Inland, where no drum has fallen, the tops still differ by up to this, so the flow's top is a pavement of polygons.
 const PAVEMENT: f32 = 0.12;
-// How far below the lower of two neighbouring tops the crack between them closes.
+// How far below the lower of two neighbouring tops, and below any tilt of their rims, the crack between them closes.
 const CRACK_FLOOR: f32 = 0.14;
 const DRUM_INSET: f32 = 0.12;
 // The smooth minimum's reach at a column's edges, as shares of its width; an edge is set back a quarter of it.
@@ -63,7 +63,7 @@ const WORN_FREQ: f32 = 1.7;
 // How deep a cross joint's notch is at the joint, and how fast it closes away from it.
 const NOTCH: f32 = 0.09;
 const NOTCH_SLOPE: f32 = 0.6;
-// How far a top rises or sinks from its rim toward its centre.
+// The spread from the most a top sinks to the most it rises, from its rim toward its centre.
 const CROWN: f32 = 0.06;
 // The furthest a point of a cell lies from its site, in cells.
 const CELL_REACH: f32 = 1.2;
@@ -75,7 +75,8 @@ const SOIL_LUMPS: f32 = 0.25;
 const SOIL_LUMP_FREQ: f32 = 0.5;
 // The valley side the face is cut in, which runs on past the face's ends: a band of rimrock at this gradient over a
 // slope of its debris, which leaves the rimrock at the angle of repose and flattens toward its toe. The slope is a
-// share of the flow's height drawn from this range, give or take this much along it, and the rimrock's edge is ragged by up to this many metres.
+// share of the flow's height drawn from this range, give or take up to twice this much along it, and the rimrock's edge
+// is ragged by up to this many metres.
 #[cfg(not(target_arch = "spirv"))]
 const VALLEY_CLIFF: f32 = 3.5;
 #[cfg(not(target_arch = "spirv"))]
@@ -84,15 +85,15 @@ const VALLEY_SLOPE: f32 = 0.72;
 const VALLEY_TALUS: (f32, f32) = (0.4, 0.8);
 #[cfg(not(target_arch = "spirv"))]
 const VALLEY_TALUS_WANDER: f32 = 0.12;
-// Along the rim, cones of rubble stand this share of the flow's height above and below the slope, about this often.
+// Along the rim, cones of rubble stand up to half this share of the flow's height above the slope, about this often.
 #[cfg(not(target_arch = "spirv"))]
 const CONES: f32 = 0.16;
 #[cfg(not(target_arch = "spirv"))]
 const CONE_FREQ: f32 = 0.12;
 #[cfg(not(target_arch = "spirv"))]
 const RIM_RAGGED: f32 = 0.7;
-// Past the stretch a picture frames the rim rises and falls by up to this share of the flow's height, over this run,
-// starting over the next run, so the skyline is no ruled line.
+// Past the stretch a picture frames the rim rises and falls by up to about twice this share of the colonnade's height,
+// over this run, starting over the next run, so the skyline is no ruled line.
 const RIM_SWELL: f32 = 0.15;
 const RIM_SWELL_RUN: f32 = 25.0;
 const SWELL_IN: f32 = 10.0;
@@ -182,9 +183,9 @@ words! {
         fall: f32,
         width: f32,
         lean: Vec2,
-        /// The least and greatest spacing of a column's cross joints.
+        /// The least and greatest mean spacing of a column's cross joints.
         spacing: Vec2,
-        /// The most drums a column at the face has lost.
+        /// The most drums a column at the face has lost, rounded up.
         most_lost: f32,
         /// Metres in from the face over which columns have lost drums.
         step_band: f32,
@@ -458,7 +459,7 @@ impl Columns {
     }
 
     // Only this cell's column is built; across its edge the field agrees with the neighbour's because there both
-    // columns stand back past `others`, which is the same from either side, and each crack's fill is too.
+    // columns stand back past the bound `d` starts from, which is the same from either side, and each crack's fill is too.
     fn colonnade(&self, p: Vec3, stage: Stage, at: &Plan) -> f32 {
         let c = self.column(p, stage);
         let e = c.cell.edge * self.width;
@@ -524,8 +525,7 @@ impl Columns {
         front.max(ends) - reach
     }
 
-    /// The soil on the flow's top, which stops short of the face: it rises from among the columns' tops a little way
-    /// back from the face, and thins to nothing where the flow dips under the ground.
+    /// The soil on the flow's top, which stops short of the face and thins to nothing where the flow dips under the ground.
     fn soil(&self, p: Vec3, at: &Plan) -> f32 {
         let q = xz(p);
         let (flow, behind) = (at.roof, at.behind);
@@ -708,8 +708,7 @@ impl Body for Columns {
         // Behind the face the land stays under every column's rim, its brow's wander and its tilted, crowned rims
         // included; past its ends it rises under the entablature's top and the soil.
         let (lid, roof) = (colonnade - 0.8, plateau - 1.4);
-        // The land stands up to the lid past the face's ends, and behind every column that may have lost a drum, where
-        // the columns or the soil cover it.
+        // The land stands up to the lid behind every column that may have lost a drum, where the columns or the soil cover it.
         let ends = smoothstep(self.half_len - BURIED_IN * self.top, self.half_len + BURIED_OUT * self.top, u.abs());
         // `soil_edge` counts distances in plan, and `behind` grows by up to `face_steepest` per metre, so the ramp starts
         // a metre on.

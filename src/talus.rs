@@ -74,7 +74,7 @@ pub struct Debris {
     /// How far past the cone's foot its gentler toe and its pieces run out everywhere, in the cone's own runs.
     pub apron: f32,
     /// The spacing of the joints the rock breaks along, in metres, which sets how big its pieces are; without one they
-    /// scale with the formation's height.
+    /// scale with the formation's height, or drums with their columns' width.
     pub block: Option<f32>,
     /// How much of what falls lies on one side, a side drawn from the seed, from 0 (all round) to 1 (none on the far
     /// side).
@@ -129,7 +129,7 @@ const REACH: f32 = 0.5;
 const PIECE_NOISE: f32 = 0.03;
 // A drum's edges are rounded by this, which can carry it past its half extents.
 const PIECE_ROUND: f32 = 0.02;
-// No piece lies further past the foot than this many of its size's runs (`Talus::run`).
+// No piece lies further past the foot, moved out by `Talus::lobe`, than this many of its size's runs (`Talus::run`).
 const FURTHEST: f32 = 1.4;
 const PIECE_NOISE_FREQ: f32 = 4.0;
 // The noise steepens a piece's field past distance; it is scaled back by this.
@@ -558,7 +558,7 @@ impl Talus {
         self.height * (self.apron * fans / self.slope + self.lobes * LOBE * perlin(Vec3::new(q.x, 1.5, q.y) * LOBE_FREQ, self.nseed ^ 0x7b3))
     }
 
-    // The toe runs on under the plain; past where the pieces end it is walled off, under the plain and inside the bounds.
+    // The toe runs on under the plain; past `edge` it is walled off, under the plain and inside the bounds.
     fn slab(&self, w: &[u32], p: Vec3, stage: Stage) -> f32 {
         let q = Vec2::new(p.x, p.z);
         let wall = (self.footprint.at(w, q) - self.edge()) / core::f32::consts::SQRT_2;
@@ -566,8 +566,7 @@ impl Talus {
         ((p.y - self.surface(w, q, stage) + lumps) / self.unscaled).max(wall)
     }
 
-    // How far past the foot the slope may reach: past the last pieces, where the cone, even where it gathers highest, has
-    // sunk under the plain.
+    // How far past the foot the slope may reach: where the cone, even where it gathers highest, has sunk under the plain.
     fn edge(&self) -> f32 {
         self.spread * 1.3 + self.height * ((self.cones + self.apron * (1.0 + FANS)) / self.slope + self.lobes * LOBE) + self.coarsest + 0.5
     }
@@ -586,7 +585,7 @@ impl Talus {
         let t = if lodged.is_some() { 0.0 } else { (foot - self.lobe(at)) / self.run(size) };
         let density = self.drift(at, foot)
             * match (self.lump, s) {
-                // Long drums roll on past the slope's toe, the biggest furthest, and lie strewn over the plain.
+                // Long drums roll on past the slope's toe and lie strewn over the plain.
                 (Lump::Prism(_), 0) => 0.8 * smoothstep(1.35, 0.3, t),
                 (Lump::Prism(_), 1) => 0.85 * smoothstep(1.35, 0.3, t),
                 (_, 0) => 1.2 * smoothstep(1.0, 0.0, t),
@@ -631,7 +630,6 @@ impl Talus {
             (g, Vec3::new(g - ground(at + Vec2::X * 0.25), 0.25, g - ground(at + Vec2::Y * 0.25)).normalize())
         });
         let rot = Mat3::from_quat(glam::Quat::from_rotation_arc(Vec3::Y, normal)) * lie;
-        // Slabs lie flat and show their tops; blocks and columns sink into the loose stuff they fell into.
         let (upright, sink) = match self.lump {
             Lump::Block => (half.y, 0.1 + 0.6 * h(10)),
             Lump::Boulder => (half.y, 0.15 + 0.55 * h(10)),

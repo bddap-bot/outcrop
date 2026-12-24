@@ -65,7 +65,7 @@ struct Habit {
     notch: (f32, f32),
     /// Whether some slots cut down nearly to the talus, more of them toward the fin's ends.
     deep: bool,
-    /// Half a shallow slot's width, least and most, as a share of the narrower spire's stretch beside it: spires
+    /// A shallow slot's width, least and most, as a share of the narrower spire's stretch beside it: spires
     /// shoulder to shoulder are parted by the slot alone, and a slit thinner than the mesh's cells would close.
     slit: (f32, f32),
     /// Whether the spires grow together below each slot's floor, bulging and necking with the beds all along the row,
@@ -100,14 +100,14 @@ const CROWN: Habit = Habit {
 
 // Bed relief and taper make the field change faster with height than distance does; this brings it back under.
 const SLOPE: f32 = 0.35;
-// Points within this many metres of a parting ease from one bed's width to the next, as a fraction of the bed.
+// Points within this fraction of a bed's thickness of a parting ease from one bed's width to the next.
 const BLEND: f32 = 0.5;
 // How steeply the wall's top climbs from a slot's floor toward the spires either side, least and most.
 const CLIMB: (f32, f32) = (0.8, 2.5);
 // How much further a spire's soft beds retreat once it has lost its cap.
 const WORN_NECK: f32 = 1.4;
-// The most a spire's axis leans, in metres per metre up, and the least and most its soft beds are cut as a share of the
-// formation's.
+// The most a spire's axis leans along the fin and across it, in metres per metre up, and the least and most its soft
+// beds are cut as a share of the formation's.
 const LEAN: f32 = 0.04;
 const PINCH: (f32, f32) = (0.85, 1.1);
 // How far a spire's sides swell and sink around it, as a fraction of its width.
@@ -223,7 +223,7 @@ impl Fin {
             .map(|&w| {
                 let along = start + w * 0.5;
                 start += w;
-                // Caps are one hard bed, so they stand level; a spire that lost its cap wears down faster.
+                // A spire that lost its cap wears down faster.
                 let capped = count == 1 || r.f() >= habit.bare;
                 let height = profile(height, half_length, along) * if capped { r.range(habit.capped.0, habit.capped.1) } else { r.range(0.6, 0.85) };
                 let half = Vec2::new(w * 0.5 * r.range(habit.girth.0, habit.girth.1), half_width * r.range(0.6, 0.95));

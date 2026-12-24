@@ -328,7 +328,7 @@ struct Stones {
     count: usize,
     /// Subdivisions of the sphere each is cut from.
     levels: u32,
-    /// The typical size, as a share of the formation's height, and the least and most in metres.
+    /// The scale of their sizes, as a share of the formation's height, and the least and most in metres.
     size: f32,
     least: f32,
     most: f32,

@@ -78,7 +78,7 @@ impl Gpu {
             push_constant_ranges: &[],
         });
         // The driver takes most of a minute to compile the jointed kinds' field, so what it compiled is kept between runs,
-        // under a name that changes with the driver and the entry point's module.
+        // under a name that changes with the GPU and the entry point's module.
         let cache = wgpu::util::pipeline_cache_key(&adapter.get_info()).filter(|_| !cached.is_empty()).and_then(|key| {
             let dir = std::env::var_os("XDG_CACHE_HOME")
                 .map(std::path::PathBuf::from)
@@ -108,7 +108,7 @@ impl Gpu {
                     let shader = spirv.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
                     let path = dir.join(format!("{key}-{shader:016x}"));
                     let data = std::fs::read(&path).ok();
-                    // SAFETY: the data is what this cache wrote for this driver; with `fallback` the driver checks it and
+                    // SAFETY: the data is what this cache wrote for this GPU; with `fallback` the driver checks it and
                     // starts empty when it does not match.
                     let cache = unsafe {
                         self.device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor { label: Some(name), data: data.as_deref(), fallback: true })
