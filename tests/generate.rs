@@ -208,16 +208,16 @@ fn each_lighter_level_keeps_about_a_quarter_of_the_triangles_on_maps_that_face_o
     for l in &levels[1..] {
         let maps = l.maps.as_ref().unwrap();
         assert!(maps.uv.iter().flatten().all(|c| (0.0..=1.0).contains(c)));
-        let inward = l
-            .mesh
-            .indices
-            .chunks(3)
-            .filter(|t| {
-                let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(l.mesh.vertices[t[k] as usize].pos));
-                (b - a).cross(c - a).dot(field((a + b + c) / 3.0)) < 0.0
-            })
-            .count();
-        assert!(inward * 20 < l.mesh.triangles(), "{inward} of {} faces point into the rock", l.mesh.triangles());
+        let (mut inward, mut area) = (0.0, 0.0);
+        for t in l.mesh.indices.chunks(3) {
+            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(l.mesh.vertices[t[k] as usize].pos));
+            let n = (b - a).cross(c - a);
+            area += n.length();
+            if n.dot(field((a + b + c) / 3.0)) < 0.0 {
+                inward += n.length();
+            }
+        }
+        assert!(inward < 0.03 * area, "{:.1}% of the surface faces into the rock", 100.0 * inward / area);
         // At a vertex the map's normal, read in the vertex's tangent frame, is nearer the field's than the vertex's own.
         let (mut baked, mut smooth) = (0.0, 0.0);
         for (v, (uv, t)) in l.mesh.vertices.iter().zip(maps.uv.iter().zip(&maps.tangent)) {

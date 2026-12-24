@@ -351,8 +351,8 @@ SHOTS = [
             panel(
                 step(4, ALL),
                 "+ grain, colour and its swell",
-                "f += 0.09 N(0.7p) + grain + 0.06 S(0.35, 0.7, N(1.7p))",
-                code("src/kinds/tor.rs", "d += 0.09 * perlin(p * 0.7", "d += GRAIN * grain(p, self.nseed);", "d += 0.06 * smoothstep(0.35, 0.7, perlin(p * 1.7"),
+                "f += grain + 0.06 S(0.35, 0.7, N(1.7p))",
+                code("src/kinds/tor.rs", "d += GRAIN * grain(p, self.nseed);", "d += 0.06 * smoothstep(0.35, 0.7, perlin(p * 1.7"),
             ),
             panel(
                 step(4, ALL),
@@ -551,7 +551,7 @@ SHOTS = [
             panel(step(4, 3), "+ a cone at the angle of repose", "z = H w − m φ,  m = tan θ", code("src/talus.rs", "let cone = self.height * wander - self.slope * foot;")),
             panel(step(4, 4), "+ its height wanders and gathers into cones", "w = 1 + 0.3 N(0.18q) + c N(1.2q/h)", code("src/talus.rs", "let wander = 1.0", "const WANDER: f32 = 0.3;", "const WANDER_FREQ: f32 = 0.18;", "const CONES_PER_HEIGHT: f32 = 1.2;")),
             panel(step(4, 5), "+ a gentler toe", "z = smax_{0.25H}(z_cone, min(0.35 z_toe, z_toe + 0.4))", code("src/talus.rs", "smax(cone, (0.35 * toe).min(toe + TOE_DEPTH), 0.25 * self.height)", "const TOE_DEPTH: f32 = 0.4;")),
-            panel(step(4, 6), "+ lumps", "f += 0.1 fbm₂", code("src/talus.rs", "let lumps = if stage.has(Stage::Weathering, LUMPY)")),
+            panel(step(4, 6), "+ lumps", "f += 0.04 fbm₂", code("src/talus.rs", "let lumps = if stage.has(Stage::Weathering, LUMPY)")),
             panel(step(4, 7), "+ the biggest pieces", "one per cell, jittered ±0.35", code("src/talus.rs", "let at = Vec2::new(cell[0] as f32 + 0.5 + STRAY", "const STRAY: f32 = 0.35;")),
             panel(step(4, 9), "+ two more sizes, each half the last", "size_s = size₀ / 2^s", code("src/talus.rs", "for s in 1..self.sizes {")),
             panel(step(4, ALL), "+ the smallest, partly buried", "f = max(min(bound, min over 3 × 3 cells), floor)", code("src/talus.rs", "let bound = (size * (1.5 - STRAY - REACH)", "let mut best = (bound,", "(best.0.max(floor), best.1)")),
@@ -568,14 +568,19 @@ SHOTS = [
                 diagram("corner"),
                 "dual contouring: the QEF",
                 "x = argmin Σᵢ (n̂ᵢ · (x − qᵢ))²",
-                code("src/mesh.rs", "ata += glam::Mat3::from_cols(n * n.x, n * n.y, n * n.z);", "atb += n * n.dot(q - centroid);", "x += e * (e.dot(atb) / values[k]);"),
+                code("src/mesh.rs", "ata += glam::Mat3::from_cols(n * n.x, n * n.y, n * n.z);", "atb += n * n.dot(q - centroid);", "let apex = centroid + pulled(APEX_PULL).inverse() * atb;"),
             ),
-            panel(diagram("corner"), "truncated eigendecomposition", "x = c̄ + Σ_{λₖ > 0.1 λ_max} eₖ (eₖ · Aᵀb) / λₖ", code("src/mesh.rs", "for &k in order.iter().take(used).filter(|&&k| values[k] > FLAT * largest) {", "const FLAT: f32 = 0.1;")),
+            panel(
+                diagram("corner"),
+                "held to the mass point, inside the cell",
+                "x = argmin Σᵢ (n̂ᵢ · (x − qᵢ))² + λ m |x − c̄|²,  m crossings",
+                code("src/mesh.rs", "let pulled = |pull: f32| ata", "x[k] = ((atb[k] - rest) / a.col(k)[k]).clamp(", "const PULL: f32 = 0.06;"),
+            ),
             panel(
                 diagram("step"),
                 "two corners, one vertex",
-                "n̂₁ = n̂₂ = ŷ:  rank 1\nx = c̄ + ŷ (ŷ · Aᵀb) / λ₁\na step under a cell becomes a slope",
-                code("src/mesh.rs", "const FLAT: f32 = 0.1;", "let point = centroid + x;"),
+                "n̂₁ = n̂₂ = ŷ:  rank 1\nx = c̄, between the two\na step under a cell becomes a slope",
+                code("src/mesh.rs", "const PULL: f32 = 0.06;", "(centroid + x, sharp)"),
             ),
             panel(
                 passes("arch", 9, 0.12, ["--zoom", "0.36"]),
@@ -614,7 +619,7 @@ SHOTS = [
             panel(
                 step(4, ALL, "--layers", "streaks", "--detail", "1"),
                 "+ per-pixel relief",
-                "h = Σᵢ 0.011 · 0.6ⁱ γ κᵢ (v(9 · 2.17ⁱ p) − ½) + laminae − cracks",
+                "h = Σᵢ 0.008 · 0.6ⁱ γ κᵢ (v(9 · 2.17ⁱ p) − ½) + laminae − cracks",
                 code("src/detail.wgsl", "for (var i = 0; i < 8; i++) {", "let line = min(abs(vnoise(q * 1.7 + 3.0) - 0.5)"),
             ),
             panel(

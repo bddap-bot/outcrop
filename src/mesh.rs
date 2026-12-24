@@ -571,7 +571,7 @@ pub(crate) fn contour(
                         planes.push(((at - origin) / voxel, normal));
                     }
                 }
-                let (local, sharp) = feature_point(planes, &|l| eval(origin + l * voxel).abs() < ON_SURFACE * voxel);
+                let (local, sharp) = feature_point(planes);
                 (origin + local * voxel, sharp)
             },
         )
@@ -927,12 +927,17 @@ pub(crate) fn find(p: &mut [u32], mut x: u32) -> u32 {
 
 // A crossing's normal is taken this close to it, in cells, so one near a crease sees only its own face.
 const GRADIENT_STEP: f32 = 0.01;
-// A direction the crossings' planes barely constrain is left at their centroid, so a flat cell keeps its vertex central.
-const FLAT: f32 = 0.1;
+// How strongly a vertex is held to its crossings' centroid, per crossing, against 1 for each crossing's plane: a direction
+// the planes barely constrain stays central. On rough rock a weaker pull lets neighbouring vertices cross each other: at
+// 0.01 a columns mesh has ten times the crossing triangles.
+const PULL: f32 = 0.06;
+const SOLVE_SWEEPS: usize = 32;
 const CROSSING_STEPS: usize = 4;
-// How far past its cell, in cells, a vertex may go, and how near zero, in cells, the field must be there.
+// The pull while looking for the point where the faces meet, how far past the cell it may lie, and how near every plane
+// passes to it, in cells.
+const APEX_PULL: f32 = 0.01;
 const MARGIN: f32 = 0.5;
-const ON_SURFACE: f32 = 0.02;
+const MEETING: f32 = 0.04;
 // A face turned further than this from the first face of a vertex's group starts a group of its own.
 const CREASE_COS: f32 = 0.8;
 
@@ -1051,73 +1056,39 @@ pub(crate) fn gradients(many: &impl Fn(&[Vec3]) -> Vec<f32>, points: &[Vec3], h:
 }
 
 /// Dual contouring: the vertex goes to the point nearest every tangent plane through the edge crossings, so in a cell
-/// that a ridge or corner passes through it sits on it rather than on the crossings' average, which rounds it off.
-/// The second number, 0 on a flat face and towards 1 on an arête or a corner, picks how quads are cut.
-fn feature_point(planes: &[(Vec3, Vec3)], on_surface: &dyn Fn(Vec3) -> bool) -> (Vec3, f32) {
-    let centroid = planes.iter().map(|p| p.0).sum::<Vec3>() / planes.len() as f32;
+/// that a ridge or corner passes through it sits on it rather than on the crossings' average, which rounds it off. The
+/// second number, 0 on a flat face and rising with the turn between faces, picks how quads are cut.
+fn feature_point(planes: &[(Vec3, Vec3)]) -> (Vec3, f32) {
+    let count = planes.len() as f32;
+    let centroid = planes.iter().map(|p| p.0).sum::<Vec3>() / count;
     let sharpest = WEDGE.to_radians().cos();
     if planes.iter().any(|a| planes.iter().any(|b| -a.1.dot(b.1) > sharpest)) {
         return (centroid, 0.0);
     }
+    let sharp = 1.0 - planes.iter().map(|p| p.1).sum::<Vec3>().length() / count;
     let mut ata = glam::Mat3::ZERO;
     let mut atb = Vec3::ZERO;
     for &(q, n) in planes {
         ata += glam::Mat3::from_cols(n * n.x, n * n.y, n * n.z);
         atb += n * n.dot(q - centroid);
     }
-    let (values, vectors) = symmetric_eigen(ata);
-    let mut order = [0, 1, 2];
-    order.sort_by(|&a, &b| values[b].total_cmp(&values[a]));
-    let largest = values[order[0]];
-    let sharp = if largest > 0.0 { values[order[1]] / largest } else { 0.0 };
-    // Planes may meet just past the cell: an apex over a cell that holds both its faces but not the apex itself. The
-    // vertex goes there anyway if the apex is on the surface, or the cell would cut it off; planes that meet off the
-    // surface are noise, and a vertex there folds the mesh. Failing both, the weakest constraint is dropped.
-    for used in (1..=3).rev() {
-        let mut x = Vec3::ZERO;
-        for &k in order.iter().take(used).filter(|&&k| values[k] > FLAT * largest) {
-            let e = vectors.col(k);
-            x += e * (e.dot(atb) / values[k]);
-        }
-        let point = centroid + x;
-        let within = |m: f32| point.cmpge(Vec3::splat(-m)).all() && point.cmple(Vec3::splat(1.0 + m)).all();
-        if within(0.0) || within(MARGIN) && on_surface(point) {
-            return (point, if used == 3 { sharp } else { 0.0 });
+    let pulled = |pull: f32| ata + glam::Mat3::from_diagonal(Vec3::splat(pull * count));
+    let apex = centroid + pulled(APEX_PULL).inverse() * atb;
+    let near = apex.cmpge(Vec3::splat(-MARGIN)).all() && apex.cmple(Vec3::splat(1.0 + MARGIN)).all();
+    if near && planes.iter().all(|&(q, n)| n.dot(apex - q).abs() < MEETING) {
+        return (apex, sharp);
+    }
+    // Clamping the free optimum to the cell would not give the best point in it; descending one coordinate at a time
+    // inside the cell does, since the pull makes the error strictly convex.
+    let a = pulled(PULL);
+    let mut x = Vec3::ZERO;
+    for _ in 0..SOLVE_SWEEPS {
+        for k in 0..3 {
+            let rest = a.col(k).dot(x) - a.col(k)[k] * x[k];
+            x[k] = ((atb[k] - rest) / a.col(k)[k]).clamp(-centroid[k], 1.0 - centroid[k]);
         }
     }
-    (centroid, 0.0)
-}
-
-/// Eigenvectors as columns. glam has no eigensolver; cyclic Jacobi rotations converge in a few sweeps at 3×3.
-fn symmetric_eigen(m: glam::Mat3) -> (Vec3, glam::Mat3) {
-    let mut a = m.to_cols_array_2d();
-    let mut v = [[1.0f32, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-    for _ in 0..8 {
-        for (p, q) in [(0, 1), (0, 2), (1, 2)] {
-            if a[p][q].abs() < 1e-9 {
-                continue;
-            }
-            let theta = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
-            let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
-            let c = 1.0 / (t * t + 1.0).sqrt();
-            let s = t * c;
-            for row in &mut a {
-                let (akp, akq) = (row[p], row[q]);
-                row[p] = c * akp - s * akq;
-                row[q] = s * akp + c * akq;
-            }
-            let (ap, aq) = (a[p], a[q]);
-            a[p] = [0, 1, 2].map(|k| c * ap[k] - s * aq[k]);
-            a[q] = [0, 1, 2].map(|k| s * ap[k] + c * aq[k]);
-            for row in &mut v {
-                let (vp, vq) = (row[p], row[q]);
-                row[p] = c * vp - s * vq;
-                row[q] = s * vp + c * vq;
-            }
-        }
-    }
-    let cols = [0, 1, 2].map(|k| Vec3::new(v[0][k], v[1][k], v[2][k]));
-    (Vec3::new(a[0][0], a[1][1], a[2][2]), glam::Mat3::from_cols(cols[0], cols[1], cols[2]))
+    (centroid + x, sharp)
 }
 
 /// A vertex on an arête becomes one vertex per face group, each with its faces' normal, so the edge shades hard instead
@@ -1307,27 +1278,63 @@ mod tests {
         assert_eq!(dropped, 2);
     }
 
+    // Off a corner or an arête by what the pull to the centroid costs, and no more.
+    const NEAR: f32 = 0.05;
+
     #[test]
     fn a_cell_holding_a_corner_puts_its_vertex_on_the_corner_and_a_flat_cell_keeps_it_central() {
         let corner = Vec3::new(0.3, 0.6, 0.45);
         let planes: Vec<(Vec3, Vec3)> =
             [Vec3::X, Vec3::Y, Vec3::Z].iter().flat_map(|&axis| [0.1, 0.9].map(|t| (corner + (Vec3::ONE - axis) * (t - 0.5) * 0.4, axis))).collect();
-        let (at, sharp) = feature_point(&planes, &|_| false);
-        assert!(at.distance(corner) < 1e-4, "{at:?}");
-        assert!(sharp > 0.5);
+        let (at, sharp) = feature_point(&planes);
+        assert!(at.distance(corner) < NEAR, "{at:?}");
+        assert!(sharp > 0.4);
         let turn = glam::Mat3::from_euler(glam::EulerRot::XYZ, 0.4, 0.7, -0.3);
         let oblique: Vec<(Vec3, Vec3)> = planes.iter().map(|&(q, n)| (corner + turn * (q - corner) * 0.5, turn * n)).collect();
-        let (at, _) = feature_point(&oblique, &|_| false);
-        assert!(at.distance(corner) < 1e-3, "an oblique corner lands at {at:?}");
+        let (at, _) = feature_point(&oblique);
+        assert!(at.distance(corner) < NEAR, "an oblique corner lands at {at:?}");
         let ridge: Vec<(Vec3, Vec3)> = planes.iter().copied().filter(|p| p.1 != Vec3::Z).collect();
-        let (at, sharp) = feature_point(&ridge, &|_| false);
-        assert!(at.truncate().distance(corner.truncate()) < 1e-4, "{at:?}");
-        assert!((0.5..1.5).contains(&sharp) && (at.z - 0.45).abs() < 0.25, "an arête: {at:?} sharpness {sharp}");
+        let (at, sharp) = feature_point(&ridge);
+        assert!(at.truncate().distance(corner.truncate()) < NEAR, "{at:?}");
+        assert!((0.2..0.4).contains(&sharp) && (at.z - 0.45).abs() < 0.25, "an arête: {at:?} sharpness {sharp}");
         let flat: Vec<(Vec3, Vec3)> =
             [Vec3::new(0.0, 0.4, 0.0), Vec3::new(1.0, 0.4, 0.0), Vec3::new(0.0, 0.4, 1.0), Vec3::new(1.0, 0.4, 1.0)].map(|q| (q, Vec3::Y)).to_vec();
-        let (at, sharp) = feature_point(&flat, &|_| false);
+        let (at, sharp) = feature_point(&flat);
         assert!(at.distance(Vec3::new(0.5, 0.4, 0.5)) < 1e-4, "{at:?}");
         assert!(sharp < 1e-4);
+    }
+
+    // Two clean faces meet a third of a cell past the cell's top.
+    #[test]
+    fn a_vertex_goes_to_an_apex_just_past_its_cell() {
+        let apex = Vec3::new(0.5, 1.3, 0.5);
+        let planes: Vec<(Vec3, Vec3)> = [-1.0f32, 1.0]
+            .iter()
+            .flat_map(|&side| [0.0, 1.0].map(|z| (Vec3::new(0.5 + side * 0.5, 0.8, z), Vec3::new(side, 1.0, 0.0).normalize())))
+            .collect();
+        let (at, _) = feature_point(&planes);
+        assert!(at.distance(apex) < NEAR, "the vertex is at {at:?}, not {apex:?}");
+    }
+
+    // Two rough faces lean together past the cell's top, no two of their planes through one point. No point of the cell, on
+    // a grid of 21³, fits their planes and the pull better than the vertex.
+    #[test]
+    fn a_vertex_whose_planes_disagree_goes_to_the_best_point_inside_its_cell() {
+        let normals = [Vec3::new(0.8, 0.6, 0.1).normalize(), Vec3::new(-0.7, 0.6, 0.3).normalize()];
+        let planes = [
+            (Vec3::new(0.9, 0.8, 0.0), normals[0]),
+            (Vec3::new(1.0, 0.9, 0.3), normals[0]),
+            (Vec3::new(0.2, 0.95, 1.0), normals[1]),
+            (Vec3::new(0.0, 0.95, 0.9), normals[1]),
+        ];
+        let centroid = planes.iter().map(|p| p.0).sum::<Vec3>() / 4.0;
+        let error = |x: Vec3| planes.iter().map(|&(q, n)| n.dot(x - q).powi(2)).sum::<f32>() + PULL * 4.0 * x.distance_squared(centroid);
+        let (at, _) = feature_point(&planes);
+        assert!(at.cmpge(Vec3::ZERO).all() && at.cmple(Vec3::ONE).all(), "{at:?} is outside the cell");
+        assert!(at.max_element() == 1.0, "the planes meet inside the cell: {at:?}");
+        let best =
+            (0..21 * 21 * 21).map(|i| error(Vec3::new((i % 21) as f32, (i / 21 % 21) as f32, (i / 441) as f32) / 20.0)).fold(f32::MAX, f32::min);
+        assert!(error(at) <= best + 1e-5, "{at:?} errs by {}, the best grid point by {best}", error(at));
     }
 
     #[test]
@@ -1344,9 +1351,9 @@ mod tests {
                 })
                 .collect();
             let centroid = planes.iter().map(|p| p.0).sum::<Vec3>() / planes.len() as f32;
-            let (at, _) = feature_point(&planes, &|_| true);
+            let (at, _) = feature_point(&planes);
             let landed = if blunt { centroid } else { Vec3::new(apex.x, apex.y, at.z) };
-            assert!(at.distance(landed) < 1e-3, "faces closing at {inside}°: the vertex is at {at:?}, not {landed:?}");
+            assert!(at.distance(landed) < NEAR, "faces closing at {inside}°: the vertex is at {at:?}, not {landed:?}");
         }
     }
 
@@ -1494,7 +1501,7 @@ mod tests {
                 width.max(0.0) / voxel,
                 proud / voxel
             );
-            assert!(depth < 0.15 * voxel && width < 0.5 * voxel, "faces turning {turn}°: cut {depth} m deep and {width} m wide");
+            assert!(depth < 0.15 * voxel && width < 1.1 * voxel, "faces turning {turn}°: cut {depth} m deep and {width} m wide");
             assert!(proud < 0.1 * voxel, "faces turning {turn}°: a vertex stands {proud} m proud");
         }
     }

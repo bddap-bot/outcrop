@@ -254,10 +254,12 @@ those planes: on the edge or the corner where they meet, or, in a cell with one 
 is only as good as the crossings. Where an arête passes between the two ends of a cell's edge the field is not linear
 along it, so each crossing is found by a few steps of false position instead of by interpolating, and its gradient is
 taken within a hundredth of a cell of it, where it sees only its own face. A cell can hold both faces of an arête whose
-apex lies just past it; its vertex goes to the apex anyway, up to half a cell out, if the field is zero there. The
+apex lies just past it; its vertex goes to the apex anyway, up to half a cell out, if all the planes pass within
+0.04 cells of it. Where the rock is rough the planes may not meet in one point, and the point nearest them can lie far off
+and tear the edge into spikes; there the vertex is pulled toward the average of the crossings and kept inside its cell. The
 faces around a vertex are grouped by direction, a face joining the first group whose first face is within 37° of its
 own, and each group gets a vertex of its own, so the edge shades hard instead of being smoothed across. Two planes
-meeting at 60°, 90° or 120°, meshed at a 30 cm cell, come out less than 0.15 cells below their crease (0.05 at
+meeting at 60°, 90° or 120°, meshed at a 30 cm cell, come out less than 0.15 cells below their crease (0.10 at
 90°).
 
 The grid can only show what is wider than a cell. A node whose two neighbours along one axis of the grid are both on
@@ -291,12 +293,12 @@ open only where its plane meets the surface at more than 60°, so no crack runs 
 loose to hover over the gap. Its floor is square to its walls. Partings
 do not crack: a soft bed's recess shows them. Where rock broke, the
 field rounds nothing: block faces, crack walls, a cuesta's dip slope, the rims of columns and the edges of a dome's
-sheets meet in true creases, and the masses of bedded rock are cut square. What stays round is weathering: a soft bed
+sheets meet in true creases, and a cuesta's mass is cut square. What stays round is weathering: a soft bed
 worn back under a hard one, a tor's blocks (corestones, rounded underground before they were bared) and the arrises of their broken corners, and the blends between masses, which only fill the corners between them. A column's top rises
 or sinks from its rim in flat facets. A cuesta's beds are at least 50 cm thick; its dip slope runs along the beds through the middle of one, so it leaves no
 plate of a bed thinner than a cell; and its faces carry no flutes, which would notch the lip of every bed they cross.
 Where a dome's sheet broke away is decided on its surface and carried inward along the normal, so each broken edge stands
-across its sheet rather than as a wedge thinner than a cell. The edge leans 27° back from square to its sheet; a square
+across its sheet rather than as a wedge thinner than a cell. The edge leans 40° back from square to its sheet; a square
 edge leaves a crease at its foot that meshes as a row of teeth.
 A straight-flanked karst blade stands at its full height for 0.1 m either side of its line, and its flanks fall more
 steeply to keep its footprint, so its crest is not a knife edge the break above would take off.
@@ -318,8 +320,7 @@ bit, at points drawn through the rock and just outside it (where the field is at
 least 5,000 per kind and stage above the hold. It guards butte and cuesta: a tor's field is its blocks alone and asks
 for nothing further off. The talus's pieces of each size lie at most one to a cell of a grid as wide as that size. A point asks only the nine
 cells around it, and where no piece in them is nearer than the least distance a piece in any other cell could lie at,
-the field takes that distance instead, so the field does not step as the point moves into the next cell. The test below
-checks this only for the pieces around butte, cuesta and tor.
+the field takes that distance instead, so the field does not step as the point moves into the next cell.
 
 Every kind's field states the most it changes per metre, proven from its construction or measured, and the mesher
 skips space by that bound: a block of cells whose corner values are all too large, at that bound, for the field to reach
@@ -333,7 +334,7 @@ measured bound bounds how often a steeper place can occur rather than proving th
 corners differ in sign is still contoured, from its corners.
 
 Butte seed 4 from two places, cuesta seed 2, tor seed 0, columns seed 6 and dome seed 0 at `--voxel 0.06`: left at
-commit `637d536`, right at the commit that added this picture. The fields of the jointed kinds, columns and dome changed
+commit `637d536`, right at commit `27ece9b`. The fields of the jointed kinds, columns and dome changed
 since, so their blocks and cracks are laid out differently:
 
 ![the same close-ups before and after](docs/edges.jpg)

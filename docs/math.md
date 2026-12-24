@@ -99,7 +99,7 @@ its face's normal or either joint's, or that no sample finds, is a sliver left b
 a thin bed: cut back, it would leave a plate beside the cut block behind it or a skin on the bed below, so it falls
 whole, with what it held up of the bed above ($\text{removed}_c = \text{outside}_c$), and its joints and partings
 are the face. What is removed is the union over the block and
-the neighbours within reach (eight, or 24 where joints are close) of "this cell, beyond its plane":
+the neighbours within reach (8 to 24, more where joints are close) of "this cell, beyond its plane":
 
 ```math
 \text{removed}(p) = \min_{c}\ \max\big(\text{outside}_c(p),\ -[(p - t_c)\cdot\hat g_c + \text{inset}_c]\big), \qquad f \leftarrow \max(f, -\text{removed})
@@ -154,8 +154,8 @@ a butte's, cuesta's or hoodoos' cliff, 0 in a swell or under columns) by a cone'
 height the slope flattens to a third as steep and runs on into the plain instead of meeting it in a line; $\lambda$
 (0.6 under columns, else 0) in lobes. The grit grades into the plain's sand
 where $u - (0.8 + 2c)\,\tau\,\mathrm{fbm}(0.35p)$ runs from $1 - \tau$ to $1 + \tau\,(1 - a)/2$, so an apron's toe is the plain's sand,, $u = 1 - z/(H w)$ being how
-far down the slope's own height a point lies and $\tau$ 0.35, or 0.1 under columns. The slab's field is $(y - z + 0.04\,\mathrm{fbm}(2p))/k$, with $k$ the steepest the cone can get
-($\sqrt{1 + (\sqrt2 m + \text{wander})^2}$, since the interpolated distance transform can steepen to $\sqrt2$).
+far down the slope's own height a point lies and $\tau$ 0.35, or 0.1 under columns. The slab's field is $(y - z + 0.04\,\mathrm{fbm}(2p))/k$, with $k$ the steepest the cone and its lumps can get
+($\sqrt{1 + (\sqrt2 m + \text{wander})^2} + 0.3$, since the interpolated distance transform can steepen to $\sqrt2$).
 
 **Pieces.** Three or four sizes, each half the last. The coarsest cell is 2.6 joint spacings where the kind has joints
 (the mean of a butte's or cuesta's two sets, a tor's median block width, a dome's slab spacing), otherwise 0.3× the
@@ -190,11 +190,11 @@ $\kappa$, its shelter (how much of three points 0.4, 1.2 and 2.5 m overhead is r
 walking inside the rock, until it leaves). The rind darkens long-exposed rock toward the stain's hue,
 $c\,(\text{stain}/\overline{\text{stain}})^{1/4}\,0.85$, and roughens it: the per-pixel grain is $1 + 0.8\,\text{old}$
 times the kind's. A fresh face (on a steep face, a spalled patch where $\mathrm{fbm}$ of a warped $1.8p$ passes 0.3, or
-rock out of the rain; a newly bared dome sheet; a fallen block) shows the rock's own colour, brightened by up to 1.25.
+rock out of the rain; a newly bared dome sheet) shows the rock's own colour, brightened by up to 1.25.
 Streaks are lerped toward the stain where the face, its normal $\bar n$ read over a metre, slopes more than about 23°
 ($S(0.93, 0.65, \bar n_y)$), is rained on and old. Across the fall line a streak is placed by
 $q = (R\,\hat h_x,\ \hat h^\perp\!\cdot p_{xz},\ R\,\hat h_z)$, where $\hat h$ is the horizontal direction $\bar n$
-faces and $R$ 0.3 of the widest horizontal span of the formation's padded bounds: on a dome $\hat h^\perp\!\cdot p_{xz}$ is constant down each fall line and $\hat h$
+faces and $R$ 0.3 of the widest horizontal span of the formation's padded bounds, at most 2.5 m: on a dome $\hat h^\perp\!\cdot p_{xz}$ is constant down each fall line and $\hat h$
 turns around the dome, on a cliff $\hat h$ is constant and $\hat h^\perp\!\cdot p_{xz}$ slides along it, so $q$ does not
 change down the fall line on either. A streak is fed either from its lip, within a run of 1.5–5.5 m set by
 $N(0.9q)$, or from high on the face, starting at $(0.6 + 0.4N(0.5q))$ of the rock's height and running down
@@ -213,7 +213,7 @@ thresholds the shader draws per pixel; each is a habitat times a noise:
 \end{aligned}
 ```
 
-Veins are $\mathrm{round}(V\,U(2,6))$ warped planes, $V$ per kind (none on hoodoos or arches, up to six on limestone and two on granite), each pinching out where a noise falls and swelling between 0.3 and 1.7 of its width along its run, its fill 8% to 25% of the way from the rock's colour to milky white by a slow noise and the rock along its walls up to 12% darker; the vertex stores the signed
+Veins are $\mathrm{round}(V\,U(2,6))$ warped planes, $V$ per kind (none on hoodoos or arches, up to six on karst and domes, two on a tor), each pinching out where a noise falls and swelling between 0.3 and 1.7 of its width along its run, its fill 8% to 25% of the way from the rock's colour to milky white by a slow noise and the rock along its walls up to 12% darker; the vertex stores the signed
 distance in half-widths so the shader can draw a vein a centimetre wide with sharp walls. The thresholds and weights
 are all by eye, against photographs. [`materials.jpg`](materials.jpg) shows the layers added one at a time.
 
@@ -235,8 +235,17 @@ about a near-vertical axis, is kept.
 
 **Dual contouring.** Each sign-changing edge's crossing is found by four steps of false position (a crease makes the
 field non-linear along the edge), and its normal by a gradient 0.01 cells away, so it sees only its own face. The
-cell's vertex minimises $\sum_i (\hat n_i\cdot(x - q_i))^2$, solved from the eigenvectors of $\sum \hat n_i \hat n_i^T$,
-dropping directions whose eigenvalue is under 10% of the largest so a flat cell keeps its vertex central. Faces around
+cell's vertex minimises a quadratic error held to the mean $\bar c$ of its $m$ crossings,
+
+```math
+E_\lambda(x) = \sum_{i=1}^{m} (\hat n_i\cdot(x - q_i))^2 + \lambda\, m\, \lVert x - \bar c\rVert^2
+```
+
+so a flat cell keeps its vertex central. It is solved first with $\lambda = 0.01$ and no bounds: if every plane passes
+within 0.04 cells of that point, and it lies at most half a cell outside, the vertex takes it. Otherwise the planes
+disagree or meet too far off, and the vertex is the minimum of $E_{0.06}$ inside the cell: the stronger pull keeps rough
+faces from throwing neighbouring vertices across each other. It is found by descending one
+coordinate at a time, each clamped to the cell. Faces around
 a vertex are grouped by normal (within 37°) and each group gets its own vertex: arêtes shade hard. Pieces that touch
 neither the ground nor rock that does are dropped.
 
@@ -275,10 +284,8 @@ $\mu = -0.55$ for $\iota < 0.08$ (a few dark), $0.3$ for $\iota > 0.85$ (a few p
 Where a pixel spans under 3 mm (fading in from 1.5 mm) lichen is colonies: Voronoi cells of $9p$ warped by $0.25v(30p) +
 0.06v(140p)$, a colony started in a cell where a hash is under $1.1c - 0.05$, $c = S(-0.45, 0.35, \text{the vertex's lichen})$, reaching
 $(0.1 + 0.5c)(0.55 + 0.9u)$ cell units from its site, so more and wider colonies where the vertex carries more lichen;
-$r = (\text{reach} - F_1)/9 + 0.004$ is how far in from its edge, in metres. Its crust is areoles, cells of $360p$ or, in
-patches where $v(45p) > \tfrac12$, of $200p$, separated by a gap $g = 0.03 + 0.25(1 - S(0, 0.015, r))$ in $F_2 - F_1$, so
-they are scattered islands at the rim and close up toward the middle; each stands $1.4\,S(g, g + 0.3, F_2 - F_1)$ mm on a
-0.3 mm base. A black under-layer shows between areoles, where two colonies meet ($F_2 - F_1 < 0.05$) and in fruiting
+$r = (\text{reach} - F_1)/9 + 0.004$ is how far in from its edge, in metres. Its crust is areoles, cells of a pitch each colony draws between $185p$
+and $420p$, scattered as islands at the rim, each standing 0.2 to 1 mm on a 0.25 mm base. A black under-layer shows between areoles, where two colonies meet ($F_2 - F_1 < 0.05$) and in fruiting
 discs in 12% of the cells of $420p$, fading in from $r = 6$ to 14 mm. Each kind's colour is desaturated 25% toward its
 luminance. Dust is $S(0, 0.12, \text{dust} + 0.3\,\text{lace} -
 60\bar h)$ from afar and, blended in by $\kappa_{60}$, $S(0, 0.12, \text{dust} + 0.3\,\text{lace})\,S(0.003, 0.0045,
@@ -300,7 +307,7 @@ The profile lives in the plane $(h, b)$, $b = p\cdot\hat n$ the bed coordinate w
 beds are unfolded). From the cliff's foot it steps down, bed by bed:
 
 ```
-contact ← the parting at or above the drawn contact; every bed above it is made hard, one colour, unfolded
+contact ← the parting at or above the drawn contact; every bed above it is made hard and near one colour, and no bed folds
 for each bed below, down to b = −2:
     if the bed above was soft and this one is hard:  bench out U(0.4, 1.5) m, dropping 10–25% of that
     if hard:  a lip U(0.25, 0.6) m tall at U(70°, 82°)
@@ -335,7 +342,7 @@ field from steepening. The escarpment is the box's other side, where the soft be
 
 Its joints are spread: in each bed the $k$-th joint of a set lies at $k + 0.4\,(\mathrm{hash}(k) - 0.5)$ along the
 even coordinate, so blocks run 0.6 to 1.4 spacings wide, and distances to joints are measured in the even coordinate,
-which does not jump where it crosses one. Half the blocks take a short fracture beside a joint: a plane at 35–65% of
+which does not jump where it crosses one. For each joint set, half the blocks take a short fracture beside a joint: a plane at 35–65% of
 the block across the set, running in from one edge 30–70% of the way across the other set and down from one parting
 35–75% of the bed, and shallowing to nothing over its last 0.8 m. Seven draws in ten ask a block to chip the edge where its face
 meets a joint or a parting not parallel to the face (the planes' nominal directions decide, so a block chips the same
@@ -362,7 +369,7 @@ whole if a block would be under 0.9 m wide; each block of a split shrinks back 3
 f_i = 0.8\,\min(\tau, 1)\,\mathrm{rbox}\big(q_x,\ q_y/\tau,\ q_z\big),\qquad \tau = 1 - t\,\mathrm{clamp}(q_x, \pm h_x)
 ```
 
-with $q$ the point in the block's frame and the rounding $U(0.25, 0.5)$ of its least half size. The tor is
+with $q$ the point in the block's frame and the rounding $U(0.25, 0.5)$ of its least half size, at least 15 cm. The tor is
 $\min_i f_i$ over the warped point, plus $0.09\,\mathrm{perlin}(0.7p)$ so no face is flat. At the mass stage the
 upright joints are closed (each block reaches its 3–9 cm back); the strata stage opens them. The structure stage breaks
 each block further: 1–5 chips, planes $n\cdot q = c$ through a corner or edge (normal of random signs, one component
@@ -435,7 +442,7 @@ keep caps and how broad each is, every spire's lean and pinch, every slot's dept
 
 An arch is a fin with a hole. The fin is a rounded box (half sizes by form: span 4.6–6.6 × 2.8–4.2 × 0.9–1.5 m, tall
 3.4–4.2 × 4.4–5.4 × 1–1.4 m, bridge 7–8.5 × 2.3–2.8 × 1.4–2 m) with up to two lower side lobes, joined by
-$\mathrm{smin}_{1.1}$. Each lobe thins upward: its depth is scaled by $\tau = 1 + 0.35\,S(-h_y, h_y, y)$ and the
+$\mathrm{smin}_{1.1}$. Each lobe thins upward: its depth is divided by $\tau = 1 + 0.35\,S(-h_y, h_y, y)$ and the
 distance divided by $\tau$, a cheap taper that stays a lower bound. The whole is warped by 0.9 m of noise at 0.22
 cycles/m, which is what makes the fin wander.
 
@@ -446,7 +453,7 @@ f \leftarrow \mathrm{smax}_{0.45}\big(f,\ (1 - k)\,\min(r_x, r_y)\big), \qquad k
 ```
 
 Its width is 42–60% of the fin (40–50% for the tall form), and its top leaves a span of at least 1.3 m, because the
-cavities below can eat a third of a metre from each side. With probability 0.35 a smaller window goes through one leg.
+cavities below can eat a third of a metre from each side. With probability 0.35 a smaller window goes through one leg, if the leg is wide enough.
 Beds recess by $0.2\,\mathrm{soft}^{1.5}$ (middle). Then two kinds of hollow:
 
 ```math
@@ -465,8 +472,8 @@ size, the window, the beds and where the pockets fall.
 
 ![karst in plan](math/karst-plan.jpg)
 
-Karst is a height map, $f = (y - h(x,z))\cdot\mu$, with $\mu = 1/(1 + s_\text{max})$, $s_\text{max}$ the map's steepest slope, so the field grows no
-faster than distance; there are two, one for the low domes before the blades and one for the blades and clefts after. Peaks are laid by form: a forest of 20–35 in a disc, a ridge of 20–29 along a line, or 4–7 round
+Karst is a height map, $f = (y - h(x,z))\cdot\mu$, with $\mu = 1/(1 + s_\text{max})$, $s_\text{max}$ the map's steepest slope, which
+leaves out the flutes and the bedding grooves, where the field grows faster than distance; there are two factors, one for the low domes before the blades and one for the blades and clefts after. Peaks are laid by form: a forest of 20–35 in a disc, a ridge of 20–29 along a line, or 4–7 round
 towers. Each peak is stretched along the grain direction and falls across it:
 
 ```math
@@ -515,7 +522,7 @@ off is decided on the surface, at $s = p - \hat\nabla m\,m(p)$, the point's foot
 e(s) = c + (F - c)\,S\Big(0.8, 0, \frac{s_y - c_y}{r_y}\Big) + 4N(0.09s) + 2N(0.25s)
 ```
 
-$c = U(0, 1.5)$ sheets gone on the crown, $F = U(3.5, 6)$ on the flanks: an outer sheet mostly ends upslope of the one
+$c = U(0, 1.5)$ sheets gone on the crown, $F = U(3.5, 6)$ on the flanks, held 1.5 under the most that may go: an outer sheet mostly ends upslope of the one
 beneath it, its broken edge facing down like a slate's. Sheet $k$ ends where $e + \text{stray}_k(s) - k - \tfrac12$
 crosses zero, $\text{stray}_k = 2\big(0.7N(0.4s) + 0.15(1 - 2|N(0.8s)|) + 0.15N(1.6s)\big)$ being its own noise of up
 to two sheets, so the sheets break in separate arcs rather than contour lines, kinked where the second term creases and
@@ -528,7 +535,7 @@ notched by the third. With $\beta = e + \text{stray}_k - k - \tfrac12$ and its s
 
 and the rock is $\min_k \text{shell}_k$ over all sixteen. The first term is the sheet's face;
 the second is its broken edge, carried inward along the normal so it stands across the sheet, and leaning back by
-$\arctan 0.5 = 27°$, because a square edge leaves a crease at its foot that meshes as a row of teeth. The edge's
+$\arctan(0.5/0.6) = 40°$, because a square edge leaves a crease at its foot that meshes as a row of teeth. The edge's
 term is held within ±0.8 m: further off it is the stripping extrapolated, which changes faster than distance, and the
 rock's shape never uses it there.
 
@@ -597,7 +604,7 @@ whose site is within 1.2–1.8 widths of the face may have lost one to three dru
 broken: its top drops to the cross joint below. Inland the tops differ only by up to 0.12 m, a pavement.
 
 The columns appear at the strata stage, which for this kind is where the cooling cracks open; the structure stage adds
-the cross joints and the lost drums. Below the lower of two neighbouring tops the crack between them closes, $0.14 + 0.168\,\omega$ m down (22–26 cm),
+the cross joints and the lost drums. Below the lower of two neighbouring tops the crack between them closes, $0.14 + 0.168\,\omega$ m down (21–36 cm),
 so it shows only at the tops and where a column stands beside air: at the face (top slice) and where the flow's top
 dips through the plane behind it (plan). Each crack's fill is reckoned alike from both its cells: it reaches as far
 from its edge as a crack opens, and stops 4 cm short of every other edge, measured by half how much further than the
