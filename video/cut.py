@@ -484,7 +484,7 @@ SHOTS = [
             ),
             panel(
                 cut("dome-sheets", "v", "long", 1.5, 0.5, 3.5, 0, 7, stage=2, px=0.005),
-                "each edge bevelled back 27°, for the mesher",
+                "each edge bevelled back, for the mesher",
                 "shell_k = max(m + kt, (0.6β/|∇β| + 0.5 max(m + kt, −t)) / √1.25)",
                 code("src/kinds/dome.rs", "const EDGE: f32 = 0.6;", "const BEVEL: f32 = 0.5;", "let past = (EDGE * beyond / slope.clamp(0.5, STEEPEST)).clamp(-HOLD, HOLD);", "let shell = face.max("),
             ),
