@@ -408,7 +408,7 @@ cargo run --release -- gen --kind butte --seed 3 --lods 4 --glb butte.glb
 `--stage 1` to `--stage 3` stop the build-up early, as in the picture of the stages. `--pass normals` draws the mesh's
 normals as colour and `--pass wire` its triangles' edges over the lit rock. `samples` counts the field samples the
 mesher takes skipping blocks and at every node, and says whether the two meshes are the same; `plane` writes one plane
-of the mesher's grid as JSON: the field as sampled, which nodes were evaluated exactly, and each block's test. Running
+of the mesher's grid as JSON: the field as sampled, which nodes lie in a block sampled at every node, and each block's test. Running
 it with no arguments lists every option. `docs/render.sh` regenerates the pictures on this page but `camera.jpg`,
 `edges.jpg`, `lod.jpg` (`docs/lod.sh` does) and `stills/path-traced.jpg`.
 

@@ -24,7 +24,7 @@ seeded by the seed, or a hash of integer coordinates, so the same seed gives the
 
 A kind's form, its palette and its proportion $\sigma \sim U(0.72, 1.3)$ (and the columns' bow) are each drawn from a
 SplitMix64 stream of their own, seeded by $s$ mixed with a constant per kind and control, so each varies on its own
-and the same $s$ of two kinds chooses apart. Everything else comes from the seed's main stream. The proportion $\sigma$ stretches only the height:
+and the same $s$ of two kinds chooses apart. Most of the rest comes from the seed's main stream. The proportion $\sigma$ stretches only the height:
 
 ```math
 f(p) = \min(\sigma, 1)\; f_{\text{kind}}\!\left(x, \tfrac{y}{\sigma}, z\right)
